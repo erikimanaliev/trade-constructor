@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import os
 import re
 import shutil
 import tempfile
@@ -19,9 +20,11 @@ import zipfile
 from pathlib import Path
 
 import duckdb
+import numpy as np
 
 from common import AGENT, DATA, REFS, SourceError, _context, close, ensure, fetch, read_json, today, write_json
 
+CHINA, RUSSIA, TAIWAN = 156, 643, 490
 PAGE = "https://www.cepii.fr/CEPII/en/bdd_modele/bdd_modele_item.asp?id=37"
 FILE = "https://www.cepii.fr/DATA_DOWNLOAD/baci/data/BACI_{hs}_V{v}.zip"
 BASE_YEAR = 2012
@@ -147,6 +150,95 @@ def everyone(con, out: Path, names: dict[int, str], years: list[int], broad: lis
     return len(years) + 2 * len(have)
 
 
+def complexity(x: np.ndarray, rows: np.ndarray, cols: np.ndarray) -> np.ndarray:
+    """Индекс сложности экономики (Hidalgo, Hausmann 2009) по матрице экспорта «страны × товары».
+
+    Преимущество (RCA не меньше 1) считаем по всей матрице, а сам индекс только для отмеченных стран и товаров.
+    Индекс это второй собственный вектор матрицы сходства стран, со знаком в сторону разнообразия экспорта,
+    приведённый к среднему 0 и стандартному отклонению 1 (по генеральной совокупности). Остальным странам ставим NaN.
+    """
+    with np.errstate(divide="ignore", invalid="ignore"):
+        rca = (x / x.sum(1, keepdims=True)) / (x.sum(0, keepdims=True) / x.sum())
+    has = np.nan_to_num(rca) >= 1
+    rows, cols = rows.copy(), cols.copy()
+    while True:  # страна без сильных товаров и товар без сильных стран в расчёт войти не могут
+        m = has[np.ix_(rows, cols)]
+        kc, kp = m.sum(1), m.sum(0)
+        if kc.all() and kp.all():
+            break
+        rows[np.flatnonzero(rows)[kc == 0]] = False
+        cols[np.flatnonzero(cols)[kp == 0]] = False
+    # Симметричная запись той же матрицы: собственные числа вещественные, вектор возвращаем делением на корень
+    s = (m / kp) @ m.T / np.sqrt(np.outer(kc, kc))
+    values, vectors = np.linalg.eigh(s)
+    ensure(abs(values[-1] - 1) < 1e-9 and values[-1] - values[-2] > 1e-6, "ECI: матрица стран распалась на части")
+    v = vectors[:, -2] / np.sqrt(kc)
+    if np.corrcoef(v, kc)[0, 1] < 0:
+        v = -v
+    out = np.full(len(x), np.nan)
+    out[rows] = (v - v.mean()) / v.std()
+    return out
+
+
+def panel(con, out: Path, years: list[int], names: dict[int, str]) -> int:
+    """Одна строка на страну и год: объёмы и индексы для панельных моделей. Определения расписаны в docs/data.md."""
+    con.execute("create or replace temp table px as select c,p,t,sum(x) x,sum(m) m from cp group by all")
+    con.execute("create or replace temp table wk as select k4,t,sum(x) w from c4 group by all having sum(x)>0")
+    con.execute("create or replace temp table wt as select t,sum(w) w,count(*) n from wk group by all")
+    con.execute(
+        f"""create or replace temp table partners as
+        select c, t, sum(x) x, sum(m) m,
+               1e4*sum(x*x)/nullif(sum(x),0)^2 hxp, 1e4*sum(m*m)/nullif(sum(m),0)^2 hmp,
+               case when c<>{CHINA} then coalesce(sum(x) filter(where p={CHINA}),0)/nullif(sum(x),0) end cnx,
+               case when c<>{CHINA} then coalesce(sum(m) filter(where p={CHINA}),0)/nullif(sum(m),0) end cnm,
+               case when c<>{RUSSIA} then coalesce(sum(x) filter(where p={RUSSIA}),0)/nullif(sum(x),0) end rux,
+               case when c<>{RUSSIA} then coalesce(sum(m) filter(where p={RUSSIA}),0)/nullif(sum(m),0) end rum
+        from px group by c,t"""
+    )
+    con.execute(
+        """create or replace temp table goods as
+        with s as (select c4.*, c4.x/nullif(p.x,0) sx, c4.m/nullif(p.m,0) sm from c4 join partners p using (c,t))
+        select s.c, s.t, 1e4*sum(sx*sx) hxk, 1e4*sum(sm*sm) hmk,
+               ln(any_value(wt.n)) + sum(case when sx>0 then sx*ln(sx) end) txk,
+               count(*) filter(where sx/(wk.w/wt.w)>=1) dxk,
+               1-sum(abs(s.x-s.m))/nullif(sum(s.x+s.m),0) glw
+        from s join wt using (t) left join wk on wk.k4=s.k4 and wk.t=s.t group by s.c, s.t"""
+    )
+    con.execute("create or replace temp table six as select c,t,count(*) nxk from (select i c,k,t,sum(v) v from b group by all having sum(v)>=1) group by all")
+
+    people = read_json(DATA / "wb" / "SP.POP.TOTL.json")
+    con.execute("create or replace temp table eci (c usmallint, t utinyint, eci double)")
+    for y in years:
+        t = y - BASE_YEAR
+        got = con.execute(f"select c,k4,x from c4 where t={t} and x>0").fetchnumpy()
+        cs, ci = np.unique(got["c"], return_inverse=True)
+        ks, ki = np.unique(got["k4"], return_inverse=True)
+        x = np.zeros((len(cs), len(ks)))
+        x[ci, ki] = got["x"]
+        # Если за последний год населения ещё нет, берём последнее известное: порог в миллион от этого не меняется
+        def population(code: int) -> float:
+            row = people["v"].get(names[code], [])
+            known = [v for v in row[: y - people["from"] + 1] if v is not None]
+            return known[-1] if known else 0
+        rows = np.array([(c == TAIWAN or population(int(c)) >= 1e6) for c in cs]) & (x.sum(1) >= 1e6)
+        value = complexity(x, rows, x.sum(0) >= 1e5)
+        ensure(100 < np.isfinite(value).sum() < 180, f"ECI за {y} год: стран {np.isfinite(value).sum()}")
+        con.executemany("insert into eci values (?,?,?)", [(int(c), t, float(v)) for c, v in zip(cs, value) if np.isfinite(v)])
+
+    sql = """
+        select c, t, p.x::double x, p.m::double m, hxp::float hxp, hmp::float hmp, hxk::float hxk, hmk::float hmk, txk::float txk,
+               coalesce(nxk,0)::usmallint nxk, dxk::usmallint dxk, glw::float glw, cnx::float cnx, cnm::float cnm, rux::float rux, rum::float rum, eci::float eci
+        from partners p join goods using (c,t) left join six using (c,t) left join eci using (c,t) order by c,t"""
+    con.execute(f"create or replace temp table panel as {sql}")
+    bad = con.execute(
+        """select count(*) from panel where hxp not between 0 and 10001 or hmp not between 0 and 10001 or hxk not between 0 and 10001 or hmk not between 0 and 10001
+           or glw not between 0 and 1 or cnx not between 0 and 1 or cnm not between 0 and 1 or rux not between 0 and 1 or rum not between 0 and 1 or txk<-1e-6"""
+    ).fetchone()[0]
+    ensure(bad == 0, f"в таблице стран {bad} строк с невозможными индексами")
+    put(con, "select * from panel order by c,t", out / "w" / "panel.parquet")
+    return 1
+
+
 def other_codes(con, src: str, out: Path, focus: dict[int, str]) -> int:
     """Итоги тех же пар стран в BACI на кодах ГС 2017. По ним видно, насколько цифра зависит от версии кодов."""
     con.execute(f"create or replace temp table alt as select (t-{BASE_YEAR})::utinyint t,i::integer i,j::integer j,sum(v) v from ({src}) group by all")
@@ -211,12 +303,12 @@ def main() -> None:
         ensure(not unknown, f"в BACI новые коды стран: {unknown}. Добавьте их в pipeline/refs/countries.csv")
         facts = validate(con, years, current, focus)
 
-        if a.out.exists():
-            shutil.rmtree(a.out)
-        a.out.mkdir(parents=True)
-        files = slices(con, a.out, focus, names) + world(con, a.out, years, groups["broad"]) + everyone(con, a.out, names, years, groups["broad"])
-        files += other_codes(con, source(None if a.parquet17 else download(version, "HS17", work), a.parquet17, "HS17", work), a.out, focus)
-        size = sum(f.stat().st_size for f in a.out.rglob("*.parquet"))
+        # Режем в соседнюю папку и подменяем в самом конце: недоделанных кусков никто не увидит
+        fresh = work / "fresh"
+        files = slices(con, fresh, focus, names) + world(con, fresh, years, groups["broad"]) + everyone(con, fresh, names, years, groups["broad"])
+        files += panel(con, fresh, years, names)
+        files += other_codes(con, source(None if a.parquet17 else download(version, "HS17", work), a.parquet17, "HS17", work), fresh, focus)
+        size = sum(f.stat().st_size for f in fresh.rglob("*.parquet"))
         meta = {
             "version": version,
             "hs": "HS2012",
@@ -228,7 +320,10 @@ def main() -> None:
             "built": today(),
             **facts,
         }
-        write_json(a.out / "meta.json", meta)
+        write_json(fresh / "meta.json", meta)
+        if a.out.exists():
+            os.rename(a.out, work / "old")
+        os.rename(fresh, a.out)
         print(f"BACI {version}: {facts['rows']:,} строк, {files} файлов, {size / 1e6:.0f} МБ")
 
 
