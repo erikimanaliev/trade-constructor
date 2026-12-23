@@ -1,6 +1,6 @@
 import { makeProductFilter, parentsOf, type Level, type ProductFilter } from '../products';
 import { BY_CODE, BY_ISO, country, expandCountries, productLabel } from '../refs';
-import { yearAxis, type Dimension, type Gap, type Grid } from './grid';
+import { TRADE, yearAxis, type Dimension, type Gap, type Grid } from './grid';
 import type { Columns, Store } from './store';
 
 export type OneFlow = 'x' | 'm';
@@ -146,5 +146,6 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
   const y = new Float64Array(ids.length * size);
   ids.forEach((id, n) => y.set(cells.get(id)!, n * size));
   const label = (id: string) => (q.by === 'partner' ? (BY_ISO.get(id)?.n ?? id) : q.by === 'product' ? productLabel(id) : 'Всего');
-  return { axis: yearAxis(from, to), dim: q.by, items: ids.map((id) => ({ id, label: label(id) })), y, gaps, rows };
+  const unit = q.weight ? { k: 'tons' as const } : TRADE.unit;
+  return { axis: yearAxis(from, to), dim: q.by, items: ids.map((id) => ({ id, label: label(id) })), y, unit, fill: 0, gaps, rows };
 }

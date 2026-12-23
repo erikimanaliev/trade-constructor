@@ -1,6 +1,6 @@
 import { makeProductFilter, parentsOf, type Level } from '../products';
 import { productLabel } from '../refs';
-import { yearAxis, type Grid } from './grid';
+import { TRADE, yearAxis, type Grid } from './grid';
 import type { Store } from './store';
 import { readMeta } from './trade';
 
@@ -30,5 +30,5 @@ export async function loadWorldProducts(store: Store, q: WorldQuery): Promise<Gr
   }
   const y = new Float64Array(cells.size * size);
   [...cells.values()].forEach((a, n) => y.set(a, n * size));
-  return { axis: yearAxis(from, to), dim: 'product', items: [...cells.keys()].map((id) => ({ id, label: productLabel(id) })), y, gaps: [], rows };
+  return { axis: yearAxis(from, to), dim: 'product', items: [...cells.keys()].map((id) => ({ id, label: productLabel(id) })), y, ...TRADE, gaps: [], rows };
 }

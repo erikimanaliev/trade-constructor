@@ -1,0 +1,112 @@
+import { fmt, NBSP, NO_DATA, pickScale, type Currency, type Scale } from './format';
+
+/**
+ * Единица измерения. Деньги внутри расчётов всегда в тысячах, доля лежит от 0 до 1 и показывается в процентах.
+ * По единице сайт сам выбирает подпись оси, число знаков и масштаб.
+ */
+export type UnitKind =
+  | 'money'
+  | 'tons'
+  | 'price'
+  | 'share'
+  | 'percent'
+  | 'pp'
+  | 'ratio'
+  | 'index'
+  | 'hhi'
+  | 'people'
+  | 'count'
+  | 'num';
+
+export interface Unit {
+  k: UnitKind;
+  cur?: Currency;
+  /** Своя подпись вместо обычной: «рублей за доллар» */
+  label?: string;
+  digits?: number;
+}
+
+export const USD: Unit = { k: 'money', cur: 'usd' };
+export const NUM: Unit = { k: 'num' };
+
+const LABEL: Record<UnitKind, string> = {
+  money: '',
+  tons: 'тонн',
+  price: '$ за кг',
+  share: '%',
+  percent: '%',
+  pp: 'п. п.',
+  ratio: '',
+  index: 'индекс',
+  hhi: 'от 0 до 10 000',
+  people: 'человек',
+  count: '',
+  num: '',
+};
+
+const DIGITS: Record<UnitKind, number> = { money: 1, tons: 0, price: 2, share: 1, percent: 1, pp: 1, ratio: 2, index: 1, hhi: 0, people: 0, count: 0, num: 2 };
+
+const TONS: [number, string][] = [
+  [1e6, 'млн т'],
+  [1e3, 'тыс. т'],
+  [1, 'т'],
+];
+const PEOPLE: [number, string][] = [
+  [1e6, 'млн чел.'],
+  [1e3, 'тыс. чел.'],
+  [1, 'чел.'],
+];
+
+/** Во сколько раз делить числа и как подписать ось. Один масштаб на весь график или таблицу. */
+export function scaleOf(values: ArrayLike<number>, u: Unit): Scale {
+  if (u.k === 'money') return pickScale(values, u.cur ?? 'usd');
+  if (u.k === 'share') return { div: 0.01, label: u.label ?? '%' };
+  if (u.k === 'tons' || u.k === 'people') {
+    let max = 0;
+    for (let i = 0; i < values.length; i++) if (Number.isFinite(values[i])) max = Math.max(max, Math.abs(values[i]));
+    const list = u.k === 'tons' ? TONS : PEOPLE;
+    const [div, label] = list.find(([d]) => max >= d * 1.5) ?? list[list.length - 1];
+    return { div, label };
+  }
+  return { div: 1, label: u.label ?? LABEL[u.k] };
+}
+
+export const digitsOf = (u: Unit) => u.digits ?? DIGITS[u.k];
+
+/** Малые числа показываем с двумя значащими знаками, иначе 0,003 превратится в 0. */
+function enough(v: number, digits: number): number {
+  const a = Math.abs(v);
+  if (!a || a >= 10 ** -digits) return digits;
+  return Math.min(8, Math.ceil(-Math.log10(a)) + 1);
+}
+
+/** Число с единицей для подсказок и текста: «56,4 %», «12,3 млрд $», «1,85». */
+export function show(v: number, u: Unit, scale: Scale = scaleOf([v], u)): string {
+  if (!Number.isFinite(v)) return NO_DATA;
+  const x = v / scale.div;
+  const s = fmt(x, enough(x, u.k === 'money' && Math.abs(x) < 10 ? 2 : digitsOf(u)));
+  if (u.k === 'index' || u.k === 'hhi' || !scale.label) return s;
+  return `${s}${NBSP}${scale.label}`;
+}
+
+const same = (a: Unit, b: Unit) => a.k === b.k && a.cur === b.cur;
+
+/** Единица результата арифметического действия. constant: значение второго операнда, если это просто число. */
+export function combine(op: string, a: Unit, b: Unit, constant?: number): Unit {
+  const plain = (u: Unit) => u.k === 'num' && !u.label;
+  if (op === '+' || op === '-') return same(a, b) ? a : plain(b) ? a : plain(a) ? b : NUM;
+  if (op === '/') {
+    if (same(a, b)) return { k: 'ratio' };
+    if (a.k === 'money' && b.k === 'tons') return { k: 'price' };
+    if ((a.k === 'share' || a.k === 'ratio') && (b.k === 'share' || b.k === 'ratio')) return { k: 'ratio' };
+    if (b.k === 'ratio' || (plain(b) && a.k !== 'share') || (plain(b) && constant === undefined)) return a;
+    return NUM;
+  }
+  if (op === '*') {
+    if ((a.k === 'share' || a.k === 'ratio') && plain(b)) return constant === 100 ? { k: 'percent' } : a.k === 'ratio' ? a : NUM;
+    if (plain(b) || b.k === 'ratio' || b.k === 'share') return a;
+    if (plain(a) || a.k === 'ratio' || a.k === 'share') return b;
+    return NUM;
+  }
+  return NUM;
+}

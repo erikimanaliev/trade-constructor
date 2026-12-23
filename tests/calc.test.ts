@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { cagr, growth, hhi, rca, shareOf } from '@/engine/calc/indicators';
 import { corridor } from '@/engine/calc/corridor';
 import { loadGrid } from '@/engine/data/trade';
-import { row, totals } from '@/engine/data/grid';
+import { row, totals, TRADE } from '@/engine/data/grid';
 import { loadWorldProducts } from '@/engine/data/world';
 import { miniStore } from './helpers/mini';
 
@@ -46,7 +46,7 @@ describe('темпы роста', () => {
   test('месяцы сравниваются с тем же месяцем год назад', () => {
     const y = Float64Array.from({ length: 13 }, (_, i) => (i === 12 ? 150 : 100));
     const labels = y.reduce<string[]>((a, _, i) => [...a, `${2021 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`], []);
-    const g = growth({ axis: { kind: 'month', labels }, dim: 'total', items: [{ id: 'total', label: '' }], y, gaps: [], rows: 0 }, 'yoy');
+    const g = growth({ axis: { kind: 'month', labels }, dim: 'total', items: [{ id: 'total', label: '' }], y, ...TRADE, gaps: [], rows: 0 }, 'yoy');
     expect(g.y[12]).toBeCloseTo(50, 6);
     expect(g.y[11]).toBeNaN();
   });
@@ -82,7 +82,7 @@ describe('HHI', () => {
     expect(h.count[2]).toBe(3);
   });
   test('один партнёр даёт 10 000', () => {
-    const h = hhi({ axis: { kind: 'year', labels: ['2020'] }, dim: 'partner', items: [{ id: 'A', label: 'A' }], y: Float64Array.from([5]), gaps: [], rows: 1 });
+    const h = hhi({ axis: { kind: 'year', labels: ['2020'] }, dim: 'partner', items: [{ id: 'A', label: 'A' }], y: Float64Array.from([5]), ...TRADE, gaps: [], rows: 1 });
     expect(h.index[0]).toBe(10000);
     expect(h.normalized[0]).toBeNaN();
   });

@@ -1,0 +1,143 @@
+import type { Axis, Dimension, Gap } from './data/grid';
+import type { F } from './formula';
+import type { Unit } from './unit';
+
+/** Готовый ответ расчёта: его рисует страница, выгружают Excel и Word, проверяет независимый скрипт. */
+export interface Note {
+  /** stop: вывод из этих данных делать нельзя */
+  level: 'info' | 'warn' | 'stop';
+  /** Одна мысль в нескольких словах */
+  title: string;
+  text: string;
+}
+
+export interface Row {
+  id: string;
+  label: string;
+  /** Страна, для которой посчитана строка */
+  country?: string;
+  /** Партнёр, товар или составляющая */
+  item?: string;
+}
+
+/** Ряды по времени: строки × периоды. */
+export interface TableResult {
+  axis: Axis;
+  dim: Dimension;
+  rows: Row[];
+  y: Float64Array;
+  unit: Unit;
+}
+
+/** Срез: строки × несколько разных показателей. Например товары с близостью, сложностью и RCA. */
+export interface ColumnsResult {
+  rows: Row[];
+  cols: { id: string; label: string; unit: Unit; what?: string }[];
+  /** rows × cols, построчно */
+  y: Float64Array;
+  /** Столбцы для точечного графика: ось x, ось y, размер */
+  scatter?: { x: string; y: string; size?: string };
+  /** Столбец, по которому отсортировано */
+  sort: string;
+}
+
+/** Литература и документы, на которые опирается метод. Описания лежат в src/engine/catalog/refs.ts */
+export type RefId = string;
+
+export interface Method {
+  formulas: { title?: string; f: F }[];
+  /** Обозначения: символ и что он значит */
+  where: [string, string][];
+  /** Как считали, по шагам, простыми словами */
+  text: string[];
+  limits: string[];
+  refs: RefId[];
+}
+
+export type SourceId = 'baci' | 'wb' | 'cbr' | 'comtrade' | 'gravity' | 'brent';
+
+/** Промежуточный результат шага: строка под шагом конструктора. */
+export interface StepInfo {
+  text: string;
+  /** Маленький график: ряд чисел */
+  spark?: number[];
+}
+
+/** Полоса значений с названием: «до 1 000: низкая концентрация». Рисуется на графике тонкой линией. */
+export interface Band {
+  from: number;
+  to: number;
+  label: string;
+}
+
+export interface Coef {
+  name: string;
+  label: string;
+  beta: number;
+  se: number;
+  stat: number;
+  p: number;
+  ci: [number, number];
+  /** Что значит этот коэффициент словами */
+  say?: string;
+}
+
+export interface FitColumn {
+  title: string;
+  method: string;
+  y: string;
+  coefs: Coef[];
+  /** Строки под таблицей: число наблюдений, R², фиксированные эффекты, вид ошибок */
+  stats: { label: string; value: string }[];
+  n: number;
+  dropped: string[];
+  converged: boolean;
+}
+
+export interface TestResult {
+  id: string;
+  name: string;
+  /** Что проверяем: нулевая гипотеза словами */
+  h0: string;
+  stat: number;
+  statName: string;
+  p: number | null;
+  /** Критические значения, если p-value точно не считается */
+  crit?: { level: number; value: number }[];
+  /** Решение простыми словами */
+  say: string;
+  /** true: для модели всё в порядке, false: есть проблема, null: просто сведения */
+  ok: boolean | null;
+}
+
+export interface ModelResult {
+  cols: FitColumn[];
+  tests: TestResult[];
+  /** Факт против модели: не больше нескольких тысяч точек */
+  fit?: { x: number[]; y: number[]; label: string[]; xLabel: string; yLabel: string; log: boolean };
+  /** Самые большие расхождения с моделью */
+  gaps?: ColumnsResult;
+  /** Отклики во времени: импульсные функции или событие по годам, с доверительной полосой */
+  paths?: { title: string; x: string[]; y: number[]; lo: number[]; hi: number[]; mark?: string }[];
+  /** Код, который повторяет расчёт */
+  code: { py: string; r: string; stata: string };
+  /** Таблица данных модели для выгрузки */
+  data: { cols: string[]; rows: (string | number | null)[][] };
+}
+
+export interface Outcome {
+  title: string;
+  /** Главное словами: одно-три предложения */
+  say: string[];
+  notes: Note[];
+  steps: { data: StepInfo; filter: StepInfo; calc: StepInfo; view: StepInfo };
+  sources: SourceId[];
+  method: Method;
+  bands?: Band[];
+  gaps: Gap[];
+  /** Сколько записей источника сложено */
+  records: number;
+  table?: TableResult;
+  columns?: ColumnsResult;
+  model?: ModelResult;
+}
