@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.baci
+.baci/
+*.tsbuildinfo
+__pycache__/
+.venv/
+build/
+.DS_Store

@@ -1,0 +1,86 @@
+{
+ "NY.GDP.MKTP.CD": {
+  "name": "ВВП в текущих ценах",
+  "unit": "долл. США",
+  "scope": "all",
+  "to": 2025,
+  "countries": 204
+ },
+ "SP.POP.TOTL": {
+  "name": "Население",
+  "unit": "чел.",
+  "scope": "all",
+  "to": 2025,
+  "countries": 208
+ },
+ "TX.VAL.MRCH.CD.WT": {
+  "name": "Экспорт товаров по данным ВТО",
+  "unit": "долл. США",
+  "scope": "all",
+  "to": 2025,
+  "countries": 205
+ },
+ "TM.VAL.MRCH.CD.WT": {
+  "name": "Импорт товаров по данным ВТО",
+  "unit": "долл. США",
+  "scope": "all",
+  "to": 2025,
+  "countries": 205
+ },
+ "NY.GDP.PCAP.CD": {
+  "name": "ВВП на душу населения",
+  "unit": "долл. США",
+  "scope": "focus",
+  "to": 2025,
+  "countries": 11
+ },
+ "NY.GDP.MKTP.KD.ZG": {
+  "name": "Рост реального ВВП",
+  "unit": "% за год",
+  "scope": "focus",
+  "to": 2025,
+  "countries": 11
+ },
+ "NE.EXP.GNFS.ZS": {
+  "name": "Экспорт товаров и услуг",
+  "unit": "% ВВП",
+  "scope": "focus",
+  "to": 2025,
+  "countries": 11
+ },
+ "NE.IMP.GNFS.ZS": {
+  "name": "Импорт товаров и услуг",
+  "unit": "% ВВП",
+  "scope": "focus",
+  "to": 2025,
+  "countries": 11
+ },
+ "FP.CPI.TOTL.ZG": {
+  "name": "Инфляция потребительских цен",
+  "unit": "% за год",
+  "scope": "focus",
+  "to": 2025,
+  "countries": 10
+ },
+ "PA.NUS.FCRF": {
+  "name": "Официальный курс, единиц нацвалюты за доллар",
+  "unit": "за 1 долл.",
+  "scope": "focus",
+  "to": 2025,
+  "countries": 10
+ },
+ "BX.KLT.DINV.WD.GD.ZS": {
+  "name": "Прямые иностранные инвестиции, приток",
+  "unit": "% ВВП",
+  "scope": "focus",
+  "to": 2025,
+  "countries": 11
+ },
+ "TM.TAX.MRCH.WM.AR.ZS": {
+  "name": "Средневзвешенный применяемый импортный тариф",
+  "unit": "%",
+  "scope": "focus",
+  "to": 2022,
+  "countries": 10
+ }
+}

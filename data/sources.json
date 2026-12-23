@@ -1,0 +1,50 @@
+{
+ "sources": {
+  "wb": {
+   "released": "2026-12-16",
+   "checked": "2026-12-23",
+   "period": [
+    "2012",
+    "2025"
+   ],
+   "records": 12551
+  },
+  "cbr-rates": {
+   "released": "2026-12-23",
+   "checked": "2026-12-23",
+   "period": [
+    "2012-01",
+    "2026-11"
+   ],
+   "records": 2160
+  },
+  "cbr-settlement": {
+   "released": "2026-12-15",
+   "checked": "2026-12-23",
+   "period": [
+    "2019-01",
+    "2026-10"
+   ],
+   "records": 3948
+  },
+  "cbr-trade": {
+   "released": "2026-12-11",
+   "checked": "2026-12-23",
+   "period": [
+    "2012-01",
+    "2026-10"
+   ],
+   "records": 356
+  },
+  "gravity": {
+   "version": "202211",
+   "released": "2022-11-01",
+   "checked": "2026-12-23",
+   "period": [
+    "2021",
+    "2021"
+   ],
+   "records": 50400
+  }
+ }
+}
