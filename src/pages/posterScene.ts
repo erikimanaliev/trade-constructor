@@ -14,11 +14,37 @@ type T = gsap.TweenTarget;
 /** С этой секунды кран уже за краем экрана: рисовать нечего. */
 export const OUT = 2.2;
 
+/** Работа крана по прокрутке: до 1 спускается и цепляет груз, до HOOKED выбирает слабину, до AWAY уносит. */
+const HOOKED = 1.35;
+export const AWAY = 2.35;
+const HOOK = 1.5;
+const soft = (u: number) => u * u * (3 - 2 * u);
+
+/** Работа крана в секунды сцены, задом наперёд. К зацепу кран притормаживает, груз отрывает от земли медленно. */
+export function rewind(p: number) {
+  if (p <= 0) return OUT;
+  if (p < 1) return HOOK + (OUT - HOOK) * (1 - p) ** 1.6;
+  if (p < HOOKED) return HOOK + (LAND - HOOK) * soft((p - 1) / (HOOKED - 1));
+  return LAND * (1 - Math.min(1, (p - HOOKED) / (AWAY - HOOKED)) ** 0.7);
+}
+
+/** Куда крану пора прийти, когда страница прокручена на s. За hold контейнер успевает простоять на месте. */
+export const aim = (s: number, hold: number) => (s < hold * 0.6 ? Math.max(0, s / (hold * 0.6)) : s < hold * 0.8 ? 1 : Math.min(AWAY, 1 + ((s - hold * 0.8) / (hold * 1.2)) * (AWAY - 1)));
+
 /**
- * Прокрутка в секунды сцены, задом наперёд. От 0 до 1 пустой кран спускается и цепляет груз, от 1 до 2 уносит его вверх.
- * Подъём начинается сразу: по самой сцене груз у земли почти стоит, и прокрутка казалась бы пустой.
+ * Кран тяжёлый: за прокруткой идёт сам, с разгоном, торможением и пределом скорости.
+ * Колесо мыши крутит рывками, а груз от них не дёргается. Возвращает новые место и скорость.
  */
-export const rewind = (p: number) => (p <= 1 ? OUT - (OUT - LAND) * Math.max(0, p) : LAND * (1 - Math.min(1, p - 1) ** 0.55));
+export function follow(at: { p: number; v: number }, to: number, seconds: number) {
+  const [pull, top] = [4.5, 0.85];
+  for (let left = Math.min(seconds, 0.1); left > 0; left -= 1 / 120) {
+    const dt = Math.min(left, 1 / 120);
+    at.v = Math.max(-top, Math.min(top, at.v + (pull * pull * (to - at.p) - 2 * pull * at.v) * dt));
+    at.p += at.v * dt;
+  }
+  if (Math.abs(to - at.p) < 0.0005 && Math.abs(at.v) < 0.002) (at.p = to), (at.v = 0);
+  return at;
+}
 
 /** Последнюю строку глаз ждёт меньше, чем первую: промежутки сокращаются. */
 const STEP = [0, 0.11, 0.2, 0.27, 0.33, 0.38];
