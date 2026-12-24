@@ -8,7 +8,7 @@ import { scaleOf, show, type Unit } from '@/engine/unit';
 import { calm, clip, textWidth, useFonts, useWidth } from '../hooks';
 import { ChartFrame, domainOf, Legend, spread, svgProps, ticksOf, tickWidth, timeTicks, Tip, YAxis, type Mark, type Point, type Series } from './common';
 import { useMorph, type Shape } from './morph';
-import { AXIS, FOG, INK, INK2, INK3, PAPER } from './palette';
+import { AXIS, FOG, GRID, INK, INK2, INK3, PAPER } from './palette';
 
 interface Props {
   title: string;
@@ -283,6 +283,9 @@ export function TimeChart({ title, axis, series, unit, kind, log, marks = [], ba
                 </g>
               );
             })}
+            {xt.map(({ i }) => (
+              <line key={i} x1={Math.round(geo.x(i)) + 0.5} x2={Math.round(geo.x(i)) + 0.5} y1={plot.y0} y2={plot.y1} stroke={GRID} strokeWidth={1} />
+            ))}
             <YAxis ticks={tk.ticks} y={geo.y} x0={plot.x0} x1={plot.x1} d={tk.digits} base={0} />
             {unitText && (
               <text x={0} y={plot.y0 - 15} fill={INK3}>
@@ -311,9 +314,9 @@ export function TimeChart({ title, axis, series, unit, kind, log, marks = [], ba
             <g clipPath={`url(#${cid})`}>
               {layers.map(({ s }) => (
                 <g key={s.id}>
-                  {(stacked || single) && !s.quiet && <path ref={keep(fills, s.id)} fill={s.color} fillOpacity={stacked ? (near && focusT !== null && near !== s.id ? 0.62 : 0.88) : 0.09} stroke={stacked ? PAPER : 'none'} strokeWidth={stacked ? 1.5 : 0} strokeLinejoin="round" />}
+                  {(stacked || single) && !s.quiet && <path ref={keep(fills, s.id)} fill={s.color} fillOpacity={stacked ? (near && focusT !== null && near !== s.id ? 0.62 : 0.88) : 0} stroke={stacked ? PAPER : 'none'} strokeWidth={stacked ? 1.5 : 0} strokeLinejoin="round" />}
                   {!stacked && <path ref={keep(gaps, s.id)} fill="none" stroke={s.color} strokeWidth={1.5} strokeDasharray="2 5" strokeLinecap="round" opacity={0.8} />}
-                  {!stacked && <path ref={keep(paths, s.id)} fill="none" stroke={s.color} strokeWidth={s.quiet ? 1.25 : big ? 3 : 2.25} strokeLinecap="round" strokeLinejoin="round" opacity={near && focusT !== null && !single && near !== s.id && !s.quiet ? 0.45 : 1} style={{ transition: 'opacity 160ms ease' }} />}
+                  {!stacked && <path ref={keep(paths, s.id)} fill="none" stroke={s.color} strokeWidth={s.quiet ? 1.25 : big ? 4 : 3} strokeLinecap="round" strokeLinejoin="round" opacity={near && focusT !== null && !single && near !== s.id && !s.quiet ? 0.45 : 1} style={{ transition: 'opacity 160ms ease' }} />}
                 </g>
               ))}
             </g>

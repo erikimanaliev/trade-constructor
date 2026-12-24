@@ -53,14 +53,14 @@ export function Icon({ name, size = 20, className }: { name: IconName; size?: nu
   );
 }
 
-/** Знак: контейнеры в два ряда. Чёрные и красные блоки зеркальны, как экспорт и импорт. */
+/** Знак: контейнеры в два ряда. Три синих и один красный: тот самый груз с главной. */
 export function Logo() {
   return (
     <svg className="logo-mark" width={34} height={28} viewBox="0 0 34 28" aria-hidden="true" focusable="false">
-      <rect width="11" height="13" rx="1.5" fill="#1a1a1a" />
-      <rect x="13" width="21" height="13" rx="1.5" fill="#d63a06" />
-      <rect y="15" width="21" height="13" rx="1.5" fill="#d63a06" />
-      <rect x="23" y="15" width="11" height="13" rx="1.5" fill="#1a1a1a" />
+      <rect width="11" height="13" fill="#174cfe" />
+      <rect x="13" width="21" height="13" fill="#174cfe" />
+      <rect y="15" width="21" height="13" fill="#d62f3c" />
+      <rect x="23" y="15" width="11" height="13" fill="#174cfe" />
     </svg>
   );
 }

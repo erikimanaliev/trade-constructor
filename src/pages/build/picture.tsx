@@ -1,8 +1,8 @@
 import { createRef, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import cyrillic from '@fontsource-variable/golos-text/files/golos-text-cyrillic-wght-normal.woff2?url';
-import latin from '@fontsource-variable/golos-text/files/golos-text-latin-wght-normal.woff2?url';
+import cyrillic from '@fontsource-variable/inter/files/inter-cyrillic-opsz-normal.woff2?url';
+import latin from '@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2?url';
 import { date as day } from '@/engine/format';
 import type { Outcome } from '@/engine/outcome';
 import type { Recipe } from '@/engine/recipe';
@@ -35,7 +35,7 @@ const face = () =>
       [c, 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116'],
       [l, 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215'],
     ]
-      .map(([data, range]) => `@font-face{font-family:'Golos Text Variable';font-weight:400 900;src:url(data:font/woff2;base64,${data}) format('woff2');unicode-range:${range}}`)
+      .map(([data, range]) => `@font-face{font-family:'Inter Variable';font-weight:400 900;src:url(data:font/woff2;base64,${data}) format('woff2');unicode-range:${range}}`)
       .join(''),
   ));
 
@@ -104,7 +104,7 @@ export async function picture(recipe: Recipe, out: Outcome, meta: ExportMeta): P
     y += ch + 34;
     foot.forEach((t) => (parts.push(`<text x="${PAD}" y="${y}" font-size="14" fill="#696969">${esc(t)}</text>`), (y += 20)));
     const H = Math.ceil(y + PAD - 18);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="'Golos Text Variable','Golos Text',Arial,sans-serif"><style>${await face()}text{font-variant-numeric:tabular-nums}</style><rect width="${W}" height="${H}" fill="#fff"/>${parts.join('')}</svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="'Inter Variable',Inter,Arial,sans-serif"><style>${await face()}text{font-variant-numeric:tabular-nums}</style><rect width="${W}" height="${H}" fill="#fff"/>${parts.join('')}</svg>`;
     return { svg, width: W, height: H, png: () => raster(svg, W, H) };
   } finally {
     root.unmount();

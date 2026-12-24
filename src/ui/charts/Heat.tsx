@@ -4,7 +4,7 @@ import { fmt, period } from '@/engine/format';
 import { apcaInk } from './ink';
 import { clip, textWidth, useFonts, useWidth } from '../hooks';
 import { ChartFrame, svgProps, Tip, timeTicks, type Point, type Series } from './common';
-import { div, INK, INK2, INK3, seq } from './palette';
+import { div, GRID, INK, INK2, INK3, PAPER, seq } from './palette';
 import { digitsOf, scaleOf, show, type Unit } from './units';
 
 interface Props {
@@ -69,7 +69,7 @@ export function HeatChart({ title, axis, series, unit, middle, at, onAt, svg }: 
                   const chosen = at?.row === s.id && at.period === l;
                   return (
                     <g key={l} style={{ cursor: onAt ? 'pointer' : 'default' }} onPointerEnter={() => setHover({ r, c })} onPointerDown={() => setHover({ r, c })} onClick={() => onAt?.({ row: s.id, period: l })}>
-                      <rect x={x + 1} y={y} width={Math.max(1, cw - 2)} height={hh} rx={Math.min(4, cw / 4)} fill={has ? fill : '#ffffff'} stroke={has ? (chosen || (now?.r === r && now.c === c) ? INK : 'none') : '#e5e5e5'} strokeWidth={chosen ? 2 : has ? 1.5 : 1} strokeDasharray={has ? undefined : '2 3'} style={{ transition: 'fill 300ms ease' }} />
+                      <rect x={x + 1} y={y} width={Math.max(1, cw - 2)} height={hh} rx={Math.min(4, cw / 4)} fill={has ? fill : PAPER} stroke={has ? (chosen || (now?.r === r && now.c === c) ? INK : 'none') : GRID} strokeWidth={chosen ? 2 : has ? 1.5 : 1} strokeDasharray={has ? undefined : '2 3'} style={{ transition: 'fill 300ms ease' }} />
                       {fits && has && (
                         <text x={x + cw / 2} y={y + hh / 2} dy="0.35em" textAnchor="middle" fontSize={12} fill={apcaInk(fill)} style={{ fontVariantNumeric: 'tabular-nums', pointerEvents: 'none' }}>
                           {text(v)}

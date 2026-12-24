@@ -16,7 +16,8 @@ body {
   margin: 0;
   background: var(--paper);
   color: var(--ink);
-  font: 400 var(--t-16) / 1.5 var(--font);
+  font: 450 var(--t-16) / 1.5 var(--font);
+  font-optical-sizing: auto;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -52,7 +53,7 @@ h1,
 h2,
 h3,
 h4 {
-  font-weight: 500;
+  font-weight: 800;
   text-wrap: balance;
 }
 p {
@@ -60,13 +61,14 @@ p {
 }
 h2 {
   font-size: var(--t-h2);
-  line-height: 1.12;
-  letter-spacing: -0.022em;
+  line-height: 0.98;
+  letter-spacing: -0.05em;
+  font-weight: 900;
 }
 h3 {
   font-size: var(--t-20);
-  line-height: 1.25;
-  letter-spacing: -0.012em;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
 }
 small {
   font-size: var(--t-14);

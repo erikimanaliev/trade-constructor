@@ -21,10 +21,12 @@ import { mirrorMarks, mirrorYears } from '@/ui/view';
 import { Word } from '@/ui/Word';
 import { countryWord, FLOWS, productsWord, yearsWord } from '@/ui/words';
 import { addressOf } from './build/address';
+import { Poster } from './Poster';
 
 export function Start() {
   return (
     <main>
+      <Poster />
       <Live />
       <Questions />
       <Everything />
@@ -63,7 +65,8 @@ function Live() {
 
   return (
     <section className="wrap hero">
-      <h1 className="hero-lead">Показатели и модели внешней торговли на открытых данных. Без кода, с формулами и источниками.</h1>
+      <h2 className="sr">Попробуйте прямо здесь</h2>
+      <p className="hero-lead">Нажмите на слово в овале: график и формула пересчитаются.</p>
       <p className="sentence">
         Доля{' '}
         <Word label="Партнёр" value={countryWord(partner, 'g')} width={400}>
@@ -99,9 +102,9 @@ function Live() {
               </button>
             </div>
           ) : t && series.length ? (
-            <TimeChart title={out!.title} axis={t.axis} series={series} unit={t.unit} kind="line" marks={marks} at={point} onAt={setAt} height={380} big />
+            <TimeChart title={out!.title} axis={t.axis} series={series} unit={t.unit} kind="line" marks={marks} at={point} onAt={setAt} height={420} big />
           ) : (
-            <div className="chart-wait" style={{ height: 380 }} />
+            <div className="chart-wait" style={{ height: 420 }} />
           )}
         </div>
         <aside className="hero-side">

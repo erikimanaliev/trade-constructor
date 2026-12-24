@@ -4,17 +4,17 @@ import { useRef } from 'react';
  * Цвета рядов. Порядок закреплён: соседние различимы и при нарушениях цветового зрения
  * (проверено validate_palette.js: соседние ΔE не ниже 6.8, поэтому ряды ещё и подписаны).
  */
-export const CAT = ['#d63a06', '#2a7bd1', '#c99200', '#7d4a96', '#1b9fb5', '#d9548f', '#4a7a2c', '#5b6fd6'];
+export const CAT = ['#d62f3c', '#174cfe', '#c98a00', '#0f8b8d', '#8b46c9', '#e0762b', '#4c7a34', '#7f95e8'];
 /** «Прочие» и фон, который не спорит с главным */
-export const REST = '#b4b4b4';
-export const INK = '#1a1a1a';
-export const INK2 = '#4a4a4a';
-export const INK3 = '#696969';
-export const GRID = '#e5e5e5';
-export const AXIS = '#c8c8c8';
-export const FOG = '#f5f5f5';
-export const PAPER = '#ffffff';
-export const FACE = "'Golos Text Variable', 'Golos Text', Arial, sans-serif";
+export const REST = '#a9b3d6';
+export const INK = '#174cfe';
+export const INK2 = '#174cfe';
+export const INK3 = '#174cfe';
+export const GRID = '#cbd0ed';
+export const AXIS = '#8da4f3';
+export const FOG = '#e8e7e9';
+export const PAPER = '#f5f1e8';
+export const FACE = "'Inter Variable', Inter, Arial, sans-serif";
 
 const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
 const mix = (a: string, b: string, t: number) => {
@@ -27,9 +27,9 @@ const ramp = (stops: string[]) => (t: number) => {
   return mix(stops[i], stops[i + 1], p - i);
 };
 /** Величина: один оттенок от светлого к тёмному. */
-export const seq = ramp(['#fdf0ea', '#fbd3c2', '#f6a98a', '#ef7d52', '#e4561f', '#c23405', '#7c2002']);
-/** Знак: синее ниже нуля, красное выше, середина серая. */
-export const div = ramp(['#14508f', '#4a8fd8', '#b4d2f0', '#f0f0f0', '#f8c3ad', '#e8663a', '#a92c03']);
+export const seq = ramp(['#e9e8ea', '#c9d2f1', '#a3b6f5', '#7593f8', '#4670fb', '#174cfe', '#0a2fb8']);
+/** Знак: синее ниже нуля, красное выше, середина цвета бумаги. */
+export const div = ramp(['#0a2fb8', '#4670fb', '#a9bbf5', '#efebe2', '#f0b3b0', '#dc5560', '#a5141f']);
 
 /** Цвет закреплён за строкой: если часть строк скрыть, остальные не перекрашиваются. */
 export function useColors(ids: string[]): (id: string) => string {
