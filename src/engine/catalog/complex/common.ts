@@ -1,6 +1,7 @@
 import { en } from '@/i18n/t';
 import { width, type Grid } from '../../data/grid';
 import type { Columns, Store } from '../../data/store';
+import { oldCodes, silentYears } from '../../data/reporting';
 import { CHAPTERS, read, readReporting, type OneFlow } from '../../data/trade';
 import { and, count, fmt, NBSP, plural, years as yearList } from '../../format';
 import type { ColumnsResult, Note, Row } from '../../outcome';
@@ -59,9 +60,10 @@ export const listed = (names: string[], max: number): string =>
 
 /** Год заметно беднее соседних по числу отчитавшихся стран: отчёты за него ещё приходят. */
 export async function preliminary(store: Store, year: number): Promise<Note[]> {
-  const { years } = await readReporting(store);
-  const now = years[String(year)]?.length;
-  const before = [1, 2, 3].flatMap((n) => years[String(year - n)]?.length ?? []);
+  const { years, old } = await readReporting(store);
+  const told = (y: number) => years[y] && years[y].length + (old?.[y]?.length ?? 0);
+  const now = told(year);
+  const before = [1, 2, 3].flatMap((n) => told(year - n) ?? []);
   if (!now || !before.length) return [];
   const usual = before.reduce((a, b) => a + b, 0) / before.length;
   if (now >= usual * 0.93) return [];
@@ -76,13 +78,11 @@ export async function preliminary(store: Store, year: number): Promise<Note[]> {
 
 /** Страны, которые за часть лет не передали данные: их торговля собрана по отчётам партнёров. */
 export async function mirrored(store: Store, who: string[], [from, to]: [number, number]): Promise<Note[]> {
-  const { years } = await readReporting(store);
-  const bad = who.flatMap((iso) => {
-    const c = country(iso).c;
-    const list = Array.from({ length: to - from + 1 }, (_, t) => from + t).filter((y) => years[String(y)] && !years[String(y)].includes(c));
-    return list.length ? [{ iso, list }] : [];
-  });
-  if (!bad.length) return [];
+  const reporting = await readReporting(store);
+  const years = Array.from({ length: to - from + 1 }, (_, t) => from + t);
+  const late = oldCodes(reporting, who, [from, to]);
+  const bad = who.map((iso) => ({ iso, list: silentYears(reporting, iso, years) })).filter((b) => b.list.length);
+  if (!bad.length) return late;
   const said = listed(bad.map((b) => (from === to ? countryLabel(b.iso) : `${countryLabel(b.iso)} (${yearList(b.list)})`)), 6);
   const both = to >= 2022 && who.some((i) => i === 'RUS' || i === 'BLR') ? ', например России и Беларуси с 2022 года,' : '';
   return [
@@ -91,6 +91,7 @@ export async function mirrored(store: Store, who: string[], [from, to]: [number,
       title: 'Часть торговли видна только со стороны партнёров',
       text: `Данные в ООН${from === to ? ` за ${from} год` : ''} не передали: ${said}. Цифры собраны по отчётам их партнёров. Торговля двух молчащих стран друг с другом${both} в расчёт не попала.`,
     },
+    ...late,
   ];
 }
 
