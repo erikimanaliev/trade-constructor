@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { ModelColumn, ModelSpec } from '@/engine/recipe';
 import { checkSpec, runModel } from '@/engine/model';
+import { usualCluster } from '@/engine/model/estimate';
 import type { Store } from '@/engine/data/store';
 
 const col = (o: Partial<ModelColumn>): ModelColumn => ({ y: { v: 'v', ln: true }, x: [{ v: 'dist', ln: true }], method: 'ols', fe: [], se: 'hc1', ...o });
@@ -35,5 +36,13 @@ describe('«не доказано» не подменено на «нет»', ()
     const s = await run('granger');
     expect(s).toMatch(/Не доказано, что/);
     expect(s).not.toMatch(/Не помогают|не осталось/);
+  });
+});
+
+describe('ошибки по группам без явного выбора', () => {
+  test('экран и расчёт берут одни и те же группы', () => {
+    expect(usualCluster('pairs', [2022, 2022])).toEqual(['i', 'j']);
+    expect(usualCluster('pairs', [2015, 2022])).toEqual(['ij']);
+    expect(usualCluster('panel', [2015, 2015])).toEqual(['c']);
   });
 });
