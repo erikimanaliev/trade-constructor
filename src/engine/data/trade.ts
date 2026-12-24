@@ -84,7 +84,7 @@ interface Piece {
 }
 
 /** Укрупнённые группы, из которых ровно складывается отбор товаров, или null, если отбор подробнее. */
-function wholeBroads(f: ProductFilter): boolean[] | null {
+export function wholeBroads(f: ProductFilter): boolean[] | null {
   if (f.level > 2) return null;
   const mask = BROADS.map((b) => b.chapters.map((c) => f.testChapter(c)));
   return mask.every((m) => m.every((x) => x === m[0])) ? mask.map((m) => m[0]) : null;

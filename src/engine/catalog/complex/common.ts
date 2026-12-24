@@ -1,9 +1,10 @@
+import { width, type Grid } from '../../data/grid';
 import type { Columns, Store } from '../../data/store';
 import { CHAPTERS, read, readReporting, type OneFlow } from '../../data/trade';
 import { and, count, fmt, NBSP, plural, years as yearList } from '../../format';
 import type { ColumnsResult, Note, Row } from '../../outcome';
 import type { Level, ProductFilter } from '../../products';
-import { country, countryLabel, FOCUS, productLabel } from '../../refs';
+import { BY_CODE, country, countryLabel, FOCUS, productLabel } from '../../refs';
 import type { Unit } from '../../unit';
 
 export const SHARE: Unit = { k: 'share' };
@@ -89,6 +90,32 @@ export async function mirrored(store: Store, who: string[], [from, to]: [number,
     },
   ];
 }
+
+/** Партнёры, о торговле с которыми за год не сообщила ни одна из сторон: ближайший известный год и их доля в торговле в нём. */
+export type Unseen = Map<number, { year: number; part: number }>;
+
+/** Если на таких партнёров приходилось больше этой части торговли, вывод о стране за этот год не делаем */
+export const LOST = 0.2;
+
+/** partners: торговля страны с каждым партнёром за все годы. NaN в этой таблице значит, что обе стороны молчали. */
+export function unseen(partners: Grid, year: number): Unseen {
+  const w = width(partners);
+  const v = (i: number, t: number) => partners.y[i * w + t];
+  const years = partners.axis.labels.map(Number);
+  const total = years.map((_, t) => partners.items.reduce((s, _, i) => s + (v(i, t) || 0), 0));
+  const near = [...years.keys()].sort((a, b) => Math.abs(years[a] - year) - Math.abs(years[b] - year) || a - b);
+  const out: Unseen = new Map();
+  partners.items.forEach((it, i) => {
+    if (!Number.isNaN(v(i, years.indexOf(year)))) return;
+    const t = near.find((n) => !Number.isNaN(v(i, n)));
+    if (t !== undefined && v(i, t)) out.set(country(it.id).c, { year: years[t], part: v(i, t) / total[t] });
+  });
+  return out;
+}
+
+export const lostPart = (u: Unseen) => Math.min(1, [...u.values()].reduce((s, x) => s + x.part, 0));
+/** Имена таких партнёров, крупные первыми */
+export const unseenNames = (u: Unseen, max: number) => listed([...u].sort((a, b) => b[1].part - a[1].part).map(([c]) => BY_CODE.get(c)!.n), max);
 
 export const info = (title: string, text: string): Note => ({ level: 'info', title, text });
 export const warn = (title: string, text: string): Note => ({ level: 'warn', title, text });

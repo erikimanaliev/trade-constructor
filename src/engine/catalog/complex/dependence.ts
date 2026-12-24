@@ -1,7 +1,7 @@
 import { suppliers, type Supplied } from '../../calc/dependence';
 import { width, yearAxis } from '../../data/grid';
 import { NotAvailable, type Store } from '../../data/store';
-import { loadGrid, readMeta, readReporting, silentPair } from '../../data/trade';
+import { loadGrid, readMeta } from '../../data/trade';
 import { count, fmt, NBSP, years as yearList } from '../../format';
 import { eq, frac, id, op, row, sub, sum, sup, text } from '../../formula';
 import type { Note } from '../../outcome';
@@ -11,12 +11,10 @@ import { BY_CODE, country, countryLabel, expandCountries, productLabel } from '.
 import { short } from '../../say';
 import { USD } from '../../unit';
 import type { Indicator } from '../types';
-import { byGoodAndPartner, cell, columnsOf, COUNT, inFocus, labelsOf, listed, mirrored, pct, preliminary, SHARE, span, warn } from './common';
+import { byGoodAndPartner, cell, columnsOf, COUNT, inFocus, labelsOf, LOST, lostPart, mirrored, pct, preliminary, SHARE, span, unseen, unseenNames, warn, type Unseen } from './common';
 
 /** Порог Еврокомиссии для концентрации поставщиков: 0,4 по шкале от 0 до 1 */
 const EC = 4000;
-/** Если на молчащих поставщиков раньше приходилось больше этой части ввоза, о главном поставщике судить нельзя */
-const LOST = 0.2;
 
 const main = (p: Params) => (p.partner && p.partner !== 'world' ? p.partner : null);
 const nameOf = (code: number) => BY_CODE.get(code)?.n ?? String(code);
@@ -37,43 +35,27 @@ interface Year {
   value: number;
 }
 
-/** Поставщики, о которых за год ничего не известно: ближайший известный год и доля во ввозе в нём */
-type Hidden = Map<number, { t: number; part: number }>;
-
 interface Imports {
   iso: string;
   records: number;
   /** without: без этих поставщиков */
-  year(y: number, without?: Hidden): Year;
+  year(y: number, without?: Unseen): Year;
   own(k: number, y: number): number;
-  hidden(y: number): Hidden;
+  hidden(y: number): Unseen;
   /** То же по каждому товару: какую часть его ввоза давали эти поставщики */
-  gone(h: Hidden): Map<number, number>;
+  gone(h: Unseen): Map<number, number>;
 }
-
-const all = (h: Hidden) => [...h.values()].reduce((s, x) => s + x.part, 0);
 
 async function imports(store: Store, iso: string, p: Params, level: 4 | 6): Promise<Imports> {
   if (!inFocus(iso)) throw new NotAvailable(`Кто поставляет каждый товар, на сайте видно только для стран СНГ и Китая. Для ${countryLabel(iso, 'g')} таких данных нет.`, 'Выберите страну СНГ или Китай.');
   const goods = { products: p.products ?? [], exceptProducts: p.exceptProducts ?? [] };
   const filter = makeProductFilter(goods.products, goods.exceptProducts);
-  const [meta, reporting, files, exports] = await Promise.all([
-    readMeta(store),
-    readReporting(store),
+  const meta = await readMeta(store);
+  const [files, exports, partners] = await Promise.all([
     byGoodAndPartner(store, iso, 'm', filter),
     loadGrid(store, { reporter: iso, flow: 'x', by: 'product', level, years: p.years, ...goods }),
+    loadGrid(store, { reporter: iso, flow: 'm', by: 'partner', years: meta.years, ...goods }),
   ]);
-  const years = Array.from({ length: meta.years[1] - meta.years[0] + 1 }, (_, t) => meta.years[0] + t);
-  const totals = new Map<number, Float64Array>();
-  const total = new Float64Array(years.length);
-  for (const c of files)
-    for (let r = 0; r < c.v.length; r++) {
-      if (!filter.test(c.k[r])) continue;
-      let s = totals.get(c.p[r]);
-      if (!s) totals.set(c.p[r], (s = new Float64Array(years.length)));
-      s[c.t[r]] += c.v[r];
-      total[c.t[r]] += c.v[r];
-    }
   function* flows(ok: (t: number, p: number) => boolean) {
     for (const c of files)
       for (let r = 0; r < c.v.length; r++)
@@ -97,33 +79,21 @@ async function imports(store: Store, iso: string, p: Params, level: 4 | 6): Prom
       const value = (l: Supplied[]) => l.reduce((s, g) => s + g.value, 0);
       return { goods: list, total: value(list), tied, value: value(tied) };
     },
-    hidden(y) {
-      const near = years.map((_, t) => t).sort((a, b) => Math.abs(years[a] - y) - Math.abs(years[b] - y) || a - b);
-      const out: Hidden = new Map();
-      for (const [code, s] of totals) {
-        const who = BY_CODE.get(code)?.i;
-        if (!who || s[y - meta.years[0]] || !silentPair(reporting, iso, who, y)) continue;
-        const t = near.find((n) => !silentPair(reporting, iso, who, years[n]));
-        if (t !== undefined && s[t]) out.set(code, { t, part: s[t] / total[t] });
-      }
-      return out;
-    },
+    hidden: (y) => unseen(partners, y),
     gone(h) {
       const out = new Map<number, number>();
-      for (const year of new Set([...h.values()].map((x) => x.t)))
-        for (const g of suppliers(flows((t) => t === year)))
-          for (const [c, v] of g.by) if (h.get(c)?.t === year) out.set(g.k, (out.get(g.k) ?? 0) + v / g.value);
+      for (const year of new Set([...h.values()].map((x) => x.year)))
+        for (const g of suppliers(flows((t) => t === year - meta.baseYear)))
+          for (const [c, v] of g.by) if (h.get(c)?.year === year) out.set(g.k, (out.get(g.k) ?? 0) + v / g.value);
       return out;
     },
   };
 }
 
-const names = (h: Hidden, max: number) => listed([...h].sort((a, b) => b[1].part - a[1].part).map(([c]) => nameOf(c)), max);
-
 /** О части поставщиков за последний год не известно ничего. Говорим, сколько на них приходилось и как сравнивать годы честно. */
-function unseen(im: Imports, [from, to]: [number, number]): Note[] {
+function notSeen(im: Imports, [from, to]: [number, number]): Note[] {
   const h = im.hidden(to);
-  const lost = all(h);
+  const lost = lostPart(h);
   if (lost < 0.01 || lost > LOST) return [];
   const part = (y: Year) => pct(y.value / y.total, 1);
   const first = from < to ? im.year(from) : null;
@@ -132,7 +102,7 @@ function unseen(im: Imports, [from, to]: [number, number]): Note[] {
   return [
     warn(
       `${countryLabel(im.iso)}: видны не все поставщики`,
-      `О поставках ${countryLabel(im.iso, 'to')} за ${to} год не сообщила ни одна из двух сторон: ${names(h, 3)}. В последний известный год на них приходилось ${pct(lost, 1)} ввоза. Поэтому доли остальных поставщиков завышены.${both}`,
+      `О поставках ${countryLabel(im.iso, 'to')} за ${to} год не сообщила ни одна из двух сторон: ${unseenNames(h, 3)}. В последний известный год на них приходилось ${pct(lost, 1)} ввоза. Поэтому доли остальных поставщиков завышены.${both}`,
     ),
   ];
 }
@@ -201,10 +171,10 @@ export const dependence: Indicator = {
     const list = await Promise.all(expandCountries(p.countries).filter((i) => i !== main(p)).map((iso) => imports(store, iso, p, level)));
     if (!list.length) throw new NotAvailable('Страна не поставляет товары сама себе.', 'Выберите другого поставщика.');
     const several = list.length > 1;
-    const dark = list.filter((im) => all(im.hidden(to)) > LOST);
-    const why = (im: Imports) => `О поставках ${countryLabel(im.iso, 'to')} за ${to} год не сообщили главные поставщики: ${names(im.hidden(to), 2)}. Раньше на всех молчащих приходилось ${pct(all(im.hidden(to)))} ввоза.`;
+    const dark = list.filter((im) => lostPart(im.hidden(to)) > LOST);
+    const why = (im: Imports) => `О поставках ${countryLabel(im.iso, 'to')} за ${to} год не сообщили главные поставщики: ${unseenNames(im.hidden(to), 2)}. Раньше на всех молчащих приходилось ${pct(lostPart(im.hidden(to)))} ввоза.`;
     const notes = async (seen: Imports[]) => [
-      ...seen.flatMap((im) => unseen(im, p.years)),
+      ...seen.flatMap((im) => notSeen(im, p.years)),
       ...(await mirrored(store, seen.map((im) => im.iso), p.years)),
       ...(await preliminary(store, to)),
     ];
@@ -214,7 +184,7 @@ export const dependence: Indicator = {
     if (p.by === 'total') {
       const size = to - from + 1;
       const years = Array.from({ length: size }, (_, t) => from + t);
-      const every = list.map((im) => ({ im, y: years.map((y) => (all(im.hidden(y)) > LOST ? null : im.year(y))) }));
+      const every = list.map((im) => ({ im, y: years.map((y) => (lostPart(im.hidden(y)) > LOST ? null : im.year(y))) }));
       const share = (y: Year | null, code?: number) => (y?.total ? y.tied.reduce((s, g) => s + (code === undefined || g.top === code ? g.value : 0), 0) / y.total : NaN);
       let rows: { id: string; label: string; country: string; item?: string; y: number[] }[];
       if (several || main(p)) rows = every.map(({ im, y }) => ({ id: im.iso, label: countryLabel(im.iso), country: im.iso, y: y.map((x) => share(x)) }));
@@ -248,7 +218,7 @@ export const dependence: Indicator = {
     const seen = list.filter((im) => !dark.includes(im));
     if (!seen.length) {
       const im = dark[0];
-      const y = Array.from({ length: to - 2012 + 1 }, (_, n) => to - n).find((x) => all(im.hidden(x)) <= LOST);
+      const y = Array.from({ length: to - 2012 + 1 }, (_, n) => to - n).find((x) => lostPart(im.hidden(x)) <= LOST);
       throw new NotAvailable(`${why(im)} Кто главный теперь, узнать нельзя.`, y ? `Возьмите ${y} год.` : 'Выберите другую страну.');
     }
     const now = seen.map((im) => ({ im, y: im.year(to), was: from < to ? im.year(from) : null, gone: im.gone(im.hidden(to)) }));
