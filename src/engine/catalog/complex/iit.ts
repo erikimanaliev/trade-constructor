@@ -6,7 +6,8 @@ import { count, fmt, NBSP, years as yearList } from '../../format';
 import { eq, frac, id, num, op, paren, row, sub, sup, sum, text } from '../../formula';
 import type { Params } from '../../recipe';
 import { countryLabel, expandCountries, productLabel } from '../../refs';
-import { value } from '../../say';
+import { notSameFor, sameFor, value } from '../../say';
+import { unevenYears } from '../../unseen';
 import { USD } from '../../unit';
 import type { Indicator } from '../types';
 import { cell, columnsOf, inFocus, info, mirrored, pct, preliminary, SHARE, span, warn } from './common';
@@ -199,9 +200,11 @@ export const iit: Indicator = {
         y: Float64Array.from(rows.flatMap((r) => r.y)),
         unit: SHARE,
       },
+      // С одним партнёром такие годы и так пустые, сравнивать нечего
+      ...(p.partner === 'world' ? { broken: await unevenYears(store, seen.map((x) => x.iso), p.years, { flow: 'turnover', products: p.products ?? [], exceptProducts: p.exceptProducts ?? [] }) } : {}),
     };
   },
-  say({ table: t, columns: c }, p) {
+  say({ table: t, columns: c, broken }, p) {
     if (c) {
       const usd = (i: number, col: string) => value(cell(c, i, col), USD);
       return c.rows.slice(0, 2).flatMap((r, i) => (cell(c, i, 'two') > 0 ? [`${i ? 'Дальше' : 'Больше всего встречной торговли в группе'} «${r.label}»: ${usd(i, 'two')} из ${usd(i, 'turn')}, индекс ${pct(cell(c, i, 'gl'))}.`] : []));
@@ -217,13 +220,13 @@ export const iit: Indicator = {
     const ends = [...sums].flatMap(([iso, y]) => {
       const a = y.findIndex((v) => !Number.isNaN(v));
       const b = y.findLastIndex((v) => !Number.isNaN(v));
-      return a < 0 ? [] : [{ iso, a, b, was: y[a], now: y[b] }];
+      return a < 0 ? [] : [{ iso, a: sameFor(broken, iso, t.axis.labels[a], t.axis.labels[b]) ? a : b, b, was: y[a], now: y[b] }];
     });
     if (!ends.length) return [];
     if (ends.length > 1) {
       ends.sort((x, y) => y.now - x.now);
       const tell = (e: (typeof ends)[0]) => `${countryLabel(e.iso, 'g')}: ${pct(e.now)} в ${t.axis.labels[e.b]} году${e.a < e.b ? `, было ${pct(e.was)} в ${t.axis.labels[e.a]}` : ''}`;
-      return [`Больше всего встречной торговли ${whom(p)} у ${tell(ends[0])}.`, `Меньше всего у ${tell(ends[ends.length - 1])}.`];
+      return [`Больше всего встречной торговли ${whom(p)} у ${tell(ends[0])}.`, `Меньше всего у ${tell(ends[ends.length - 1])}.`, ...notSameFor(broken)];
     }
     const [e] = ends;
     const out = [`В ${t.axis.labels[e.b]} году на встречную торговлю пришлось ${pct(e.now)} оборота ${countryLabel(e.iso, 'g')} ${whom(p)}: обе стороны продавали товары одних и тех же кодов.${e.a < e.b ? ` В ${t.axis.labels[e.a]} году ${pct(e.was)}.` : ''}`];
@@ -231,6 +234,6 @@ export const iit: Indicator = {
       const at = (part: string) => t.y[t.rows.findIndex((r) => r.item === part) * w + e.b];
       out.push(`Похожие цены у ${pct(at('same'))} всего оборота. ${countryLabel(e.iso)} вывозит дороже, чем ввозит, у ${pct(at('high'))}, дешевле у ${pct(at('low'))}.`);
     }
-    return out;
+    return [...out, ...notSameFor(broken)];
   },
 };

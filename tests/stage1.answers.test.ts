@@ -4,6 +4,7 @@ import { yearAxis } from '@/engine/data/grid';
 import { LoadError, type Store } from '@/engine/data/store';
 import type { TableResult } from '@/engine/outcome';
 import { paramsOf, runRecipe } from '@/engine/run';
+import type { Broken } from '@/engine/say';
 
 const plain = (s: string) => s.replace(/[\u00a0\u202f]/g, ' ');
 
@@ -32,7 +33,7 @@ describe('настройки показателя', () => {
 describe('цены или объём: текст', () => {
   const table = (rows: number[][]): TableResult => ({ axis: yearAxis(2020, 2023), dim: 'total', unit: { k: 'index' }, rows: ['value', 'price', 'volume'].map((id) => ({ id, label: id })), y: Float64Array.from(rows.flat()) });
   const p = { countries: ['BLR'], years: [2020, 2024] as [number, number], flow: 'x' as const };
-  const say = (rows: number[][], broken?: Map<string, Set<string>>) => INDICATOR.get('price-volume')!.say!({ table: table(rows), broken }, p).map(plain).join(' ');
+  const say = (rows: number[][], broken?: Broken) => INDICATOR.get('price-volume')!.say!({ table: table(rows), broken }, p).map(plain).join(' ');
   test('берётся последний год с числами, пропуск не выдаётся за снижение', () => {
     const s = say([[100, 120, 150, NaN], [100, 110, 120, NaN], [100, 109, 125, NaN]]);
     expect(s).toContain('С 2020 по 2022 год');
@@ -41,7 +42,7 @@ describe('цены или объём: текст', () => {
   });
   test('один год: сравнивать не с чем', () => expect(say([[100, NaN, NaN, NaN], [100, NaN, NaN, NaN], [100, NaN, NaN, NaN]])).toMatch(/Сравнить не с чем/));
   test('пропал крупный партнёр: падение не называется падением торговли', () => {
-    const s = say([[100, 120, 30, 20], [100, 110, 120, 130], [100, 109, 25, 15]], new Map([['', new Set(['2022', '2023'])]]));
+    const s = say([[100, 120, 30, 20], [100, 110, 120, 130], [100, 109, 25, 15]], new Map([['', { same: (a, b) => Number(a) >= 2022 === Number(b) >= 2022, what: 'неизвестна торговля с Россией', without: 'без торговли с Россией' }]]));
     expect(s).toMatch(/Сравнивать 2023 год с 2020 нельзя/);
   });
 });

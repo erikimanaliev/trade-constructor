@@ -8,7 +8,9 @@ import { count, fmt, NBSP } from '../../format';
 import { frac, id, op, paren, row, sub, sum } from '../../formula';
 import { makeProductFilter } from '../../products';
 import { BY_CODE, countryLabel, expandCountries, productLabel } from '../../refs';
+import { notSameFor, sameFor } from '../../say';
 import { USD } from '../../unit';
+import { unevenYears } from '../../unseen';
 import type { Indicator } from '../types';
 import { cell, columnsOf, COUNT, during, info, listed, mirrored, pct, PPP, preliminary, SHARE, span } from './common';
 
@@ -187,6 +189,7 @@ export const expyYears: Indicator = {
     });
     return {
       table: { axis: yearAxis(from, to), dim: 'country', rows: chosen.map((iso) => ({ id: iso, label: countryLabel(iso), country: iso })), y, unit: PPP },
+      broken: await unevenYears(store, chosen, p.years, {}),
       notes: [...(await preliminary(store, to)), ...(await mirrored(store, chosen, p.years))],
       records: b.w.records + grids.reduce((s, g) => s + g.rows, 0),
       steps: {
@@ -196,14 +199,15 @@ export const expyYears: Indicator = {
       },
     };
   },
-  say({ table: t }, p) {
+  say({ table: t, broken }, p) {
     if (!t) return [];
     const w = t.axis.labels.length;
-    const d = t.rows.map((r, n) => ({ r, a: t.y[n * w], b: t.y[(n + 1) * w - 1] })).filter((x) => x.a > 0 && x.b > 0);
-    if (!d.length) return [];
+    const all = t.rows.map((r, n) => ({ r, a: t.y[n * w], b: t.y[(n + 1) * w - 1] })).filter((x) => x.a > 0 && x.b > 0);
+    const d = all.filter((x) => sameFor(broken, x.r.id, ...p.years));
+    if (!d.length) return [...(all.length === 1 ? [`EXPY ${countryLabel(all[0].r.id, 'g')} в ${p.years[1]} году ${fmt(all[0].b, 0)}${NBSP}$.`] : []), ...notSameFor(broken)];
     d.sort((x, z) => z.b / z.a - x.b / x.a);
     const tell = (x: (typeof d)[0]) => `${countryLabel(x.r.id, 'g')}: ${fmt(x.a, 0)}${NBSP}$ в ${p.years[0]} году и ${fmt(x.b, 0)}${NBSP}$ в ${p.years[1]}`;
-    return d.length === 1 ? [`EXPY ${tell(d[0])}.`] : [`Сильнее всех корзина сдвинулась к «богатым» товарам у ${tell(d[0])}.`, `На другом конце ${tell(d[d.length - 1])}.`];
+    return [...(d.length === 1 ? [`EXPY ${tell(d[0])}.`] : [`Сильнее всех корзина сдвинулась к «богатым» товарам у ${tell(d[0])}.`, `На другом конце ${tell(d[d.length - 1])}.`]), ...notSameFor(broken)];
   },
 };
 

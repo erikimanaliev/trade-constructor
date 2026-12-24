@@ -3,7 +3,7 @@ import { loadMacro } from './data/macro';
 import { loadReported } from './data/reported';
 import { loadSeries, SERIES_BY_ID } from './data/series';
 import { NotAvailable, type Store } from './data/store';
-import { loadTrade, SelfTrade, type Ctx } from './data/trade';
+import { loadTrade, SelfTrade, type Ctx, type Pair } from './data/trade';
 import { evaluate, FormulaError, normalizeId, parse, refs, type Env, type Node } from './lang';
 import { count } from './format';
 import type { Row, SourceId, TableResult } from './outcome';
@@ -111,7 +111,7 @@ const sourceOf = (b: DataBlock): SourceId => (b.kind === 'trade' ? 'baci' : b.ki
 /** Отдаёт управление, чтобы воркер успел услышать, что расчёт больше не нужен. */
 const breathe = () => new Promise<void>((r) => setTimeout(r));
 
-export async function runSheet(store: Store, sheet: Sheet, progress?: (text: string) => void): Promise<SheetRun> {
+export async function runSheet(store: Store, sheet: Sheet, progress?: (text: string) => void, without?: Pair[]): Promise<SheetRun> {
   const plan = planSheet(sheet);
   if (!plan.data.length) throw new FormulaError('В формуле нет ни одного блока данных. Сошлитесь на блок, например A', 0, sheet.expr.length);
   const perCountry = plan.data.some(usesThis);
@@ -120,8 +120,8 @@ export async function runSheet(store: Store, sheet: Sheet, progress?: (text: str
 
   const shared = new Map<DataBlock, Promise<Grid>>();
   const fetch = (b: DataBlock, me: string) => {
-    if (usesThis(b)) return load(store, b, { me, years: sheet.years, many: wanted.length });
-    if (!shared.has(b)) shared.set(b, load(store, b, { me, years: sheet.years }));
+    if (usesThis(b)) return load(store, b, { me, years: sheet.years, many: wanted.length, without });
+    if (!shared.has(b)) shared.set(b, load(store, b, { me, years: sheet.years, without }));
     return shared.get(b)!;
   };
 
