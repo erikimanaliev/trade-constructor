@@ -78,3 +78,23 @@ describe('лист расчёта', () => {
     expect(r.table.rows.map((x) => x.id)).not.toContain('RUS');
   });
 });
+
+describe('месяцы, которые кончаются у стран по-разному', () => {
+  const file = (last: string, v: (number | null)[]) => ({ axis: ['2025-01', '2025-02', '2025-03'], last, v: { m: { CHN: { TOTAL: v } } } });
+  const store = () => ({
+    json: async (path: string) => {
+      if (path === 'comtrade/monthly/KAZ.json') return file('2025-02', [10, 20, null]);
+      if (path === 'comtrade/monthly/KGZ.json') return file('2025-03', [1, 2, 3]);
+      if (path === 'comtrade/monthly/UZB.json') return file('2025-01', [7, null, null]);
+      return { sources: {} };
+    },
+    has: async () => true,
+  }) as unknown as ReturnType<typeof miniStore>;
+  const said: Sheet['blocks'][number] = { id: 'A', kind: 'reported', who: 'this', flow: 'm', partner: 'CHN', products: [], by: 'total', freq: 'month' };
+
+  test('ось общая, у страны без последних месяцев там пропуск, а не ноль', async () => {
+    const r = await runSheet(store(), { countries: ['KAZ', 'KGZ', 'UZB'], years: [2025, 2025], blocks: [said], expr: 'A' });
+    expect(r.table.axis.labels).toEqual(['2025-01', '2025-02', '2025-03']);
+    expect(rows(r)).toEqual({ KAZ: [10, 20, null], KGZ: [1, 2, 3], UZB: [7, null, null] });
+  });
+});

@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { Cov, FitInput } from '@/engine/stats/api';
 import { fit } from '@/engine/stats/fit';
-import old from './fixtures/stats.json';
 import ref from './fixtures/fit.json';
 
 /** Относительное расхождение с эталоном не больше tol */
@@ -33,7 +32,7 @@ const input = (c: (typeof ref.cases)[number]): FitInput => ({
 describe('fit() против pyfixest, statsmodels и linearmodels', () => {
   test.each(ref.cases.map((c) => [`${c.name}: ${c.method} ~ ${c.x.join(' + ')} | ${c.fe.join(' + ')}, ${c.cov}`, c] as const))('%s', (_, c) => {
     const r = fit(input(c));
-    const w = c.want as Record<string, never> & { names: string[]; beta: number[]; se: (number | null)[]; p: number[]; ci: number[][]; n: number };
+    const w = c.want as unknown as { names: string[]; beta: number[]; se: (number | null)[]; p: number[]; ci: number[][]; n: number };
     expect(r.names).toEqual(w.names.map((x) => (x === 'Intercept' ? 'const' : x)));
     expect(r.n).toBe(w.n);
     const tol = c.method === 'ppml' ? 1e-7 : 1e-9;

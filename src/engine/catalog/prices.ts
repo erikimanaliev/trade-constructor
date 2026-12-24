@@ -1,0 +1,176 @@
+import { fmt, NBSP } from '../format';
+import { eq, frac, id, num, op, paren, row, sup } from '../formula';
+import type { Params, Sheet } from '../recipe';
+import { countryLabel } from '../refs';
+import { about, ALL, BY, calc, flowOf, FLOWS, goods, LEVEL, mates, ONE_SHEET, PARTNERS, PRODUCTS, r, times, total, trade, v, whose, YEARS } from './build';
+import { several } from './several';
+import type { Control, Indicator } from './types';
+
+const CUT: Control = { k: 'cut', step: 'calc', label: 'Отбросить скачки цены больше чем в … раз', min: 2, max: 20, hint: 'Товары, у которых цена за год изменилась сильнее, выпадают из расчёта за этот год. Обычно это ошибки веса или смена состава товара.' };
+const cutOf = (p: Params) => p.cut ?? 5;
+/** Стоимость и вес по товарам из шести знаков: из них получается цена */
+const pq = (p: Params, flow: 'x' | 'm', a: string, b: string): Sheet['blocks'] => [
+  trade(a, { flow, by: 'product', level: 6, ...mates(p), ...goods(p) }),
+  trade(b, { flow, by: 'product', level: 6, weight: true, ...mates(p), ...goods(p) }),
+];
+const flowXM = (p: Params): 'x' | 'm' => (p.flow === 'm' ? 'm' : 'x');
+const UNIT_VALUES = 'Это не настоящая цена, а средняя стоимость килограмма. Если внутри кода сменился состав (дешёвые модели заменили на дорогие), индекс покажет «рост цен», хотя цены не менялись.';
+const COVER = 'Вес есть только для стран СНГ и Китая, и не у всех товаров. Какая часть торговли попала в расчёт, показывает функция СОПОСТ в своей формуле.';
+const controls: Indicator['controls'] = [ONE_SHEET('Страны', 11), FLOWS('x', 'm'), YEARS, PARTNERS, PRODUCTS, CUT];
+const FISHER = eq(v('P', 't'), row(v('P', 't−1'), times, sup(paren(frac(total('k', v('p', 'kt'), v('q', 'k,t−1')), total('k', v('p', 'k,t−1'), v('q', 'k,t−1'))), times, frac(total('k', v('p', 'kt'), v('q', 'kt')), total('k', v('p', 'k,t−1'), v('q', 'kt')))), frac(num('1'), num('2')))));
+const PQ: [string, string][] = [['p_kt', 'средняя стоимость килограмма товара k в году t'], ['q_kt', 'вес товара k в году t']];
+
+/** Цены и физический объём: что выросло на самом деле. */
+export const PRICE_INDICATORS: Indicator[] = [
+  {
+    id: 'unit-value',
+    group: 'prices',
+    name: 'Средняя цена (стоимость килограмма)',
+    short: 'Сколько долларов в среднем стоит килограмм товара',
+    aka: ['unit value', 'удельная стоимость', 'цена за тонну', 'цена импорта', 'цена экспорта'],
+    what: 'Стоимость поставок, делённая на вес.',
+    when: 'Для отдельного товара из шести знаков это хорошая замена цены: её нет в таможенных данных.',
+    limits: ['Для широких групп число почти ничего не говорит: килограмм телефонов и килограмм кабеля нельзя усреднять. Берите шесть знаков.', UNIT_VALUES],
+    refs: ['silver2009', 'xpi2009'],
+    formula: eq(v('p', 'k'), frac(v('V', 'k'), v('Q', 'k'))),
+    where: [['V_k', 'стоимость поставок товара k'], ['Q_k', 'вес поставок']],
+    controls: [ONE_SHEET('Страны', 11), FLOWS('x', 'm'), BY('Как показать', 'total', 'product'), LEVEL(6, 4, 2), YEARS, PARTNERS, PRODUCTS],
+    defaults: { countries: ['RUS'], years: ALL, flow: 'x', by: 'total', level: 6, products: ['270900'] },
+    chart: 'line',
+    sources: ['baci'],
+    title: (p) => `Средняя цена ${flowOf(p).g} ${whose(p)}${about(p)}`,
+    sheet: (p) => ({
+      countries: p.countries,
+      years: p.years,
+      blocks: [trade('V', { flow: flowXM(p), by: p.by, level: p.level, ...mates(p), ...goods(p) }), trade('Q', { flow: flowXM(p), by: p.by, level: p.level, weight: true, ...mates(p), ...goods(p) })],
+      expr: 'V/Q',
+    }),
+  },
+  {
+    id: 'price-index',
+    group: 'prices',
+    name: 'Индекс цен (Фишер, Ласпейрес, Пааше)',
+    short: 'Как изменились цены, если убрать изменение количества и состава товаров',
+    aka: ['Fisher index', 'Laspeyres', 'Paasche', 'индекс средних цен', 'unit value index', 'дефлятор'],
+    what: 'Цены каждого товара сравниваются с прошлым годом, а потом усредняются по весу товаров в торговле. Первый год равен 100.',
+    when: 'Когда надо понять, торговля выросла или просто подорожала. Индекс нужен и как дефлятор для моделей.',
+    limits: [UNIT_VALUES, COVER, 'Индекс цепной: ошибка одного года остаётся во всех следующих.'],
+    refs: ['xpi2009', 'silver2009'],
+    formula: FISHER,
+    where: [['P_t', 'индекс цен Фишера: среднее геометрическое индексов Ласпейреса и Пааше'], ...PQ],
+    controls: [...controls, { k: 'variant', step: 'calc', label: 'Вид индекса', options: [{ id: 'F', label: 'Фишера', what: 'Среднее двух других, рекомендуют чаще всего' }, { id: 'L', label: 'Ласпейреса', what: 'Веса прошлого года, обычно завышает рост цен' }, { id: 'P', label: 'Пааше', what: 'Веса текущего года, обычно занижает' }] }],
+    defaults: { countries: ['RUS'], years: ALL, flow: 'x', variant: 'F', cut: 5 },
+    chart: 'line',
+    sources: ['baci'],
+    title: (p) => `Индекс цен ${flowOf({ ...p, flow: flowXM(p) }).g} ${whose(p)}${about(p)}: ${p.years[0]} год равен 100`,
+    sheet: (p) => ({ countries: p.countries, years: p.years, blocks: pq(p, flowXM(p), 'V', 'Q'), expr: `${p.variant === 'L' ? 'ЛАСПЕЙРЕС' : p.variant === 'P' ? 'ПААШЕ' : 'ФИШЕР'}(V; Q; ${cutOf(p)})` }),
+  },
+  {
+    id: 'volume-index',
+    group: 'prices',
+    name: 'Индекс физического объёма',
+    short: 'Сколько товаров стало больше или меньше на самом деле, без влияния цен',
+    aka: ['volume index', 'реальный экспорт', 'экспорт в постоянных ценах', 'количество'],
+    what: 'Рост стоимости, из которого убран рост цен. Первый год равен 100.',
+    when: 'Когда нужен реальный рост торговли, например для сравнения с ростом ВВП.',
+    limits: [UNIT_VALUES, COVER],
+    refs: ['xpi2009'],
+    formula: eq(v('Q', 't'), row(v('Q', 't−1'), times, frac(row(total('k', v('V', 'kt')), op('/'), total('k', v('V', 'k,t−1'))), row(v('P', 't'), op('/'), v('P', 't−1'))))),
+    where: [['V_kt', 'стоимость товара k в году t'], ['P_t', 'индекс цен Фишера'], ...PQ],
+    controls,
+    defaults: { countries: ['RUS'], years: ALL, flow: 'x', cut: 5 },
+    chart: 'line',
+    sources: ['baci'],
+    title: (p) => `Физический объём ${flowOf({ ...p, flow: flowXM(p) }).g} ${whose(p)}${about(p)}: ${p.years[0]} год равен 100`,
+    sheet: (p) => ({ countries: p.countries, years: p.years, blocks: pq(p, flowXM(p), 'V', 'Q'), expr: `ФИЗОБЪЁМ(V; Q; ${cutOf(p)})` }),
+  },
+  {
+    id: 'price-volume',
+    group: 'prices',
+    name: 'Стоимость, цены и объём вместе',
+    short: 'Из чего сложилось изменение торговли: из цен или из количества',
+    aka: ['декомпозиция', 'разложение на цену и объём', 'price volume decomposition'],
+    what: 'Три линии от одной точки: сколько стоила торговля, как менялись цены и как менялось количество.',
+    when: 'Самый наглядный ответ на вопрос «выросли поставки или только цены».',
+    limits: [UNIT_VALUES, COVER, 'Стоимость взята по тем же товарам, что и цены, поэтому может немного отличаться от всей торговли.'],
+    refs: ['xpi2009', 'silver2009'],
+    formula: r(frac(v('V', 't'), v('V', '0')), op('='), v('P', 't'), times, v('Q', 't')),
+    where: [['V_t', 'стоимость товаров, у которых известен вес'], ['P_t', 'индекс цен Фишера'], ['Q_t', 'индекс физического объёма']],
+    controls: [ONE_SHEET('Страна', 1), FLOWS('x', 'm'), YEARS, PARTNERS, PRODUCTS, CUT],
+    defaults: { countries: ['RUS'], years: ALL, flow: 'x', cut: 5 },
+    chart: 'line',
+    sources: ['baci'],
+    title: (p) => `${flowXM(p) === 'x' ? 'Экспорт' : 'Импорт'} ${whose(p)}${about(p)}: цены или объём, ${p.years[0]} год равен 100`,
+    compute: (store, p) => {
+      const sheet = (expr: string): Sheet => ({ countries: p.countries.slice(0, 1), years: p.years, blocks: pq(p, flowXM(p), 'V', 'Q'), expr, unit: { k: 'index' } });
+      const n = cutOf(p);
+      return several(store, [
+        { id: 'value', label: 'Стоимость', sheet: sheet(`ФИШЕР(V; Q; ${n})*ФИЗОБЪЁМ(V; Q; ${n})/100`) },
+        { id: 'price', label: 'Цены', sheet: sheet(`ФИШЕР(V; Q; ${n})`) },
+        { id: 'volume', label: 'Объём', sheet: sheet(`ФИЗОБЪЁМ(V; Q; ${n})`) },
+      ]);
+    },
+    say: ({ table: x }, p) => {
+      const at = (i: number, k: number) => x!.y[i * x!.axis.labels.length + k];
+      const last = x!.axis.labels.length - 1;
+      const [value, price, volume] = [0, 1, 2].map((i) => at(i, last) - 100);
+      const word = (d: number, up: string, down: string) => `${d >= 0 ? up : down} на ${fmt(Math.abs(d), 0)}${NBSP}%`;
+      const top = x!.axis.labels.reduce((best, _, k) => (at(1, k) > at(1, best) ? k : best), 0);
+      return [
+        `С ${p.years[0]} по ${p.years[1]} год ${flowXM(p) === 'x' ? 'экспорт' : 'импорт'} ${whose(p)} в долларах ${word(value, 'вырос', 'снизился')}. Цены ${word(price, 'выросли', 'снизились')}, количество ${word(volume, 'выросло', 'снизилось')}.`,
+        `Выше всего цены были в ${x!.axis.labels[top]} году.`,
+      ];
+    },
+  },
+  {
+    id: 'tot',
+    group: 'prices',
+    name: 'Условия торговли',
+    short: 'Дорожает ли экспорт быстрее импорта',
+    aka: ['terms of trade', 'net barter terms of trade', 'ценовые условия торговли', 'NBTT'],
+    what: 'Индекс цен экспорта, делённый на индекс цен импорта. Больше 100: за тот же вывоз страна может купить больше, чем в первый год.',
+    when: 'Классическая переменная в работах о сырьевых странах, курсе и росте.',
+    limits: [UNIT_VALUES, COVER, 'У Всемирного банка и ЮНКТАД свои индексы условий торговли: они строятся иначе, поэтому числа могут отличаться.'],
+    refs: ['xpi2009', 'silver2009'],
+    formula: eq(id('ToT'), row(frac(v('P', 'x'), v('P', 'm')), times, num('100'))),
+    where: [['P_x, P_m', 'индексы цен Фишера для экспорта и импорта']],
+    controls: [ONE_SHEET('Страны', 11), YEARS, PARTNERS, PRODUCTS, CUT],
+    defaults: { countries: ['RUS', 'KAZ', 'UZB', 'CHN'], years: ALL, cut: 5 },
+    chart: 'line',
+    sources: ['baci'],
+    title: (p) => `Условия торговли ${whose(p)}: ${p.years[0]} год равен 100`,
+    sheet: (p) => ({ countries: p.countries, years: p.years, blocks: [...pq(p, 'x', 'X', 'Q'), ...pq(p, 'm', 'M', 'N')], expr: `ФИШЕР(X; Q; ${cutOf(p)})/ФИШЕР(M; N; ${cutOf(p)})*100`, unit: { k: 'index' } }),
+  },
+  {
+    id: 'price-gap',
+    group: 'prices',
+    name: 'Наценка для партнёра',
+    short: 'Платит ли партнёр за тот же товар больше, чем остальные покупатели',
+    aka: ['price premium', 'ценовая премия', 'санкционная наценка', 'ценовая дискриминация', 'unit value ratio'],
+    what: 'Сколько партнёр заплатил за свой набор товаров и сколько этот же набор стоил бы по ценам для остальных стран. 100 значит, что цены одинаковые, 120 что партнёр платит на 20 % больше.',
+    when: 'Когда проверяют, подорожал ли импорт из-за санкций, посредников или слабой конкуренции.',
+    limits: ['Внутри кода партнёр может покупать более дорогие модели. Тогда это разница качества, а не наценка.', UNIT_VALUES, 'Считаются только товары, которые страна продаёт и партнёру, и остальным, и у которых известен вес.'],
+    refs: ['chupilkin2025', 'silver2009'],
+    formula: r(v('G', 'ij'), op('='), frac(total('k', v('p', 'ijk'), v('q', 'ijk')), total('k', v('p', 'iok'), v('q', 'ijk'))), times, num('100')),
+    where: [['p_ijk', 'цена товара k из страны i для партнёра j'], ['p_iok', 'цена того же товара для всех остальных покупателей'], ['q_ijk', 'вес поставок партнёру']],
+    controls: [ONE_SHEET('Кто продаёт', 11), { k: 'partner', step: 'data', label: 'Кто покупает' }, YEARS, PRODUCTS, { k: 'variant', step: 'calc', label: 'Как усреднить', options: [{ id: 'sum', label: 'по весу покупок', what: 'Крупные товары важнее' }, { id: 'median', label: 'медиана по товарам', what: 'Меньше боится выбросов' }] }],
+    defaults: { countries: ['CHN'], years: ALL, partner: 'RUS', variant: 'median' },
+    bands: [{ from: 0, to: 100, label: 'дешевле, чем другим' }, { from: 100, to: 1e9, label: 'дороже, чем другим' }],
+    chart: 'line',
+    sources: ['baci'],
+    title: (p) => `Цены ${whose(p)} для ${countryLabel(p.partner ?? 'RUS', 'g')} по сравнению с остальными покупателями${about(p)}`,
+    sheet: (p) => ({
+      countries: p.countries.filter((c) => c !== (p.partner ?? 'RUS')),
+      years: p.years,
+      blocks: [
+        trade('A', { flow: 'x', by: 'product', level: 6, partners: [p.partner ?? 'RUS'], ...goods(p) }),
+        trade('Q', { flow: 'x', by: 'product', level: 6, partners: [p.partner ?? 'RUS'], weight: true, ...goods(p) }),
+        trade('B', { flow: 'x', by: 'product', level: 6, ...goods(p) }),
+        trade('R', { flow: 'x', by: 'product', level: 6, weight: true, ...goods(p) }),
+        calc('H', 'Q*(B - A)/(R - Q)', 'покупки партнёра по ценам для остальных'),
+      ],
+      expr: p.variant === 'sum' ? 'СУММА(ЕСЛИПУСТО(A*H/H; 0))/СУММА(ЕСЛИПУСТО(H*A/A; 0))*100' : 'МЕДИАНА(A/H)*100',
+      unit: { k: 'index' },
+    }),
+  },
+];

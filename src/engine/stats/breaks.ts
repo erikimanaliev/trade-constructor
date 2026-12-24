@@ -102,6 +102,101 @@ export function supFTail(stat: number, q: number, trim = TRIM): number {
   return Math.min(1, Math.max(0, 1 - (4 * stay(200) - stay(100)) / 3));
 }
 
+/** Ортонормированный базис столбцов: Грам-Шмидт, второй проход убирает ошибки округления. */
+function basis(cols: Float64Array[]): Float64Array[] {
+  const Q: Float64Array[] = [];
+  for (const c of cols) {
+    const v = Float64Array.from(c);
+    for (let pass = 0; pass < 2; pass++) for (const q of Q) subtract(v, q, dot(q, v));
+    const norm = Math.sqrt(dot(v, v));
+    if (!(norm > 1e-10 * Math.sqrt(dot(c, c)))) throw new SeriesError('collinear', 'Переменные повторяют друг друга на одном из отрезков. Уберите одну из них или уменьшите число лагов.');
+    for (let t = 0; t < v.length; t++) v[t] /= norm;
+    Q.push(v);
+  }
+  return Q;
+}
+function subtract(v: Float64Array, q: Float64Array, k: number) {
+  for (let t = 0; t < v.length; t++) v[t] -= k * q[t];
+}
+
+/** g'·S⁻¹·g для маленькой положительно определённой матрицы k×k (разложение Холецкого на месте) */
+function quadratic(S: Float64Array, g: Float64Array, k: number): number {
+  let sum = 0;
+  for (let i = 0; i < k; i++) {
+    for (let j = 0; j <= i; j++) {
+      let v = S[i * k + j];
+      for (let m = 0; m < j; m++) v -= S[i * k + m] * S[j * k + m];
+      S[i * k + j] = i === j ? Math.sqrt(v) : v / S[j * k + j];
+    }
+    let z = g[i];
+    for (let m = 0; m < i; m++) z -= S[i * k + m] * g[m];
+    g[i] = z / S[i * k + i];
+    sum += g[i] ** 2;
+  }
+  return sum;
+}
+
+/**
+ * F для разрыва в каждую дату от h до n - h при обычной дисперсии, а если pairs, то и для каждой пары дат.
+ * Вся модель проецируется один раз, для каждой даты досчитываются только суммы по хвосту ряда: поэтому хватает времени на бутстрап.
+ */
+function sweep(y: Float64Array, x: Float64Array[], fixed: Float64Array[], h: number, pairs = false) {
+  const n = y.length;
+  const q = x.length;
+  const Q = basis([...x, ...fixed]);
+  const K = Q.length;
+  const e = Float64Array.from(y);
+  for (let pass = 0; pass < 2; pass++) for (const v of Q) subtract(e, v, dot(v, e));
+  const ssr = dot(e, e);
+  const A = new Float64Array((n + 1) * q * K);
+  const B = new Float64Array((n + 1) * q * q);
+  const G = new Float64Array((n + 1) * q);
+  for (let c = n - 1; c >= h; c--)
+    for (let j = 0; j < q; j++) {
+      const v = x[j][c];
+      for (let k = 0; k < K; k++) A[(c * q + j) * K + k] = A[((c + 1) * q + j) * K + k] + Q[k][c] * v;
+      for (let l = 0; l < q; l++) B[(c * q + j) * q + l] = B[((c + 1) * q + j) * q + l] + x[l][c] * v;
+      G[c * q + j] = G[(c + 1) * q + j] + e[c] * v;
+    }
+  /** Произведение столбцов «x после даты a» и «x после даты b», b не раньше a, за вычетом проекции на модель */
+  const cross = (a: number, i: number, b: number, j: number) => {
+    let s = B[(b * q + i) * q + j];
+    for (let k = 0; k < K; k++) s -= A[(a * q + i) * K + k] * A[(b * q + j) * K + k];
+    return s;
+  };
+  const f = (gain: number, r: number) => gain / r / ((ssr - gain) / (n - K - r));
+  const S = new Float64Array(4 * q * q);
+  const g = new Float64Array(2 * q);
+  const path = Float64Array.from({ length: n - 2 * h + 1 }, (_, m) => {
+    const c = h + m;
+    for (let i = 0; i < q; i++) {
+      g[i] = G[c * q + i];
+      for (let j = 0; j <= i; j++) S[i * q + j] = cross(c, i, c, j);
+    }
+    return f(quadratic(S, g, q), q);
+  });
+  let two = 0;
+  let at: [number, number] = [0, 0];
+  if (pairs) {
+    const w = 2 * q;
+    for (let c = h; c <= n - 2 * h; c++)
+      for (let d = c + h; d <= n - h; d++) {
+        for (let i = 0; i < q; i++) {
+          g[i] = G[c * q + i];
+          g[q + i] = G[d * q + i];
+          for (let j = 0; j <= i; j++) {
+            S[i * w + j] = cross(c, i, c, j);
+            S[(q + i) * w + q + j] = cross(d, i, d, j);
+          }
+          for (let j = 0; j < q; j++) S[(q + i) * w + j] = cross(c, j, d, i);
+        }
+        const v = f(quadratic(S, g, w), w);
+        if (v > two) [two, at] = [v, [c, d]];
+      }
+  }
+  return { path, two, at };
+}
+
 export interface SupF {
   /** Первая проверенная дата; F для неё стоит в path[0] */
   from: number;
@@ -111,16 +206,18 @@ export interface SupF {
   p: number;
 }
 
-function scan(y: ArrayLike<number>, x: Cols, h: number, options: BreakOptions): SupF {
+function scan(y: Float64Array, x: Float64Array[], h: number, fixed: Float64Array[], cov: SeriesCov): SupF {
   const n = y.length;
-  const path = Float64Array.from({ length: n - 2 * h + 1 }, (_, i) => chow(y, x, h + i, options).f);
+  const path = cov === 'classic' ? sweep(y, x, fixed, h).path : Float64Array.from({ length: n - 2 * h + 1 }, (_, i) => chow(y, x, h + i, { fixed, cov }).f);
   const best = path.indexOf(Math.max(...path));
   return { from: h, path, at: h + best, f: path[best], p: supFTail(x.length * path[best], x.length, h / n) };
 }
 
 /** Разрыв в неизвестную дату: тест Чоу для каждой даты, кроме краёв, и p-value с поправкой на то, что дату выбрали по максимуму. */
-export const supF = (y: ArrayLike<number>, x: Cols, options: BreakOptions = {}): SupF =>
-  scan(y, x, Math.floor((options.trim ?? TRIM) * y.length), options);
+export function supF(series: ArrayLike<number>, x: Cols, { fixed = [], cov = 'classic', trim = TRIM }: BreakOptions = {}): SupF {
+  const [y, ...cols] = checkAll([series, ...x, ...fixed], 0, false);
+  return scan(y, cols.slice(0, x.length), Math.floor(trim * y.length), cols.slice(x.length), cov);
+}
 
 /**
  * Добавляет наблюдение [x, y] к треугольной матрице МНК вращениями Гивенса. Возвращает рекурсивный остаток: ошибку прогноза
@@ -248,7 +345,7 @@ export function baiPerron(series: ArrayLike<number>, xs: Cols, { fixed: common =
     const tried = edge.slice(1).flatMap((to, i) => {
       const from = edge[i];
       if (to - from < 2 * h) return [];
-      const s = scan(y.subarray(from, to), cut(x, from, to), h, { fixed: cut(fixed, from, to), cov });
+      const s = scan(y.subarray(from, to), cut(x, from, to), h, cut(fixed, from, to), cov);
       return [{ at: from + s.at, f: s.f, trim: h / (to - from) }];
     });
     if (!tried.length) return null;

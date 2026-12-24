@@ -81,7 +81,7 @@ export function Products({ only, except, onChange, onDone, deepest = 6, single, 
           size="s"
           label="Как отбирать товары"
           value={mode}
-          onChange={setMode}
+          onChange={(v) => setMode(v as typeof mode)}
           options={[
             { id: 'only', label: only.length ? `Только эти (${only.length})` : 'Только эти' },
             { id: 'except', label: except.length ? `Все, кроме (${except.length})` : 'Все, кроме' },

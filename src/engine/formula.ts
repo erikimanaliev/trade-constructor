@@ -30,6 +30,8 @@ const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const FUNCTION = new Set(['ln', 'exp', 'min', 'max']);
 /** «ij» это два индекса подряд, их печатают курсивом. «DIST» это имя переменной, его печатают прямо */
 const isIndex = (v: string) => /^[a-z]{2,3}$/.test(v) && !FUNCTION.has(v);
+/** «k,t−1» это несколько индексов через знаки: буквы курсивом, знаки и числа прямо */
+const isList = (v: string) => /^[a-z]\d?([,−+][a-z0-9])+$/.test(v);
 
 // ---------- MathML ----------
 function mathml(f: F): string {
@@ -37,6 +39,7 @@ function mathml(f: F): string {
     case 'num':
       return `<mn>${xml(f.v)}</mn>`;
     case 'id':
+      if (isList(f.v)) return `<mrow>${[...f.v].map((c) => (/[a-z]/.test(c) ? `<mi>${c}</mi>` : /\d/.test(c) ? `<mn>${c}</mn>` : `<mo>${c}</mo>`)).join('')}</mrow>`;
       return isIndex(f.v) ? `<mrow>${[...f.v].map((c) => `<mi>${c}</mi>`).join('')}</mrow>` : `<mi>${xml(f.v)}</mi>`;
     case 'text':
       return `<mtext>${xml(f.v)}</mtext>`;
@@ -66,9 +69,10 @@ const GREEK: Record<string, string> = {
   Δ: '\\Delta', Σ: '\\Sigma',
 };
 const texText = (s: string) => s.replace(/\\/g, '\\textbackslash{}').replace(/([%&#$_{}])/g, '\\$1');
-const OPS: Record<string, string> = { '·': '\\cdot', '×': '\\times', '−': '-', '≤': '\\le', '≥': '\\ge', '≈': '\\approx', '∈': '\\in', '%': '\\%' };
+const OPS: Record<string, string> = { '·': '\\cdot', '×': '\\times', '−': '-', '≤': '\\le', '≥': '\\ge', '≈': '\\approx', '∈': '\\in', '%': '\\%', '≟': '\\overset{?}{=}', 'Δ': '\\Delta ' };
 
 function texId(v: string): string {
+  if (isList(v)) return v.replace(/−/g, '-');
   const [, base, primes] = /^(.*?)([′″]*)$/.exec(v)!;
   const letter = GREEK[base] ?? (FUNCTION.has(base) ? `\\${base}` : base.length > 1 && !isIndex(base) ? `\\mathrm{${base}}` : base);
   return letter + primes.replace(/″/g, "''").replace(/′/g, "'");
@@ -114,7 +118,7 @@ function omml(f: F): string {
       // Отступы вокруг знаков Word ставит сам, а слову вроде ln нужны тонкие пробелы
       return run(/^\p{L}+$/u.test(f.v) ? `\u2009${f.v}\u2009` : f.v, true);
     case 'id':
-      return run(f.v, f.v.replace(/[′″*]/g, '').length > 1 && !isIndex(f.v));
+      return run(f.v, f.v.replace(/[′″*]/g, '').length > 1 && !isIndex(f.v) && !isList(f.v));
     case 'row':
       return f.c.map(omml).join('');
     case 'frac':

@@ -195,12 +195,18 @@ function addGap(all: Map<string, Gap>, g: Gap): void {
 /** Одна таблица из результатов по странам: строка это страна, партнёр (товар) или их сочетание. */
 function assemble(runs: CountryRun[], several: boolean, sheet: Sheet): TableResult {
   const first = runs[0].value;
-  const w = width(first);
+  // Месяцы у стран кончаются в разное время: ось общая, где страна ещё не отчиталась, там пропуск
+  const same = runs.every((r) => width(r.value) === width(first) && r.value.axis.labels[0] === first.axis.labels[0]);
+  const axis = same ? first.axis : { kind: first.axis.kind, labels: [...new Set(runs.flatMap((r) => r.value.axis.labels))].sort() };
+  const w = axis.labels.length;
   const rows: { row: Row; y: Float64Array }[] = [];
   let dim = first.dim;
   for (const r of runs) {
+    const own = width(r.value);
+    const at = same ? 0 : axis.labels.indexOf(r.value.axis.labels[0]);
     r.value.items.forEach((it: Item, i) => {
-      const y = r.value.y.subarray(i * w, (i + 1) * w);
+      let y = r.value.y.subarray(i * own, (i + 1) * own);
+      if (!same) (y = new Float64Array(w).fill(NaN)).set(r.value.y.subarray(i * own, (i + 1) * own), at);
       if (r.value.dim === 'total') {
         const id = r.id || 'total';
         rows.push({ row: { id, label: r.label || 'Всего', ...(r.id ? { country: r.id } : {}) }, y });
@@ -222,5 +228,5 @@ function assemble(runs: CountryRun[], several: boolean, sheet: Sheet): TableResu
   }
   const y = new Float64Array(rows.length * w);
   rows.forEach((r, i) => y.set(r.y, i * w));
-  return { axis: first.axis, dim, rows: rows.map((r) => r.row), y, unit: sheet.unit ?? first.unit };
+  return { axis, dim, rows: rows.map((r) => r.row), y, unit: sheet.unit ?? first.unit };
 }

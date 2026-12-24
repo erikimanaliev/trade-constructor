@@ -1,0 +1,155 @@
+import { INDICATOR } from './catalog';
+import type { Indicator } from './catalog/types';
+import { totals, width } from './data/grid';
+import { readMacroIndex } from './data/macro';
+import { NotAvailable, type Store } from './data/store';
+import { capital, count, fmt, NBSP } from './format';
+import { explain, symbolic, type Explained } from './lang/explain';
+import { runModel } from './model';
+import { sheetNotes } from './notes';
+import type { ColumnsResult, Method, Note, Outcome, StepInfo, TableResult } from './outcome';
+import type { Params, Recipe, Sheet, TradeBlock } from './recipe';
+import { sheetCountries, runSheet } from './sheet';
+import type { SheetRun } from './sheetrun';
+import { countriesPhrase, describeBlock, end, sayTable } from './say';
+
+/** Готовый ответ и лист, из которого он получен: по листу объясняются числа и собираются живые формулы Excel. */
+export interface Done {
+  outcome: Outcome;
+  sheet?: Sheet;
+  run?: SheetRun;
+}
+
+type Progress = (text: string) => void;
+
+export const paramsOf = (ind: Indicator, p: Partial<Params>): Params => ({ ...ind.defaults, ...p });
+
+export function indicatorOf(id: string): Indicator {
+  const ind = INDICATOR.get(id);
+  if (!ind) throw new NotAvailable('Такого показателя в каталоге нет.', 'Выберите другой в списке показателей.');
+  return ind;
+}
+
+/** Считает рецепт целиком. */
+export async function runRecipe(store: Store, r: Recipe, progress?: Progress): Promise<Done> {
+  if (r.mode === 'model') {
+    const o = await runModel(store, r.model, progress);
+    return { outcome: r.title ? { ...o, title: r.title } : o };
+  }
+  if (r.mode === 'formula') return fromSheet(store, r.sheet, { title: r.title || `Своя формула: ${r.sheet.expr}` }, progress);
+  const ind = indicatorOf(r.id);
+  const p = paramsOf(ind, r.p);
+  if (ind.sheet) return fromSheet(store, ind.sheet(p), { title: r.title || ind.title(p), ind, p }, progress);
+  progress?.('Загружаю данные и считаю');
+  const s = await ind.compute!(store, p);
+  const said = ind.say?.(s, p) ?? (s.table ? sayTable(s.table) : []);
+  return {
+    outcome: {
+      title: r.title || ind.title(p),
+      say: said,
+      notes: s.notes,
+      steps: { data: { text: '' }, filter: { text: '' }, calc: { text: '' }, view: { text: rowsText(s) }, ...s.steps },
+      sources: ind.sources,
+      method: methodOf(ind, stepsText(s.steps)),
+      bands: ind.bands,
+      gaps: [],
+      records: s.records,
+      table: s.table,
+      columns: s.columns,
+    },
+  };
+}
+
+const stepsText = (s: Partial<Record<string, StepInfo>> = {}) => ['data', 'filter', 'calc'].flatMap((k) => (s[k]?.text ? [end(s[k].text)] : []));
+
+const methodOf = (ind: Indicator, text: string[]): Method => ({ formulas: [{ f: ind.formula }], where: ind.where, text, limits: ind.limits, refs: ind.refs });
+
+const rowsText = (s: { table?: TableResult; columns?: ColumnsResult }) => {
+  const n = s.table?.rows.length ?? s.columns?.rows.length ?? 0;
+  return count(n, 'строка', 'строки', 'строк');
+};
+
+const span = ([a, b]: [number, number]) => (a === b ? String(a) : `${a}–${b}`);
+
+async function fromSheet(store: Store, sheet: Sheet, about: { title: string; ind?: Indicator; p?: Params }, progress?: Progress): Promise<Done> {
+  const run = await runSheet(store, sheet, progress);
+  const [notes, macro] = await Promise.all([sheetNotes(store, sheet, run), readMacroIndex(store).catch(() => undefined)]);
+  const { ind, p } = about;
+  const { table } = run;
+  const single = run.runs.length === 1 && run.runs[0].id ? run.runs[0].id : undefined;
+  const used = sheet.blocks.filter((b) => b.kind !== 'calc' && run.runs[0].env[b.id.toUpperCase()]);
+  const words = used.map((b) => describeBlock(b, single, macro));
+  const text = [
+    used.length === 1 ? `Взяли ${words[0]}.` : `Взяли ${words.map((w, i) => `${used[i].id}: ${w}`).join('; ')}.`,
+    ...sheet.blocks.flatMap((b) => (b.kind === 'calc' ? [`Промежуточный расчёт ${b.id}: ${b.name ? `${b.name}, ` : ''}${b.expr}.`] : [])),
+    `Ответ это ${sheet.expr}${table.axis.kind === 'none' ? '' : `, отдельно за каждый ${table.axis.kind === 'year' ? 'год' : 'месяц'}`}${run.runs.length > 1 ? ` и для каждой из ${fmt(run.runs.length, 0)} стран` : ''}.`,
+  ];
+  const method: Method = ind
+    ? methodOf(ind, text)
+    : {
+        formulas: [{ f: symbolic(run.root, run.runs[0].env) }, ...Object.entries(run.calc).map(([id, n]) => ({ title: `Блок ${id}`, f: symbolic(n, run.runs[0].env) }))],
+        where: used.map((b, i): [string, string] => [b.id, words[i]]),
+        text,
+        limits: [],
+        refs: [],
+      };
+  const said = ind?.say?.({ table }, p!) ?? sayTable(table);
+  return {
+    sheet,
+    run,
+    outcome: {
+      title: about.title,
+      say: said,
+      notes: [...(ind ? own(ind, p!, table) : []), ...notes],
+      steps: sheetSteps(sheet, run, words),
+      sources: run.sources,
+      method,
+      bands: ind?.bands,
+      gaps: run.gaps,
+      records: run.records,
+      table,
+    },
+  };
+}
+
+/** Предупреждения, которые относятся к самому показателю, а не к данным. */
+function own(ind: Indicator, _p: Params, table: TableResult): Note[] {
+  if (ind.group !== 'special' || table.unit.k !== 'ratio' || !table.rows.length) return [];
+  const w = table.axis.labels.length;
+  let big = 0;
+  for (let i = 0; i < table.rows.length; i++) if (table.y[(i + 1) * w - 1] > 100) big++;
+  return big ? [{ level: 'info', title: 'Очень большие значения индекса', text: `У ${count(big, 'строки', 'строк', 'строк')} индекс больше 100: этого товара в мировой торговле мало, поэтому даже небольшой вывоз даёт огромное преимущество. Смотрите рядом и на объём в долларах.` }] : [];
+}
+
+function sheetSteps(sheet: Sheet, run: SheetRun, words: string[]): Outcome['steps'] {
+  const first = run.runs[0];
+  const main = sheet.blocks.find((b) => b.kind !== 'calc' && first.env[b.id.toUpperCase()]);
+  const val = main && first.env[main.id.toUpperCase()];
+  const spark = val && width(val) > 2 ? Array.from(totals(val)) : undefined;
+  const n = sheetCountries(sheet.countries).length;
+  const trade = sheet.blocks.filter((b): b is TradeBlock => b.kind === 'trade' && !!first.env[b.id.toUpperCase()]);
+  const goods = [...new Set(trade.flatMap((b) => [...b.products, ...b.exceptProducts]))];
+  const { table } = run;
+  const w = table.axis.labels.length;
+  return {
+    data: {
+      text: `${capital(words.slice(0, 2).join('; '))}${words.length > 2 ? ` и ещё ${count(words.length - 2, 'набор', 'набора', 'наборов')}` : ''}${run.records ? `. Сложено ${count(run.records, 'запись', 'записи', 'записей')}` : ''}`,
+      ...(spark ? { spark } : {}),
+    },
+    filter: { text: `${span(sheet.years)}${trade.length ? `, ${goods.length ? count(goods.length, 'отбор по товару', 'отбора по товарам', 'отборов по товарам') : 'все товары'}` : ''}${first.id && run.runs.length > 1 ? `, ${countriesPhrase(sheet.countries)}` : ''}${n > run.runs.length && first.id ? `. Без данных: ${n - run.runs.length}` : ''}` },
+    calc: { text: `${count(table.rows.length, 'строка', 'строки', 'строк')}${NBSP}× ${w > 1 ? count(w, table.axis.kind === 'month' ? 'месяц' : 'год', table.axis.kind === 'month' ? 'месяца' : 'года', table.axis.kind === 'month' ? 'месяцев' : 'лет') : 'одно число'}` },
+    view: { text: rowsText({ table }) },
+  };
+}
+
+/** Как получилось число: строка ответа и период. */
+export function explainPoint(d: Done, rowId: string, period: string): Explained {
+  if (!d.run) throw new NotAvailable('Это число получено алгоритмом из многих шагов.', 'Порядок расчёта смотрите в разделе «Методика».');
+  const { runs, root, table } = d.run;
+  const row = table.rows.find((r) => r.id === rowId);
+  if (!row) throw new NotAvailable('Такой строки в ответе нет.');
+  const own = runs.find((r) => r.id === (row.country ?? '')) ?? runs[0];
+  const t = own.value.axis.labels.indexOf(period);
+  if (t < 0) throw new NotAvailable('За этот период данных ещё нет.');
+  return explain(root, own.env, row.item ?? 'total', t, own.memo);
+}
