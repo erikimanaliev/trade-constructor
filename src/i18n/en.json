@@ -3031,7 +3031,7 @@
  "Таблица модели": "Model table",
  "ошибка не определена": "error is undefined",
  "поглощена": "absorbed",
- "В скобках стандартная ошибка. Звёздочки: *** p &lt; 0,01, ** p &lt; 0,05, * p &lt; 0,1.": "Standard error in brackets. Stars: *** p &lt; 0.01, ** p &lt; 0.05, * p &lt; 0.1.",
+ "В скобках стандартная ошибка. Звёздочки: *** p < 0,01, ** p < 0,05, * p < 0,1.": "Standard error in brackets. Stars: *** p < 0.01, ** p < 0.05, * p < 0.1.",
  "Проверяем:": "Testing:",
  ", критические значения: {0}": ", critical values: {0}",
  "Что значат числа в столбце": "What the numbers in the column mean",
@@ -3627,5 +3627,6 @@
  "С {0} года": "Since {0}",
  "Код товара почти перестали использовать": "This product code has almost fallen out of use",
  "Мировая торговля под этим кодом разом упала больше чем в пять раз: {0}. Скорее всего, в новой редакции справочника товар получил другой код, поэтому спад после этого года не говорит о самой торговле.": "World trade under this code fell more than fivefold at once: {0}. Most likely a new edition of the nomenclature gave the product another code, so the drop after that year says nothing about the trade itself.",
- "{0} (с {1} года)": "{0} (from {1})"
+ "{0} (с {1} года)": "{0} (from {1})",
+ "часть по данным партнёров": "partly from partners’ data"
 }

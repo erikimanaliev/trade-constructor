@@ -10,7 +10,7 @@ import type { Sheet, TradeBlock } from './recipe';
 import { BY_CODE, BY_ISO, countryLabel, expandCountries, FOCUS } from './refs';
 import { value } from './say';
 import type { SheetRun } from './sheetrun';
-import { better, type Swap } from './swap';
+import { better, betterFor, type Swap } from './swap';
 import { show } from './unit';
 import { BIG, lostPairs } from './unseen';
 
@@ -103,7 +103,7 @@ function mirrored(x: Input): Note[] {
   }
   if (own.length > 1) {
     const list = own.sort((a, b) => b.years.length - a.years.length).slice(0, 5).map((s) => `${countryLabel(s.iso)} (${spans(s.years)})`);
-    return [warn('Часть торговли видна только со стороны партнёров', `Сами данные в ООН не передали: ${and(list)}${more(own.length - 5, 'страна', 'страны', 'стран')}. Числа за эти годы CEPII восстановил по отчётам их партнёров.`, better(x.sheet.years, own.flatMap((s) => s.years)))];
+    return [warn('Часть торговли видна только со стороны партнёров', `Сами данные в ООН не передали: ${and(list)}${more(own.length - 5, 'страна', 'страны', 'стран')}. Числа за эти годы CEPII восстановил по отчётам их партнёров.`, betterFor(x.sheet.years, own.map((s) => s.years)))];
   }
   const quiet = named(x).map((iso) => ({ iso, years: silentYears(x.reporting, iso, x.span) })).filter((s) => s.years.length);
   if (!quiet.length) return [];

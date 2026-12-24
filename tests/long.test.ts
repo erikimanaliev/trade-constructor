@@ -9,7 +9,7 @@ import { loadMonths } from '@/engine/model/months';
 import type { Params, Recipe } from '@/engine/recipe';
 import { runRecipe } from '@/engine/run';
 import { decodeRecipe, encodeRecipe } from '@/engine/share';
-import { applySwap, better } from '@/engine/swap';
+import { applySwap, better, betterFor } from '@/engine/swap';
 import { sourceLines } from '@/export/sources';
 import { diskStore } from '../scripts/node-store';
 import { CODES, miniFiles, miniStore, type Row } from './helpers/mini';
@@ -110,6 +110,11 @@ describe('замена одним нажатием', () => {
     expect(better([2012, 2024], [])).toEqual([]);
     expect(better([2020, 2024], [2020, 2021, 2022])).toEqual([]);
     expect(better([1995, 2024], Array.from({ length: 25 }, (_, i) => 1995 + i))).toEqual([]);
+  });
+  test('у стран разные пробелы: если общих лет не осталось, страна с самым большим пробелом не мешает остальным', () => {
+    const long = Array.from({ length: 22 }, (_, i) => 1995 + i);
+    expect(betterFor([1995, 2024], [[1995], long, [1995, 1996, 1997, 2022, 2023, 2024]])).toEqual([{ label: 'Взять 1998–2021 годы', years: [1998, 2021] }]);
+    expect(betterFor([1995, 2024], [[1995], [1996]])).toEqual(better([1995, 2024], [1995, 1996]));
   });
   test('замена меняет только годы и ряд, исходный расчёт остаётся как был', () => {
     const r = trade({ years: [1995, 2024], long: true, base: 1995 });

@@ -4,7 +4,7 @@ import type { Recipe } from './recipe';
 import { countryLabel, expandCountries, HEADINGS, LONG_HEADINGS } from './refs';
 import { NotAvailable, type Store } from './data/store';
 import type { Reporting } from './data/reporting';
-import { better } from './swap';
+import { better, betterFor } from './swap';
 
 /**
  * Два ряда BACI. Основной в кодах ГС 2012, с 2012 года. Длинный в кодах ГС 1992, с 1995 года.
@@ -51,7 +51,8 @@ export function longStore(store: Store): Store {
       return path === 'refs/reporting.json' ? ({ years: (v as Reporting).years, within } as T) : v;
     },
     parquet: (path) => store.parquet(at(path)),
-    has: (path) => store.has(at(path)),
+    // Сверки с кодами 2017 года у длинного ряда нет
+    has: (path) => (path.endsWith('/partners-hs17.parquet') ? Promise.resolve(false) : store.has(at(path))),
   };
 }
 
@@ -165,7 +166,7 @@ export async function longNotes(store: Store, r: Recipe): Promise<Note[]> {
       level: 'warn',
       title: 'За часть лет видна не вся торговля',
       text: `BACI за эти годы видит заметно меньше, чем ВТО. Самые слабые места: ${said.join('; ')}. Рост от таких лет завышен: часть его это появившиеся отчёты, а не торговля.`,
-      swap: better(years, weak.flatMap((x) => x.years)),
+      swap: betterFor(years, list.map((iso) => weak.flatMap((x) => (x.iso === iso ? x.years : [])))),
     });
   }
   out.push(...(await emptied(store, r)));

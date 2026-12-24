@@ -62,7 +62,7 @@ export function FitTable({ m }: { m: ModelResult }) {
               </tbody>
             </table>
           </div>
-          <p className="chart-note">В скобках стандартная ошибка. Звёздочки: *** p &lt; 0,01, ** p &lt; 0,05, * p &lt; 0,1.</p>
+          <p className="chart-note">{'В скобках стандартная ошибка. Звёздочки: *** p < 0,01, ** p < 0,05, * p < 0,1.'}</p>
           <Reading m={m} />
     </>
   );

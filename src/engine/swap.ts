@@ -29,6 +29,19 @@ export function better([from, to]: [number, number], bad: Iterable<number>): Swa
   return [{ label: a === from ? `Закончить ${b} годом` : b === to ? `Начать с ${a} года` : `Взять ${a}–${b} годы`, years: best }];
 }
 
+/**
+ * То же для нескольких стран, у каждой свои плохие годы. Если общих хороших лет не осталось, по одной отставляем страны
+ * с самыми большими пробелами: лучше ряд, чистый для остальных, чем никакого. Про отставленную страну предупреждение останется.
+ */
+export function betterFor(years: [number, number], lists: number[][]): Swap[] {
+  const left = lists.filter((l) => l.length).sort((a, b) => a.length - b.length);
+  for (; left.length; left.pop()) {
+    const found = better(years, left.flat());
+    if (found.length) return found;
+  }
+  return [];
+}
+
 /** Тот же расчёт с предложенной заменой. */
 export function applySwap(r: Recipe, s: Swap): Recipe {
   const put = <T extends { years: [number, number]; long?: boolean }>(x: T): T => ({ ...withYears(x, s.years), ...(s.long ? { long: true } : {}) });

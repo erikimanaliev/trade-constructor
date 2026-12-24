@@ -8,7 +8,7 @@ import type { ColumnsResult, Note, Row } from '../../outcome';
 import type { Level, ProductFilter } from '../../products';
 import { BY_CODE, country, countryLabel, FOCUS, productLabel } from '../../refs';
 import { short } from '../../say';
-import { better } from '../../swap';
+import { betterFor } from '../../swap';
 import type { Unit } from '../../unit';
 
 export const SHARE: Unit = { k: 'share' };
@@ -89,7 +89,7 @@ export async function mirrored(store: Store, who: string[], [from, to]: [number,
     {
       level: 'warn',
       title: 'Часть торговли видна только со стороны партнёров',
-      swap: better([from, to], bad.flatMap((b) => b.list)),
+      swap: betterFor([from, to], bad.map((b) => b.list)),
       text: `Данные в ООН${from === to ? ` за ${from} год` : ''} не передали: ${said}. Цифры собраны по отчётам их партнёров. Торговля двух молчащих стран друг с другом${both} в расчёт не попала.`,
     },
     ...late,

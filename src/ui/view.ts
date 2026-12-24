@@ -134,6 +134,16 @@ export function mirrorMarks(years: { year: number; who: string[] }[], count: num
     if (last && last.label === label && Number(last.to) === year - 1) last.to = String(year);
     else out.push({ from: String(year), to: String(year), label });
   }
+  // За десятки лет набор молчащих стран меняется много раз, и подписи легли бы друг на друга. Кто и когда, сказано в предупреждении
+  if (out.length > 2) {
+    const all: Mark[] = [];
+    for (const m of out) {
+      const last = all[all.length - 1];
+      if (last && Number(last.to) === Number(m.from) - 1) last.to = m.to;
+      else all.push({ ...m, label: 'часть по данным партнёров' });
+    }
+    return all;
+  }
   // Отметка на весь ряд ничего не выделяет, об этом скажет предупреждение под графиком
   return out;
 }
