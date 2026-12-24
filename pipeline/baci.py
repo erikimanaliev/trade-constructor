@@ -3,31 +3,35 @@
 Архив весит больше гигабайта, в браузер его не отдать. Скрипт режет его на куски под запросы
 конструктора и складывает в папку, которую публикация выкладывает рядом с сайтом.
 
-    python baci.py --check                 узнать, вышла ли новая версия
-    python baci.py --out build/baci        скачать архив и нарезать
+    python baci.py --check                    версия, если вышла новая; пустая строка, если нет
+    python baci.py --out build/baci           скачать архивы и нарезать
+    python baci.py --point b.tar --tag baci-202601   записать, где лежат готовые куски
     python baci.py --parquet f.parquet --parquet17 g.parquet --out …   из готовых таблиц (для разработки)
 """
 from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
+import json
 import os
 import re
 import shutil
+import tarfile
 import tempfile
-import urllib.request
 import zipfile
 from pathlib import Path
 
 import duckdb
 import numpy as np
 
-from common import AGENT, DATA, REFS, SourceError, _context, close, ensure, fetch, read_json, today, write_json
+from common import DATA, REFS, SourceError, close, download, ensure, fetch, published, read_json, today, update_passport, write_json
 
 CHINA, RUSSIA, TAIWAN = 156, 643, 490
 PAGE = "https://www.cepii.fr/CEPII/en/bdd_modele/bdd_modele_item.asp?id=37"
 FILE = "https://www.cepii.fr/DATA_DOWNLOAD/baci/data/BACI_{hs}_V{v}.zip"
 BASE_YEAR = 2012
+POINTER = DATA / "baci.json"
 
 
 def latest_version() -> str:
@@ -44,28 +48,23 @@ def countries() -> dict[int, str]:
         return {int(r["code"]): r["iso3"] for r in csv.DictReader(f)}
 
 
-def download(version: str, hs: str, work: Path) -> Path:
+def archive(version: str, hs: str, work: Path) -> Path:
     path = work / f"{hs}.zip"
-    req = urllib.request.Request(FILE.format(v=version, hs=hs), headers={"User-Agent": AGENT})
-    try:
-        with urllib.request.urlopen(req, context=_context(), timeout=120) as r, open(path, "wb") as f:
-            shutil.copyfileobj(r, f, 1 << 22)
-    except OSError as e:
-        raise SourceError(f"архив BACI {hs} {version} не скачался: {e}") from e
+    download(FILE.format(v=version, hs=hs), path)
     return path
 
 
-def source(archive: Path | None, parquet: Path | None, hs: str, work: Path) -> str:
+def source(zipped: Path | None, parquet: Path | None, hs: str, work: Path) -> str:
     """SQL, который отдаёт строки t,i,j,k,v,q из архива CEPII или из готового parquet."""
     if parquet:
         return f"select t,i,j,k,v,q from read_parquet('{parquet}')"
-    with zipfile.ZipFile(archive) as z:
+    with zipfile.ZipFile(zipped) as z:
         names = [n for n in z.namelist() if re.search(rf"BACI_{hs}_Y\d{{4}}_V\w+\.csv$", n)]
         ensure(len(names) >= 7, f"в архиве BACI {hs} всего {len(names)} годовых файлов")
         for n in names:
             with z.open(n) as s, open(work / Path(n).name, "wb") as d:
                 shutil.copyfileobj(s, d, 1 << 22)
-    archive.unlink()
+    zipped.unlink()
     return (
         "select t,i,j,k,try_cast(trim(v) as double) v,try_cast(trim(q) as double) q "
         f"from read_csv('{work}/BACI_{hs}_Y*.csv',header=true,"
@@ -268,9 +267,21 @@ def validate(con, years: list[int], old: dict | None, focus: dict[int, str]) -> 
     return {"rows": rows, "worldBn": {str(y): round(v, 1) for y, v in totals.items()}}
 
 
+def point(tar: Path, tag: str) -> None:
+    """Указатель на готовые куски: по нему публикация находит архив и сверяет его сумму."""
+    with tarfile.open(tar) as t:
+        meta = json.load(t.extractfile("meta.json"))
+    with open(tar, "rb") as f:
+        sha = hashlib.file_digest(f, "sha256").hexdigest()
+    write_json(POINTER, {"version": meta["version"], "tag": tag, "asset": tar.name, "sha256": sha, "bytes": tar.stat().st_size, "built": meta["built"]}, compact=False)
+    update_passport("baci", version=meta["version"], released=meta["released"], checked=today(), period=[str(y) for y in meta["years"]], records=meta["rows"])
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--point", type=Path)
+    ap.add_argument("--tag")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--parquet", type=Path, help="готовая таблица ГС 2012 вместо скачивания")
     ap.add_argument("--parquet17", type=Path, help="готовая таблица ГС 2017 вместо скачивания")
@@ -278,10 +289,13 @@ def main() -> None:
     ap.add_argument("--memory", default="10GB")
     a = ap.parse_args()
 
-    current = read_json(DATA / "baci" / "version.json")
+    if a.point:
+        point(a.point, a.tag)
+        return
     if a.check:
-        v = latest_version()
-        print(v if not current or v > current["version"] else "")
+        v, have = latest_version(), read_json(POINTER)
+        seen = read_json(DATA / "sources.json", {"sources": {}})["sources"].get("baci", {}).get("released", "")
+        print(v if not have or v > have["version"] or published(FILE.format(v=v, hs="HS12")) > seen else "")
         return
 
     version = a.version or latest_version()
@@ -295,22 +309,23 @@ def main() -> None:
         work = Path(tmp)
         con = duckdb.connect(str(work / "b.duckdb"))
         con.execute(f"set memory_limit='{a.memory}'; set temp_directory='{work}/tmp'")
-        load(con, source(None if a.parquet else download(version, "HS12", work), a.parquet, "HS12", work))
+        load(con, source(None if a.parquet else archive(version, "HS12", work), a.parquet, "HS12", work))
         for f in work.glob("*.csv"):
             f.unlink()
         years = [r[0] + BASE_YEAR for r in con.execute("select distinct t from b order by 1").fetchall()]
         unknown = [r[0] for r in con.execute("select distinct i from b union select distinct j from b").fetchall() if r[0] not in names]
         ensure(not unknown, f"в BACI новые коды стран: {unknown}. Добавьте их в pipeline/refs/countries.csv")
-        facts = validate(con, years, current, focus)
+        facts = validate(con, years, None, focus)
 
         # Режем в соседнюю папку и подменяем в самом конце: недоделанных кусков никто не увидит
         fresh = work / "fresh"
         files = slices(con, fresh, focus, names) + world(con, fresh, years, groups["broad"]) + everyone(con, fresh, names, years, groups["broad"])
         files += panel(con, fresh, years, names)
-        files += other_codes(con, source(None if a.parquet17 else download(version, "HS17", work), a.parquet17, "HS17", work), fresh, focus)
+        files += other_codes(con, source(None if a.parquet17 else archive(version, "HS17", work), a.parquet17, "HS17", work), fresh, focus)
         size = sum(f.stat().st_size for f in fresh.rglob("*.parquet"))
         meta = {
             "version": version,
+            "released": published(FILE.format(v=version, hs="HS12")),
             "hs": "HS2012",
             "years": [years[0], years[-1]],
             "baseYear": BASE_YEAR,

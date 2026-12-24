@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import datetime as dt
+import http.client
 import json
 import os
+import shutil
 import ssl
 import time
 import urllib.error
 import urllib.request
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -29,28 +32,56 @@ def _context() -> ssl.SSLContext:
     return ssl.create_default_context(cafile=bundle) if bundle else ssl.create_default_context()
 
 
-def fetch(url: str, *, tries: int = 6, timeout: int = 90, headers: dict | None = None, data: bytes | None = None) -> bytes:
-    """GET (или POST, если есть data) с повторами. На 429 ждём столько, сколько просит сервер."""
+def _ask(url: str, read, *, tries: int = 6, timeout: int = 90, method: str = "GET"):
+    """Запрос с повторами. На 429 ждём столько, сколько просит сервер."""
     pause = 3.0
     last: Exception | None = None
     for _ in range(tries):
         try:
-            req = urllib.request.Request(url, data=data, headers={"User-Agent": AGENT, **(headers or {})})
+            req = urllib.request.Request(url, method=method, headers={"User-Agent": AGENT})
             with urllib.request.urlopen(req, context=_context(), timeout=timeout) as r:
-                return r.read()
+                return read(r)
         except urllib.error.HTTPError as e:
             last = e
             if e.code == 429 or e.code >= 500:
-                wait = e.headers.get("Retry-After")
-                time.sleep(float(wait) if wait and wait.isdigit() else pause)
+                asked = e.headers.get("Retry-After") or ""
+                wait = float(asked) if asked.isdigit() else pause
+                if wait > 600:
+                    raise SourceError(f"{url.split('?')[0]}: лимит запросов исчерпан, просит подождать {wait / 60:.0f} минут") from e
+                time.sleep(wait)
                 pause = min(pause * 2, 60)
                 continue
             raise SourceError(f"{url.split('?')[0]}: ответ {e.code}") from e
-        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
+        except (OSError, http.client.HTTPException) as e:  # нет связи, обрыв на середине, вышло время
             last = e
             time.sleep(pause)
             pause = min(pause * 2, 60)
     raise SourceError(f"{url.split('?')[0]}: не ответил после {tries} попыток ({last})")
+
+
+def fetch(url: str, **kw) -> bytes:
+    return _ask(url, lambda r: r.read(), **kw)
+
+
+def published(url: str) -> str:
+    """Дата файла на сервере источника: по ней видно, что файл перевыложили под прежним именем."""
+    stamp = _ask(url, lambda r: r.headers.get("Last-Modified"), method="HEAD")
+    if not stamp:
+        raise SourceError(f"{url}: сервер не сообщил дату файла")
+    return parsedate_to_datetime(stamp).date().isoformat()
+
+
+def download(url: str, path: Path, tries: int = 3) -> None:
+    """Большой файл сразу на диск. Оборванную загрузку видно по размеру: сама по себе она ошибки не даёт."""
+
+    def save(r) -> None:
+        with open(path, "wb") as f:
+            shutil.copyfileobj(r, f, 1 << 22)
+        want = int(r.headers.get("Content-Length") or 0)
+        if want and path.stat().st_size != want:
+            raise ConnectionError(f"пришло {path.stat().st_size} байт из {want}")
+
+    _ask(url, save, tries=tries, timeout=300)
 
 
 def fetch_json(url: str, **kw):

@@ -1,0 +1,75 @@
+name: "Данные: BACI"
+
+# CEPII выпускает новую версию раз в год: 22 января 2026, 30 января 2025
+on:
+  schedule:
+    - cron: "17 10 23,31 1 *"
+    - cron: "17 10 5,15 2 *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Собрать заново, даже если новой версии нет
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-baci
+
+jobs:
+  build:
+    name: Проверить и собрать
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+      - run: pip install -q -r pipeline/requirements.txt
+
+      - name: Вышла ли новая версия
+        id: check
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          version=$(python pipeline/baci.py --check)
+          echo "Новая версия: ${version:-нет}"
+          if [ -n "$version" ] || [ "$FORCE" = true ]; then echo "build=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Скачать архивы и нарезать
+        if: steps.check.outputs.build == 'true'
+        run: |
+          df -h / | tail -1
+          free -g | sed -n 2p
+          /usr/bin/time -v python pipeline/baci.py --out build/baci
+          df -h / | tail -1
+          cat build/baci/meta.json
+
+      - name: Положить в релиз
+        if: steps.check.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version build/baci/meta.json)
+          # Готовый архив никогда не заменяем: на него ссылаются прошлые публикации
+          tag="baci-$version"
+          n=1
+          while gh release view "$tag" > /dev/null 2>&1; do n=$((n + 1)); tag="baci-$version-$n"; done
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf "build/$tag.tar" -C build/baci c f w meta.json
+          gh release create "$tag" "build/$tag.tar" --title "BACI $version, куски для сайта" --notes "Торговля стран мира из базы BACI (CEPII), версия $version, лицензия Etalab Open Licence 2.0: https://www.cepii.fr/CEPII/en/bdd_modele/bdd_modele_item.asp?id=37. Данные нарезаны и сложены скриптом pipeline/baci.py, состав файлов описан в docs/architecture.md. Публикация сайта берёт архив отсюда."
+          python pipeline/baci.py --point "build/$tag.tar" --tag "$tag"
+          cat data/baci.json
+
+      - name: Записать указатель
+        if: steps.check.outputs.build == 'true'
+        run: |
+          pipeline/commit.sh "BACI: новая сборка $(jq -r .tag data/baci.json)" data/baci.json data/sources.json
