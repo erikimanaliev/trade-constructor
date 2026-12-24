@@ -97,7 +97,7 @@ function gapsText(p: Paper): string {
 /** «M_ij» и «X_k, M_k» становятся символами с индексом, слова остаются словами. */
 export function symbol(s: string): Span {
   const list = s.split(/,\s*/);
-  if (!list.every((x) => /^[^\s_]{1,6}(_[^\s_]{1,14})?$/.test(x) && !/^[А-Яа-яЁё]{3}/.test(x))) return s;
+  if (!list.every((x) => /^(?:[^\s_]{1,6}|[A-Z\d]{7,12})(_[^\s_]{1,14})?$/.test(x) && !/^[А-Яа-яЁё]{3}/.test(x))) return s;
   const leaf = (x: string): F => (/^\d+$/.test(x) ? num(x) : /[А-Яа-яЁё]/.test(x) ? text(x) : id(x));
   const one = (x: string): F => {
     const [a, b] = x.split('_');

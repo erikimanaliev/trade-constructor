@@ -37,6 +37,33 @@ describe.skipIf(!existsSync('.baci'))('код модели', () => {
     }
     expect(stata).toContain('Код для Stata не запускался');
     expect(r.includes('fixest')).toBe(spec.cols[0].fe.includes('i'));
-    if (r.includes('fixest')) expect(r).toContain('Пакет fixest при проверке не запускался');
+    expect(r).not.toContain('Пакет fixest при проверке не запускался');
+  }, 60_000);
+
+  const all = async (spec: ModelSpec) => (await runModel(diskStore(), spec)).model!.code;
+  test('Python, эффект пары: без iwls_tol, с которым pyfixest не сходится', async () => {
+    const years = { sample: { years: [2018, 2019] as [number, number], minPop: 40 } };
+    const x = [{ v: 'dist', ln: true }, { v: 'gdp_o', ln: true }];
+    expect((await all({ ...pairs({ x, fe: ['ij', 't'], cluster: ['ij'] }), ...years })).py).not.toContain('iwls_tol');
+    expect((await all({ ...pairs({ x }), ...years })).py).toContain('iwls_tol=1e-10');
+  }, 60_000);
+  test.each(['hc1', 'dk', 'cluster', 'classic'] as const)('Stata, случайные эффекты, %s: ошибки не подменяются группировкой по стране', async (se) => {
+    const { stata } = await all(panel({ method: 're', se }));
+    expect(stata).not.toMatch(/xtreg .*vce\(/);
+    expect(stata).toContain('gen double theta_ = 1 - sqrt(s2e / (_N * s2u + s2e))');
+    expect(stata).toMatch({ hc1: /regress .* one_, noconstant vce\(robust\)/, dk: /ivreg2 .* one_, noconstant dkraay\(\d+\) small/, cluster: /regress .* one_, noconstant vce\(cluster country_id\)/, classic: /regress .* one_, noconstant\n/ }[se]);
+  }, 60_000);
+  test('первые разности: после «п. п.» одна точка', async () => {
+    const say = (await runModel(diskStore(), panel({ method: 'fd', se: 'classic', x: [{ v: 'NE.GDI.FTOT.ZS' }, { v: 'NE.TRD.GNFS.ZS' }] }))).model!.cols[0].coefs.map((k) => k.say).join(' ');
+    expect(say).toMatch(/п\.\sп\./);
+    expect(say).not.toContain('..');
+  }, 60_000);
+  test('Stata, HC3: у reghdfe таких ошибок нет, эффект идёт переменными', async () => {
+    const { stata } = await all(panel({ fe: ['c'], se: 'hc3' }));
+    expect(stata).toMatch(/regress .* i\.country_id, vce\(hc3\)/);
+    expect(stata).not.toMatch(/reghdfe .*hc3/);
+  }, 60_000);
+  test('Stata, первые разности с годами и Дрисколл-Край: эффекты года не теряются', async () => {
+    expect((await all(panel({ method: 'fd', fe: ['t'], se: 'dk' }))).stata).toMatch(/ivreg2 D\..* i\.year, dkraay\(\d+\) small/);
   }, 60_000);
 });

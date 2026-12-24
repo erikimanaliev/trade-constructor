@@ -11,7 +11,7 @@ import { download, exportMeta } from './files';
 type Kind = FileKind | 'png' | 'svg';
 
 const FILES: { id: Kind; label: string; what: string; icon: IconName }[] = [
-  { id: 'xlsx', label: 'Excel', what: 'Таблица и данные, формулы внутри живые', icon: 'table' },
+  { id: 'xlsx', label: 'Excel', what: 'Таблица, данные и живые формулы там, где они есть', icon: 'table' },
   { id: 'docx', label: 'Word', what: 'Методика для статьи: формулы, источники, график', icon: 'file' },
   { id: 'png', label: 'Картинка PNG', what: 'График с подписью и источником', icon: 'line' },
   { id: 'svg', label: 'Картинка SVG', what: 'Тот же график, тянется без потери качества', icon: 'line' },

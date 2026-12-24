@@ -5,8 +5,8 @@ todo <- if (length(args) > 1) args[-1] else basename(dirname(Sys.glob(paste0(D, 
 for (n in todo) {
   setwd(paste0(D, n)); site <- fromJSON('site.json', simplifyVector = FALSE); got <- list(); src <- readLines('m.R')
   ex <- tryCatch(parse(text = src), error = function(e) { cat(n, 'НЕ РАЗБИРАЕТСЯ', conditionMessage(e), '\n'); NULL }); if (is.null(ex)) next
-  if (any(grepl('library(fixest)', src, fixed = TRUE))) { cat(n, 'нужен fixest, только разбор: ок\n'); ex <- ex[!grepl('library\\(fixest\\)|feols|fepois|print\\(summary', sapply(ex, function(x) paste(deparse(x), collapse = '')))]; part <- TRUE } else part <- FALSE
-  env <- new.env(); env$print <- function(x, ...) { got[[length(got) + 1]] <<- x; invisible(x) }
+  if (any(grepl('library(fixest)', src, fixed = TRUE)) && !requireNamespace('fixest', quietly = TRUE)) { cat(n, 'нужен fixest, только разбор: ок\n'); ex <- ex[!grepl('library\\(fixest\\)|feols|fepois|print\\(summary', sapply(ex, function(x) paste(deparse(x), collapse = '')))]; part <- TRUE } else part <- FALSE
+  env <- new.env(); env$print <- function(x, ...) { if (inherits(x, 'fixest')) { x <- as.data.frame(x$coeftable)[, c(1, 2, 4)]; names(x) <- c('b', 'se', 'p'); rownames(x) <- sub('^fit_', '', rownames(x)) }; got[[length(got) + 1]] <<- x; invisible(x) }
   t <- proc.time()[3]
   r <- tryCatch({ for (e in ex) eval(e, env); 'ok' }, error = function(e) cat(n, 'ОШИБКА', conditionMessage(e), '\n'))
   # какие столбцы посчитаны без fixest

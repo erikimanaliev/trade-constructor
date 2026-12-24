@@ -27,6 +27,10 @@ const M: Record<string, any> = {
   pan2: G([g({}), g({ cluster: ['i', 'j'] }), g({ fe: ['it', 'jt'] }), g({ fe: ['i', 'j', 't'], se: 'hc1' }), g({ y: { v: 'v' }, method: 'ppml', fe: ['it', 'jt'] }), g({ method: 'fd', x: [{ v: 'gdp_o', ln: true }, { v: 'gdp_d', ln: true }] }), g({ method: 're' })]),
 };
 for (const p of PRESETS as any[]) if (p.recipe.mode === 'model' && !p.recipe.model.task) M[`p-${p.id}`] = p.recipe.model;
+// Эффект пары: pyfixest с iwls_tol=1e-10 на нём не сходился
+const z = { method: 'ppml', y: { v: 'v' }, x: [{ v: 'dist', ln: true }, { v: 'contig' }, { v: 'fta' }, { v: 'gdp_o', ln: true }, { v: 'gdp_d', ln: true }], cluster: ['ij'] };
+M.pairfx = G([g({ ...z, fe: ['ij', 't'] }), g({ ...z, fe: ['ij'], se: 'hc1' })]);
+M.retwo = P([c({ method: 're', cluster: ['c', 't'] })]);
 M.panfx = P([c({ method: 'iv', endogenous: ['NE.TRD.GNFS.ZS'], instruments: [{ v: 'NE.EXP.GNFS.ZS' }] }), c({ method: 'iv', endogenous: ['NE.TRD.GNFS.ZS'], instruments: [{ v: 'NE.EXP.GNFS.ZS' }], fe: ['c', 't'] }), c({ fe: ['t'], cluster: ['c', 't'] })]);
 M.gone = G([g({ y: { v: 'v' }, method: 'ppml' }), g({ fe: ['t'], cluster: ['i', 'j'] }), g({ fe: ['t'], se: 'classic' })]);
 const only = process.argv[3] && new RegExp(process.argv[3]);

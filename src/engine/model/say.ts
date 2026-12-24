@@ -99,7 +99,7 @@ export function sayCoef(c: SayContext, t: Term, e: Estimate, squared?: { linear:
     const left = t.d ? `Если ${x} ${during[c.data]} растёт ${t.ln ? `на 1${NBSP}%` : step}` : `Если ${x} больше ${t.ln ? `на 1${NBSP}%` : step}`;
     const shift = relative ? (t.ln ? e.beta : (Math.exp(e.beta * size) - 1) * 100) : t.ln ? e.beta * Math.log(1.01) : e.beta * size;
     const right = relative ? `${signed(sig(Math.abs(shift)), shift > 0)}${NBSP}%` : signed(inUnits(c, shift), shift > 0);
-    return `${left}, ${Y} ${y.d ? `${during[c.data]} ` : ''}в среднем меняется на ${right}.${weak}`;
+    return `${left}, ${Y} ${y.d ? `${during[c.data]} ` : ''}в среднем меняется на ${right.replace(/\.$/, '')}.${weak}`;
   }
   if (v.id === 'trend') return `С каждым ${c.data === 'series' ? 'месяцем' : 'годом'} ${Y} в среднем ${relative ? shiftText(e.beta) : `${moreLess(e.beta > 0)} на ${inUnits(c, e.beta)}`} при прочих равных.${weak}`;
   // эластичность читается прямо по коэффициенту: 1 % к b %

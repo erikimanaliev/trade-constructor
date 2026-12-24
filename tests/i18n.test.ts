@@ -55,6 +55,11 @@ describe('английский текст', () => {
     expect(toldAll({ a: '3 588,28 млрд $', b: '0,658', c: '2024', d: 'https://x/1,2' })).toEqual({ a: '$3,588.28\u00a0bn', b: '0.658', c: '2024', d: 'https://x/1,2' });
   });
 
+  it('таблица сверки: разница со знаком тоже с точкой', () => {
+    expect(toldAll({ a: '+0,29 %', b: '−1,3 %' })).toEqual({ a: '+0.29%', b: '−1.3%' });
+    expect(JSON.stringify(toldAll(JSON.parse(readFileSync('data/checks.json', 'utf8'))).groups).match(/"[+−-]?\d+,\d{1,2}(?!\d)[^"]*"/g)).toBeNull();
+  });
+
   it('таблица сверки переведена целиком', () => {
     expect(JSON.stringify(toldAll(JSON.parse(readFileSync('data/checks.json', 'utf8')))).match(/"[^"]*[А-Яа-яЁё][^"]*"/g)).toBeNull();
   });

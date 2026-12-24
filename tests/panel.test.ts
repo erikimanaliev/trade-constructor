@@ -57,6 +57,12 @@ describe('панельные методы против plm в R', () => {
     near(chi(h.robust, 6), ref.plm.full.robustZ, 1e-7);
     near(chi(hausman(input('full', ['x1', 'x2'])).robust, 5), ref.plm.full.robust.stat, 1e-7);
   });
+  // Числа посчитаны в R (lm и sandwich::vcovCL) на тех же данных. С этими средними коэффициенты точно равны фиксированным эффектам
+  test.each([['part', 9.86740236655], ['full', 12.132588128757]] as const)('устойчивый тест с эффектами года, панель %s: средние переменных года учтены', (d, stat) => {
+    const r = hausman({ ...input(d, ['x1', 'x2']), years: true }).robust!;
+    expect([r.df1, r.df2]).toEqual([2, 29]);
+    near(r.stat, stat, 1e-8);
+  });
 });
 
 describe('VIF', () => {

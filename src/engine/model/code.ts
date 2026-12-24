@@ -171,8 +171,8 @@ function pyModel(f: Frame, p: Plan, need: Set<string>): string[] {
     const exog = p.x.filter((x) => !p.endog.includes(x));
     return [...head, `m = pf.feols("${p.y} ~ ${plus(exog)}${fe} | ${p.endog.join(' + ')} ~ ${p.z.join(' + ')}", data=d, vcov=${vcov})`, table];
   }
-  // С тремя наборами эффектов такая точность недостижима, а обычной хватает до девятого знака
-  const tight = method === 'ppml' && p.fe.length < 3 ? ', iwls_tol=1e-10' : '';
+  // С тремя наборами эффектов и с эффектом пары pyfixest до такой точности не сходится, а обычной хватает до девятого знака
+  const tight = method === 'ppml' && p.fe.length < 3 && !p.fe.includes('pair') ? ', iwls_tol=1e-10' : '';
   return [...head, ...diff, `m = pf.${method === 'ppml' ? 'fepois' : 'feols'}("${p.y} ~ ${zero}${plus(p.x)}${fe}", data=${data}, vcov=${vcov}${tight})`, table];
 }
 
@@ -293,7 +293,6 @@ function rModel(f: Frame, p: Plan, need: Set<string>): string[] {
     return [...head, ...take, `m <- lm(${p.y} ~ ${right}, s)`, ...errors('s', k)];
   }
   need.add('fixest');
-  head.push('# Пакет fixest при проверке не запускался. Та же модель в коде для Python запускалась и совпала с сайтом');
   const vcov = se === 'cluster' ? `~ ${p.by.join(' + ')}` : se === 'classic' ? '"iid"' : '"hetero"';
   const fe = p.fe.length ? ` | ${p.fe.join(' + ')}` : '';
   const data = method === 'fd' ? 's' : 'd';
@@ -317,7 +316,7 @@ function stata(f: Frame, list: Plan[]): string {
     '* Повторяет модель с сайта «Конструктор внешней торговли».',
     '* Код для Stata не запускался: программы у автора проверки не было. Сверьте первые числа с сайтом.',
     '* Скачайте на той же странице таблицу CSV, положите рядом и впишите имя файла.',
-    '* Для эффектов нужны пакеты: ssc install reghdfe, ssc install ftools, ssc install ppmlhdfe, ssc install ivreghdfe, ssc install xtscc',
+    '* Для эффектов нужны пакеты: ssc install reghdfe, ssc install ftools, ssc install ppmlhdfe, ssc install ivreghdfe, ssc install ivreg2, ssc install ranktest, ssc install xtscc',
     'import delimited using "data.csv", clear case(preserve) encoding("utf-8")',
     ...ids.map(text),
     ...(f.kind === 'pairs' && (sets || uses(list, 'pair')) ? ['egen long pair_id = group(exporter importer)'] : []),
@@ -337,7 +336,36 @@ function stataModel(f: Frame, p: Plan): string[] {
   const x = p.x.join(' ');
   const vce = se === 'cluster' ? `vce(cluster ${p.by.map(sid).join(' ')})` : se === 'classic' ? '' : se === 'hc3' ? 'vce(hc3)' : 'vce(robust)';
   const opt = (...o: string[]) => ((s) => (s ? `, ${s}` : ''))(o.filter(Boolean).join(' '));
-  if (method === 're') return [...head, '* Коэффициенты те же. Ошибки в Stata могут отличаться в третьем знаке: у неё своя поправка на малую выборку', `xtreg ${p.y} ${x}${p.fe.length ? ' i.year' : ''}${opt('re', vce)}`];
+  /** Ошибки, которых у regress нет: Дрисколл-Край и сразу две группировки. Окно Бартлетта у ivreg2 на единицу больше числа лагов */
+  const special = se === 'dk' ? `dkraay(${p.lags + 1}) small` : p.by.length > 1 ? `cluster(${p.by.map(sid).join(' ')}) small` : '';
+  const dkNote = se === 'dk' ? ['* У ivreg2 другая поправка на малую выборку, ошибки могут немного отличаться'] : [];
+  if (method === 're') {
+    // У xtreg, re vce(robust) это группировка по стране, а ошибок HC1 и Дрисколла-Края нет совсем, поэтому МНК на преобразованных данных
+    const years = p.fe.length > 0;
+    const right = `${x}${years ? ' year_d*' : ''} one_`;
+    return [
+      ...head,
+      '* Из каждого числа вычитается доля theta среднего по единице, дальше обычный МНК: так считает сайт, и вид ошибок можно выбрать любой',
+      ...dkNote,
+      'preserve',
+      `keep if !missing(${[p.y, ...p.x].join(', ')})`,
+      ...(years ? ['quietly tabulate year, generate(year_d)', 'drop year_d1'] : []),
+      `quietly xtreg ${p.y} ${x}${years ? ' year_d*' : ''}, re`,
+      'scalar s2u = e(sigma_u)^2',
+      'scalar s2e = e(sigma_e)^2',
+      `bysort ${unit(f)}_id: gen double theta_ = 1 - sqrt(s2e / (_N * s2u + s2e))`,
+      'gen double one_ = 1 - theta_',
+      `foreach v of varlist ${p.y} ${x}${years ? ' year_d*' : ''} {`,
+      `  bysort ${unit(f)}_id: egen double mean_ = mean(\`v')`,
+      "  recast double \`v'",
+      "  replace \`v' = \`v' - theta_ * mean_",
+      '  drop mean_',
+      '}',
+      ...(se === 'dk' ? [`xtset ${unit(f)}_id year`] : []),
+      special ? `ivreg2 ${p.y} ${right}, noconstant ${special}` : `regress ${p.y} ${right}${opt('noconstant', vce)}`,
+      'restore',
+    ];
+  }
   if (method === 'be') {
     const v = [p.y, ...p.x].join(' ');
     return [...head, 'preserve', `keep if !missing(${[p.y, ...p.x].join(', ')})`, `collapse (mean) ${v}, by(${unit(f)}_id)`, `regress ${p.y} ${x}${opt(vce)}`, 'restore'];
@@ -345,18 +373,24 @@ function stataModel(f: Frame, p: Plan): string[] {
   if (method === 'fd') {
     const d = `D.${p.y} ${p.x.map((v) => `D.${v}`).join(' ')}`;
     const all = [p.y, ...p.x].join(', ');
-    const run = p.fe.length ? `reghdfe ${d}${opt(`absorb(${p.fe.map(sid).join(' ')})`, vce)}` : `regress ${d}${opt('noconstant', vce)}`;
-    return [...head, 'preserve', `keep if !missing(${all})`, se === 'dk' ? `xtscc ${d}${opt('noconstant', `lag(${p.lags})`)}` : run, 'restore'];
+    const own = p.fe.map((k) => ` i.${sid(k)}`).join('');
+    const run = special && (se === 'dk' || !p.fe.length)
+      ? `ivreg2 ${d}${own}${opt(p.fe.length ? '' : 'noconstant', special)}`
+      : !p.fe.length ? `regress ${d}${opt('noconstant', vce)}` : se === 'hc3' ? `regress ${d}${own}, vce(hc3)` : `reghdfe ${d}${opt(`absorb(${p.fe.map(sid).join(' ')})`, vce)}`;
+    return [...head, ...dkNote, 'preserve', `keep if !missing(${all})`, run, 'restore'];
   }
   if (se === 'dk') return [...head, '* xtscc делает другую поправку на малую выборку, ошибки могут немного отличаться', `xtscc ${p.y} ${x}${p.fe.includes('year') ? ' i.year' : ''}${opt(p.fe.some((k) => k !== 'year') ? 'fe' : '', `lag(${p.lags})`)}`];
   if (method === 'iv') {
     const exog = p.x.filter((v) => !p.endog.includes(v)).join(' ');
     const eq = `${p.y} ${exog} (${p.endog.join(' ')} = ${p.z.join(' ')})`;
     if (p.fe.length) return [...head, `ivreghdfe ${eq}${opt(`absorb(${p.fe.map(sid).join(' ')})`, se === 'cluster' ? `cluster(${p.by.map(sid).join(' ')})` : se === 'classic' ? '' : 'robust', 'small')}`];
+    if (special) return [...head, `ivreg2 ${eq}, ${special}`];
     return [...head, `ivregress 2sls ${eq}${opt(se === 'hac' ? `vce(hac bartlett ${p.lags})` : vce, 'small')}`];
   }
   if (se === 'hac') return [...head, `newey ${p.y} ${x}${opt(`lag(${p.lags})`)}`];
   if (method === 'ppml') return [...head, `ppmlhdfe ${p.y} ${x}${opt(p.fe.length ? `absorb(${p.fe.map(sid).join(' ')})` : '', vce)}`];
   if (!p.fe.length && p.by.length < 2) return [...head, `regress ${p.y} ${x}${opt(vce)}`];
+  // У reghdfe ошибок HC3 нет
+  if (se === 'hc3') return [...head, `regress ${p.y} ${x}${p.fe.map((k) => ` i.${sid(k)}`).join('')}, vce(hc3)`];
   return [...head, `reghdfe ${p.y} ${x}${opt(p.fe.length ? `absorb(${p.fe.map(sid).join(' ')})` : 'noabsorb', vce)}`];
 }

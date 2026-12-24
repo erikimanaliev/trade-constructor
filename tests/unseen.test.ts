@@ -49,6 +49,11 @@ describe('союз, внутри которого не видна крупная
     const s = await say(formula('ДОЛЯ(A; B)', {}, { countries: ['u:eaeu', 'KAZ', 'ARM', 'CHN'], blocks: [block({ partners: ['u:eaeu'] }), { ...block(), id: 'B' }] }));
     expect(s).not.toMatch(/снижение: ЕАЭС/);
     expect(s).toMatch(/ЕАЭС без торговли Беларуси с Россией во всех годах: 16,3 %/);
+    expect(s).toContain('ЕАЭС: годы нельзя сравнивать между собой, неизвестна торговля Беларуси с Россией за 2013–2014 годы.');
+  });
+  test('причина не повторяется, если она уже названа у строки', async () => {
+    const s = await say(formula('A', {}, { countries: ['BLR', 'KAZ'] }));
+    expect(s.match(/неизвестна торговля/g)).toHaveLength(1);
   });
 });
 
@@ -137,6 +142,7 @@ describe.skipIf(!existsSync('.baci'))('на данных BACI', () => {
     const s = await say(PRESET.get('eaeu-inside')!.recipe, diskStore());
     expect(s).not.toMatch(/снижение:[^.]*(ЕАЭС|СНГ)/);
     expect(s).toMatch(/ЕАЭС без торговли Беларуси с Россией во всех годах: [\d,]+ % в 2021 году и [\d,]+ % в 2024, рост/);
+    expect(s).toContain('ЕАЭС и СНГ: годы нельзя сравнивать между собой, неизвестна торговля Беларуси с Россией за 2022–2024 годы.');
   }, 60_000);
   test('импорт Туркменистана: мелкие партнёры, невидимые с 2012 года, правило не отключают', async () => {
     expect(await say(indicator('trade', { countries: ['TKM'], flow: 'm', years: [2012, 2024] }), diskStore())).toMatch(/Годы нельзя сравнивать между собой: неизвестна торговля/);

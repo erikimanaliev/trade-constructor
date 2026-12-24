@@ -196,7 +196,8 @@ export interface Hausman {
  * Hausman (1978): (b_fe − b_re)'·(V_fe − V_re)⁻¹·(b_fe − b_re), χ²(q). Обе дисперсии обычные и на одной σ² из модели re,
  * как hausman, sigmamore в Stata: с двумя разными σ² матрица разности не всегда положительно определена.
  * Устойчивый вариант (Mundlak, 1978; Wooldridge, 2010, гл. 10): в регрессию re добавляются средние переменных по единице,
- * проверяется, что все они лишние. Как phtest(method = "aux") с ошибками по группам; здесь F с поправкой на число групп.
+ * проверяется, что все они лишние. С эффектами года туда же идут средние переменных года, но они не проверяются: на неполной
+ * панели без них регрессия не повторяет фиксированные эффекты. Как phtest(method = "aux") с ошибками по группам; здесь F с поправкой на число групп.
  */
 export function hausman(p: Omit<PanelInput, 'method' | 'cov'>): Hausman {
   const g = groups(p.unit);
@@ -210,7 +211,7 @@ export function hausman(p: Omit<PanelInput, 'method' | 'cov'>): Hausman {
   return { classic: plain(names, fe, re), robust: aux(), names };
 
   function aux(): Hausman['robust'] {
-    const mean = p.x.filter((c) => names.includes(c.name)).map((c) => ({ name: `mean_${c.name}`, v: ((m) => Float64Array.from(g.id, (i) => m[i]))(means(c.v, g, T)) }));
+    const mean = w.x.filter((c) => names.includes(c.name) || !p.x.includes(c)).map((c) => ({ name: `${p.x.includes(c) ? 'mean' : 'level'}_${c.name}`, v: ((m) => Float64Array.from(g.id, (i) => m[i]))(means(c.v, g, T)) }));
     const out = gls({ y: p.y, cov: { kind: 'cluster', by: [p.unit] } }, g, w, [...w.x, ...mean]);
     return jointZero(out.beta, out.vcov, out.names.flatMap((name, a) => (name.startsWith('mean_') ? [a] : [])), out.df) ?? null;
   }

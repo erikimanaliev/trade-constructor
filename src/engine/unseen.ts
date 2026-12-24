@@ -247,8 +247,8 @@ const NAMED = 3;
 /** Год, с которого обычно считают разворот торговли */
 const TURN = '2021';
 
-/** То же число без пропавшей торговли во всех годах: такие годы уже можно сравнивать. */
-export async function evenOut(store: Store, sheet: Sheet, table: TableResult, { broken, pairs }: Damage): Promise<string[]> {
+/** То же число без пропавшей торговли во всех годах: такие годы уже можно сравнивать. Причина называется, если в said её ещё нет. */
+export async function evenOut(store: Store, sheet: Sheet, table: TableResult, { broken, pairs }: Damage, said: string[] = []): Promise<string[]> {
   if (!pairs.size || (table.dim !== 'country' && table.dim !== 'total')) return [];
   const { labels, kind } = table.axis;
   const w = labels.length;
@@ -276,5 +276,7 @@ export async function evenOut(store: Store, sheet: Sheet, table: TableResult, { 
       return [end(`${several ? lead : `${lead[0].toUpperCase()}${lead.slice(1)}`}: ${value(y[from], table.unit)} в ${labels[from]} году и ${value(y[to], table.unit)} в ${labels[to]}${c ? `, ${c}` : ''}`)];
     }),
   );
-  return out.flat();
+  const reasons = new Map<string, string[]>();
+  for (const { r, u } of rows) if (several && ![...said, ...out.flat()].some((s) => s.includes(u.what))) reasons.set(u.what, [...(reasons.get(u.what) ?? []), r.label]);
+  return [...[...reasons].map(([what, who]) => end(`${and(who)}: годы нельзя сравнивать между собой, ${what}`)), ...out.flat()];
 }

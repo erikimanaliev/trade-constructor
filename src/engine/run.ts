@@ -116,7 +116,8 @@ async function fromSheet(store: Store, sheet: Sheet, about: { title: string; ind
         refs: [],
       };
   const damage = await damageOf(store, run, sheet.years);
-  const said = ind?.say?.({ table, broken: damage.broken }, p!) ?? [...sayTable(table, damage.broken, damage.absent), ...(await evenOut(store, sheet, table, damage))];
+  const main = ind?.say ? [] : sayTable(table, damage.broken, damage.absent);
+  const said = ind?.say?.({ table, broken: damage.broken }, p!) ?? [...main, ...(await evenOut(store, sheet, table, damage, main))];
   return {
     sheet,
     run,

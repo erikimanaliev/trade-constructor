@@ -46,6 +46,7 @@ describe('обозначения', () => {
     expect(symbol('X_ij')).toEqual({ f: { t: 'sub', a: { t: 'id', v: 'X' }, b: { t: 'id', v: 'ij' } } });
     expect(symbol('X_k, M_k')).toMatchObject({ f: { t: 'row' } });
     expect(symbol('n_1')).toMatchObject({ f: { b: { t: 'num', v: '1' } } });
+    expect(symbol('GROWTHPC_it')).toEqual({ f: { t: 'sub', a: { t: 'id', v: 'GROWTHPC' }, b: { t: 'id', v: 'it' } } });
     expect(symbol('Прибавка к простору')).toBe('Прибавка к простору');
     expect(symbol('среднее, станд. отклонение')).toBe('среднее, станд. отклонение');
   });
