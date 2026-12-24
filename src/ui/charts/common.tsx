@@ -155,6 +155,7 @@ export interface TipRow {
   id: string;
   label: string;
   value: string;
+  v?: number;
   color?: string;
   on?: boolean;
 }

@@ -61,7 +61,7 @@ function Stage({ recipe, out, svg }: { recipe: Recipe; out: Outcome; svg: RefObj
 }
 
 /** Подписи цветов, которых нет внутри самого графика */
-function legendOf(host: HTMLElement): { text: string; color: string }[] {
+function legendOf(host: Element): { text: string; color: string }[] {
   return [...host.querySelectorAll<HTMLElement>('.legend li')].map((li) => ({ text: li.textContent ?? '', color: getComputedStyle(li.querySelector('.key')!).backgroundColor }));
 }
 
@@ -79,7 +79,10 @@ export async function picture(recipe: Recipe, out: Outcome, meta: ExportMeta): P
     await new Promise((r) => setTimeout(r, 1700));
     const chart = ref.current.cloneNode(true) as SVGSVGElement;
     const ch = ref.current.clientHeight;
-    const legend = legendOf(host);
+    // Когда графиков несколько, в картинку идёт первый, со своими подписями и единицей
+    const frame = ref.current.closest('.chart') ?? host;
+    const legend = legendOf(frame);
+    const sub = frame.querySelector('.chart-sub')?.textContent;
 
     const title = wrap(out.title, W - PAD * 2, 24, 600);
     const lines = sourceLines(out.sources, meta.passports, seriesCodes(recipe), out.long).map((s) => [s.name, s.period].filter(Boolean).join(', '));
@@ -88,6 +91,10 @@ export async function picture(recipe: Recipe, out: Outcome, meta: ExportMeta): P
     const parts: string[] = [];
     title.forEach((t) => (parts.push(`<text x="${PAD}" y="${y}" font-size="24" font-weight="600" fill="${BLUE}">${esc(t)}</text>`), (y += 31)));
     y += 2;
+    if (sub) {
+      parts.push(`<text x="${PAD}" y="${y}" font-size="16" font-weight="600" fill="${INK}">${esc(sub)}</text>`);
+      y += 26;
+    }
     let x = PAD;
     for (const l of legend) {
       const w = textWidth(l.text, 14) + 42;

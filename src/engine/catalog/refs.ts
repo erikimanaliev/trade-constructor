@@ -179,6 +179,13 @@ const LIST: Ref[] = [
   article('granger1969', ['Granger C.W.J.'], 1969, 'Investigating Causal Relations by Econometric Models and Cross-spectral Methods', 'Econometrica', '37', '3', '424–438', { doi: '10.2307/1912791' }),
   article('sims1980', ['Sims C.A.'], 1980, 'Macroeconomics and Reality', 'Econometrica', '48', '1', '1–48', { doi: '10.2307/1912017' }),
 
+  article('abadie2010', ['Abadie A.', 'Diamond A.', 'Hainmueller J.'], 2010, 'Synthetic Control Methods for Comparative Case Studies: Estimating the Effect of California’s Tobacco Control Program', 'Journal of the American Statistical Association', '105', '490', '493–505', { doi: '10.1198/jasa.2009.ap08746' }),
+  article('abadie2021', ['Abadie A.'], 2021, 'Using Synthetic Controls: Feasibility, Data Requirements, and Methodological Aspects', 'Journal of Economic Literature', '59', '2', '391–425', { doi: '10.1257/jel.20191450' }),
+  article('ferman2021', ['Ferman B.', 'Pinto C.'], 2021, 'Synthetic controls with imperfect pretreatment fit', 'Quantitative Economics', '12', '4', '1197–1221', { doi: '10.3982/QE1596' }),
+  article('diebold1995', ['Diebold F.X.', 'Mariano R.S.'], 1995, 'Comparing Predictive Accuracy', 'Journal of Business & Economic Statistics', '13', '3', '253–263', { doi: '10.1080/07350015.1995.10524599' }),
+  article('harvey1997', ['Harvey D.', 'Leybourne S.', 'Newbold P.'], 1997, 'Testing the equality of prediction mean squared errors', 'International Journal of Forecasting', '13', '2', '281–291', { doi: '10.1016/S0169-2070(96)00719-4' }),
+  article('hyndman2006', ['Hyndman R.J.', 'Koehler A.B.'], 2006, 'Another look at measures of forecast accuracy', 'International Journal of Forecasting', '22', '4', '679–688', { doi: '10.1016/j.ijforecast.2006.03.001' }),
+  article('hyndman2008', ['Hyndman R.J.', 'Khandakar Y.'], 2008, 'Automatic Time Series Forecasting: The forecast Package for R', 'Journal of Statistical Software', '27', '3', '1–22', { doi: '10.18637/jss.v027.i03' }),
   article('toda1995', ['Toda H.Y.', 'Yamamoto T.'], 1995, 'Statistical inference in vector autoregressions with possibly integrated processes', 'Journal of Econometrics', '66', '1–2', '225–250', { doi: '10.1016/0304-4076(94)01616-8' }),
   article('pesaran1998', ['Pesaran H.H.', 'Shin Y.'], 1998, 'Generalized impulse response analysis in linear multivariate models', 'Economics Letters', '58', '1', '17–29', { doi: '10.1016/S0165-1765(97)00214-0' }),
   article('lind2010', ['Lind J.T.', 'Mehlum H.'], 2010, 'With or Without U? The Appropriate Test for a U-Shaped Relationship', 'Oxford Bulletin of Economics and Statistics', '72', '1', '109–118', { doi: '10.1111/j.1468-0084.2009.00569.x' }),

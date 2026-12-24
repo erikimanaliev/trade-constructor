@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import { SERIES_BY_ID } from '@/engine/data/series';
-import { capital, fmt } from '@/engine/format';
+import { capital, count, fmt } from '@/engine/format';
 import { settle, withYears } from '@/engine/long';
 import { DEPTH, pastOf } from '@/engine/model/dynamic';
 import { FE_NAME, isPanel, METHOD, PANEL_FE, QR_FE, QR_SE, SE_NAME, tauOf, usualCluster, type PanelMethod } from '@/engine/model/estimate';
+import { HOLD } from '@/engine/model/forecast';
 import { checkOf, type Check } from '@/engine/model/tasks';
 import { low, sameTerm, termCode, termLabel } from '@/engine/model/terms';
 import type { DataKind, Variable } from '@/engine/model/types';
@@ -83,12 +84,17 @@ const big = capital;
 const errorName = (method: Method, se: SeKind) => (method === 'qr' && se === 'hc1' ? QR_SE : SE_NAME[se]);
 const isBase = (t: Term) => !t.ln && !t.sq && !t.d && !t.lag && !t.by;
 
-type Task = 'reg' | Check;
+type Task = 'reg' | Check | 'synth';
+const PANEL_TASKS: { id: Task; label: string; what: string }[] = [
+  { id: 'reg', label: 'Регрессия', what: 'Как показатель связан с другими сразу по многим странам' },
+  { id: 'synth', label: 'Синтетический контроль', what: 'Что было бы с одной страной без события: двойник собирается из других стран' },
+];
 const TASKS: { id: Task; label: string; what: string }[] = [
   { id: 'reg', label: 'Регрессия', what: 'Как один ряд меняется вместе с другими' },
   { id: 'unitroot', label: 'Блуждают ли ряды', what: 'Единичный корень: Дики-Фуллер и KPSS. С этого начинают любую работу с рядами' },
   { id: 'coint', label: 'Долгосрочная связь', what: 'Коинтеграция: Энгл-Грейнджер, Йохансен и тест границ ARDL' },
   { id: 'var', label: 'Что меняется раньше', what: 'VAR: причинность по Грейнджеру и отклик на скачок другого ряда' },
+  { id: 'forecast', label: 'Прогноз', what: 'На год вперёд с интервалами и с проверкой: точнее ли модель, чем повторить прошлый год' },
   { id: 'break', label: 'Переломы', what: 'Когда изменился уровень ряда или связь: sup F и Бай-Перрон' },
 ];
 
@@ -180,12 +186,26 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
   const usesEvent = model.cols.some((c) => c.x.some((t) => t.v === 'event' || t.by?.v === 'event'));
   const many = model.sample.years[1] > model.sample.years[0];
   const check = data === 'series' ? checkOf(model.task) : null;
+  const twin = data === 'panel' && model.task === 'synth';
   const setTask = (id: Task) => {
-    if (id === 'reg') return set({ task: undefined });
+    if (data === 'panel') {
+      setAt(0);
+      if (id !== 'synth') return set({ task: undefined, control: undefined, ...(usesEvent ? {} : { event: undefined }), ...(col.x.length ? {} : { cols: [{ ...col, x: [{ v: 'NY.GDP.PCAP.PP.KD', ln: true }] }] }) });
+      const own = model.event?.countries;
+      return set({
+        task: 'synth',
+        cols: [{ ...tidy({ ...col, method: 'ols', y: { v: col.y.v, ...(col.y.ln ? { ln: true } : {}) } }, data), name: undefined }],
+        event: { year: model.event?.year ?? 2022, label: 'Событие', countries: own?.length === 1 && !own[0].includes(':') ? own : ['ARM'] },
+        // Двойника подбирают по годам до события: чем их больше, тем лучше
+        sample: { ...model.sample, years: [Math.min(1996, model.sample.years[0]), model.sample.years[1]], minPop: model.sample.minPop ?? 1 },
+      });
+    }
+    if (id === 'reg' || id === 'synth') return set({ task: undefined, forecast: undefined, ...(col.x.length ? {} : { cols: [{ ...col, x: [{ v: 'season' }] }] }) });
     // Блуждание и долгосрочную связь ищут в уровнях, а не в изменениях
-    const level = (t: Term): Term => (id === 'unitroot' || id === 'coint' ? { v: t.v, ...(t.ln ? { ln: true } : {}) } : t);
+    const level = (t: Term): Term => (id === 'unitroot' || id === 'coint' || id === 'forecast' ? { v: t.v, ...(t.ln ? { ln: true } : {}) } : t);
     const c = tidy({ ...col, method: 'ols', y: level(col.y), x: col.x.filter((t) => t.v !== 'event').map(level) }, data);
-    set({ task: id, cols: [{ ...c, name: undefined }], event: undefined });
+    // У курсов, ставки и нефти сезонности почти нет
+    set({ task: id, cols: [{ ...c, name: undefined }], event: undefined, forecast: id === 'forecast' && !/^(cbr|set)/.test(c.y.v) ? { plain: true } : undefined });
     setAt(0);
   };
   return (
@@ -251,6 +271,12 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
             {(close) => <List<Task> label="Что делаем с рядами" value={check ?? 'reg'} options={TASKS} onPick={(id) => (setTask(id), close())} />}
           </Setting>
         )}
+        {data === 'panel' && (
+          <Setting label="Что делаем" value={PANEL_TASKS.find((t) => t.id === (twin ? 'synth' : 'reg'))!.label} width={420}>
+            {(close) => <List<Task> label="Что делаем с панелью" value={twin ? 'synth' : 'reg'} options={PANEL_TASKS} onPick={(id) => (setTask(id), close())} />}
+          </Setting>
+        )}
+        {check === 'forecast' ? <ForecastRows model={model} col={col} set={set} setCol={setCol} /> : twin && model.event ? <TwinRows model={model} col={col} many={many} range={range} set={set} setCol={setCol} /> : <>
         {!check && <div className="cols">
           {model.cols.length > 1 && <Segmented size="s" label="Столбец таблицы" value={String(k)} options={model.cols.map((c, i) => ({ id: String(i), label: `(${i + 1})`, name: `Столбец ${i + 1}${c.name ? `, ${c.name}` : ''}` }))} onChange={(v) => setAt(Number(v))} />}
           {model.cols.length < 6 && (
@@ -406,6 +432,7 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
             Убрать столбец ({k + 1})
           </button>
         )}
+        </>}
       </Step>
       <ChartStep recipe={recipe} out={live.error ? null : live.out} onView={onView}>
         {data === 'pairs' && (
@@ -416,7 +443,7 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
         <Title recipe={recipe} change={change} />
       </ChartStep>
       <Trail out={live.error ? null : live.out} />
-      {!check && <p className="setup-more">Каждый столбец таблицы это отдельная модель на тех же данных. Меняйте в них по одному условию и смотрите, держится ли вывод.</p>}
+      {!check && !twin && <p className="setup-more">Каждый столбец таблицы это отдельная модель на тех же данных. Меняйте в них по одному условию и смотрите, держится ли вывод.</p>}
     </>
   );
 }
@@ -585,6 +612,45 @@ const MONTH = 'month.2022-03';
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 
 /** Событие: когда началось и кого коснулось. */
+/** Синтетический контроль: у какой страны, с какого года и кого не брать в сравнение. */
+function TwinRows({ model, col, many, range, set, setCol }: { model: ModelSpec; col: ModelColumn; many: boolean; range: [number, number]; set(p: Partial<ModelSpec>, tag?: string): void; setCol(p: Partial<ModelColumn>): void }) {
+  const e = model.event!;
+  const c = model.control;
+  return (
+    <>
+      <TermRow label="Показатель" t={col.y} data="panel" many={many} outcome method="ols" onChange={(y) => setCol({ y })} />
+      <Setting label="Страна" title="Страна с событием" value={countriesWord(e.countries ?? [], 'n', 'не выбрана')}>
+        {(close) => <Countries max={1} value={e.countries ?? []} onChange={(countries) => set({ event: { ...e, countries } })} onDone={close} />}
+      </Setting>
+      <Setting label="Событие с года" value={String(e.year)} width={380}>
+        {() => <Years single value={[e.year, e.year]} range={range} onChange={([year]) => set({ event: { ...e, year } }, 'event')} />}
+      </Setting>
+      <Setting label="Не сравнивать с" title="Страны, которых событие тоже коснулось" value={big(countriesWord(c?.without ?? [], 'n', 'сравнивать со всеми'))}>
+        {(close) => <Countries max={60} empty="Сравнивать со всеми" value={c?.without ?? []} onChange={(without) => set({ control: { ...c, without: without.length ? without : undefined } })} onDone={close} />}
+      </Setting>
+      <Toggle on={!!c?.shift} label="Сдвиг уровня" what="Двойник повторяет движение показателя, а не его уровень. Нужен, когда страна крупнее или мельче всех остальных" onChange={(shift) => set({ control: { ...c, shift: shift || undefined } })} />
+    </>
+  );
+}
+
+/** Прогноз: сам ряд, сколько месяцев отложить для проверки и учитывать ли сезонность. */
+function ForecastRows({ model, col, set, setCol }: { model: ModelSpec; col: ModelColumn; set(p: Partial<ModelSpec>, tag?: string): void; setCol(p: Partial<ModelColumn>): void }) {
+  const c = model.forecast;
+  const put = (p: NonNullable<ModelSpec['forecast']>) => {
+    const next = Object.fromEntries(Object.entries({ ...c, ...p }).filter(([, v]) => v));
+    set({ forecast: Object.keys(next).length ? next : undefined });
+  };
+  return (
+    <>
+      <TermRow label="Ряд" t={col.y} data="series" many outcome method="ols" onChange={(y) => setCol({ y })} />
+      <Setting label="Проверяем на" title="На скольких последних месяцах проверить прогноз" value={count(c?.hold ?? HOLD, 'месяце', 'месяцах', 'месяцах')}>
+        {(close) => <List label="Последние месяцы для проверки" value={String(c?.hold ?? HOLD)} options={[24, 36, 48].map((n) => ({ id: String(n), label: count(n, 'месяц', 'месяца', 'месяцев') }))} onPick={(n) => (put({ hold: Number(n) === HOLD ? undefined : Number(n) }), close())} />}
+      </Setting>
+      <Toggle on={!c?.plain} label="Сезонность" what="Учитывать, что одни и те же месяцы похожи из года в год. Для курсов и нефти лучше выключить" onChange={(on) => put({ plain: !on || undefined })} />
+    </>
+  );
+}
+
 function EventRow({ data, e, range, onChange }: { data: DataKind; e: Event; range: [number, number]; onChange(e: Event, tag?: string): void }) {
   return (
     <div className="terms">

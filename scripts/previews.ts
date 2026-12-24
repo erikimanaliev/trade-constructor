@@ -30,6 +30,15 @@ export function preview(o: Outcome, r: Recipe): Preview {
       return { title: o.title, bars: rows, value: rows[0] && show(rows[0].value, g.cols[k].unit), note: rows[0]?.label };
     }
     const [test] = o.model.tests;
+    const [first, second] = o.model.paths ?? [];
+    if (r.mode === 'model' && r.model.task === 'forecast') {
+      const line = first.y.map((v, i) => num(Number.isFinite(v) ? v : first.also![0].y[i])) as number[];
+      return { title: o.title, spark: line, value: sig(line[line.length - 1], 1), note: `${first.title}, ${period(first.x[first.x.length - 1])}` };
+    }
+    if (first?.also && second) {
+      const end = second.y[second.y.length - 1];
+      return { title: o.title, spark: [first.y, first.also[0].y].map((v) => v.map(num) as number[]), value: `${end > 0 ? '+' : '−'}${sig(Math.abs(end), 1)}`, note: `${second.title}, ${first.x[first.x.length - 1]}` };
+    }
     if (r.mode === 'model' && checkOf(r.model.task) && test) return { title: o.title, spark: o.model.paths![0].y.map(num) as number[], value: test.p === null ? sig(test.stat) : pText(test.p), note: test.name };
     const c = { ...o.model.cols[o.model.cols.length - 1] };
     c.coefs = c.coefs.filter((k) => k.name !== 'const' && !/^m\d+$/.test(k.name));

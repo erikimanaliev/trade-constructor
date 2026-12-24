@@ -1,10 +1,10 @@
 import { useMemo, useState, type PointerEvent, type RefObject } from 'react';
 import { scaleLinear } from 'd3-scale';
 import { fmt, period } from '@/engine/format';
-import type { FitColumn } from '@/engine/outcome';
+import type { FitColumn, ModelResult } from '@/engine/outcome';
 import { clip, textWidth, useFonts, useWidth } from '../hooks';
 import { ChartFrame, Legend, svgProps, anchorAt, ticksOf, tickText, tickWidth, Tip, YAxis } from './common';
-import { AXIS, CAT, GRID, INK, INK2, INK3, PAPER } from './palette';
+import { AXIS, BAND, CAT, GRID, INK, INK2, INK3, PAPER } from './palette';
 
 const num = (v: number) => fmt(v, Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : Math.abs(v) >= 1 ? 2 : 3);
 
@@ -87,22 +87,28 @@ export function CoefChart({ title, cols, svg }: { title: string; cols: FitColumn
 }
 
 /** Отклик во времени с доверительной полосой: импульсные функции и событие по годам. */
-export function PathChart({ path, svg }: { path: { title: string; x: string[]; y: number[]; lo: number[]; hi: number[]; mark?: string; over?: string }; svg?: RefObject<SVGSVGElement | null> }) {
+type Path = NonNullable<ModelResult['paths']>[number];
+export function PathChart({ path, svg }: { path: Path; svg?: RefObject<SVGSVGElement | null> }) {
   const [box, w] = useWidth<HTMLDivElement>();
   useFonts();
   const [hover, setHover] = useState<number | null>(null);
   const h = 230;
   const n = path.x.length;
   // Уровень ряда вроде 17,2 от нуля превращается в прямую: такой шкале ноль не нужен
-  const known = [...path.lo, ...path.hi].filter(Number.isFinite);
-  const far = Math.min(...known) > 0.5 * Math.max(...known) && path.lo.every((v, i) => v === path.hi[i]);
+  const also = path.also ?? [];
+  const known = [...path.y, ...path.lo, ...path.hi, ...also.flatMap((a) => a.y)].filter(Number.isFinite);
+  const bare = path.lo.every((v, i) => v === path.hi[i]);
+  const far = Math.min(...known) > 0.5 * Math.max(...known) && (bare || also.length > 0);
   const all = far ? known : [...known, 0];
   const tk = ticksOf(Math.min(...all), Math.max(...all), 4);
   const left = tickWidth(tk.ticks, tk.digits);
   const y = scaleLinear().domain(tk.domain).range([h - 28, 12]);
   const x = (i: number) => left + 6 + (i * (w - left - 20)) / Math.max(1, n - 1);
-  const pts = path.y.map((v, i) => `${x(i).toFixed(1)} ${y(v).toFixed(1)}`);
-  const band = `M${path.hi.map((v, i) => `${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('L')}L${path.lo.map((_, i) => `${x(n - 1 - i).toFixed(1)} ${y(path.lo[n - 1 - i]).toFixed(1)}`).join('L')}Z`;
+  const edge = path.x.map((_, i) => i).filter((i) => Number.isFinite(path.lo[i]) && Number.isFinite(path.hi[i]));
+  const point = (i: number, v: number) => `${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
+  const band = `M${[...edge.map((i) => point(i, path.hi[i])), ...edge.toReversed().map((i) => point(i, path.lo[i]))].join('L')}Z`;
+  // Там, где чисел нет, линия прерывается
+  const lineOf = (v: number[]) => v.map((a, i) => (Number.isFinite(a) ? `${i && Number.isFinite(v[i - 1]) ? 'L' : 'M'}${x(i).toFixed(1)} ${y(a).toFixed(1)}` : '')).join('');
   const every = Math.max(1, Math.ceil((n * 40) / Math.max(1, w - left)));
   // У месяцев подписываем январи: год читается сразу и подписи не налезают друг на друга
   const januaries = path.x.flatMap((t, i) => (/^\d{4}-01$/.test(t) ? [i] : []));
@@ -114,23 +120,25 @@ export function PathChart({ path, svg }: { path: { title: string; x: string[]; y
   };
   const m = path.mark ? path.x.indexOf(path.mark) : -1;
   return (
-    <ChartFrame title={path.title} say={hover === null ? '' : `${period(path.x[hover])}: ${num(path.y[hover])}`} onStep={(d) => setHover((v) => Math.max(0, Math.min(n - 1, (v ?? -1) + d)))} onLeave={() => setHover(null)}>
+    <ChartFrame title={path.title} say={hover === null ? '' : `${period(path.x[hover])}: ${num([path.y, ...also.map((a) => a.y)].map((v) => v[hover]).find(Number.isFinite) ?? NaN)}`} onStep={(d) => setHover((v) => Math.max(0, Math.min(n - 1, (v ?? -1) + d)))} onLeave={() => setHover(null)}>
       <h4 className="chart-sub">{path.title}</h4>
+      {(also.length > 0 || path.band) && <Legend items={[{ id: 'y', label: path.name ?? 'оценка', color: CAT[0] }, ...also.map((a, k) => ({ id: a.label, label: a.label, color: CAT[k + 1] })), ...(path.band ? [{ id: 'band', label: path.band, color: BAND, kind: 'box' as const }] : [])]} />}
       <div ref={box} className="chart-box" style={{ height: h }}>
         {w > 0 && (
           <svg ref={svg} {...svgProps(w, h)}>
             <YAxis ticks={tk.ticks} y={(v) => y(v)} x0={left} x1={w} d={tk.digits} base={far ? tk.domain[0] : 0} />
             <path d={band} fill={CAT[0]} fillOpacity={0.14} />
             {m >= 0 && <line x1={x(m)} x2={x(m)} y1={6} y2={h - 28} stroke={INK3} strokeWidth={1.5} strokeDasharray="6 4" />}
-            <path d={`M${pts.join('L')}`} fill="none" stroke={CAT[0]} strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" />
-            {n <= 16 && path.y.map((v, i) => <circle key={i} cx={x(i)} cy={y(v)} r={4} fill={CAT[0]} stroke={PAPER} strokeWidth={1.5} />)}
+            {also.map((a, k) => <path key={a.label} d={lineOf(a.y)} fill="none" stroke={CAT[k + 1]} strokeWidth={2} strokeDasharray="7 5" strokeLinejoin="round" />)}
+            <path d={lineOf(path.y)} fill="none" stroke={CAT[0]} strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" />
+            {n <= 16 && path.y.map((v, i) => Number.isFinite(v) && <circle key={i} cx={x(i)} cy={y(v)} r={4} fill={CAT[0]} stroke={PAPER} strokeWidth={1.5} />)}
             {labels.map(([i, t]) => <text key={i} x={x(i)} y={h - 8} textAnchor="middle" fill={INK3}>{t}</text>)}
             {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={6} y2={h - 28} stroke={AXIS} />}
-            {hover !== null && <circle cx={x(hover)} cy={y(path.y[hover])} r={5} fill={CAT[0]} stroke={PAPER} strokeWidth={2} />}
+            {hover !== null && Number.isFinite(path.y[hover]) && <circle cx={x(hover)} cy={y(path.y[hover])} r={5} fill={CAT[0]} stroke={PAPER} strokeWidth={2} />}
             <rect width={w} height={h} fill="transparent" style={{ touchAction: 'pan-y' }} onPointerMove={at} onPointerDown={at} onPointerLeave={() => setHover(null)} />
           </svg>
         )}
-        {hover !== null && <Tip w={w} x={x(hover)} y={8} head={path.over ? `${path.over} ${path.x[hover]}` : period(path.x[hover], true)} rows={[{ id: 'y', label: 'оценка', value: num(path.y[hover]) }, { id: 'c', label: 'интервал', value: `${num(path.lo[hover])} … ${num(path.hi[hover])}` }]} />}
+        {hover !== null && <Tip w={w} x={x(hover)} y={8} head={path.over ? `${path.over} ${path.x[hover]}` : period(path.x[hover], true)} rows={[{ id: 'y', label: path.name ?? 'оценка', value: num(path.y[hover]), v: path.y[hover] }, ...also.map((a) => ({ id: a.label, label: a.label, value: num(a.y[hover]), v: a.y[hover] })), ...(bare ? [] : [{ id: 'c', label: path.band ?? 'интервал', value: `${num(path.lo[hover])} … ${num(path.hi[hover])}`, v: path.lo[hover] }])].filter((r) => Number.isFinite(r.v))} />}
       </div>
     </ChartFrame>
   );

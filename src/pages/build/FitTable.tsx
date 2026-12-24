@@ -78,7 +78,7 @@ export function FitChecks({ m }: { m: ModelResult }) {
                   <b>{t.name}</b>
                   <p>{t.say}</p>
                   <small>
-                    Проверяем: {t.h0.slice(0, 1).toLowerCase() + t.h0.slice(1)}. {t.statName} = {fmt(t.stat, 3)}
+                    Проверяем: {t.h0.slice(0, 1).toLowerCase() + t.h0.slice(1)}. {t.statName.includes(' ') ? t.statName.slice(0, 1).toUpperCase() + t.statName.slice(1) : t.statName} = {fmt(t.stat, 3)}
                     {t.p !== null ? `, ${pText(t.p)}` : t.crit?.length ? `, критические значения: ${t.crit.map((c) => `${fmt(c.value, 2)} (${fmt(c.level * 100, 0)}%)`).join(', ')}` : ''}
                   </small>
                 </div>

@@ -275,6 +275,22 @@ export const PRESETS: Preset[] = [
     }),
   },
   {
+    id: 'armenia-twin',
+    group: 'econ',
+    question: 'Каким был бы импорт Армении без скачка после 2022 года?',
+    lead: 'Синтетический контроль: Армения против двойника, собранного из других стран',
+    tags: ['синтетический контроль', 'Армения', 'событие'],
+    careful: 'Метод показывает размер разрыва, а не его причину. В те же годы сошлись перенаправление поставок через Армению, приезд людей и денег из России и последствия войны 2020 года. Импорт в текущих долларах, поэтому в нём есть и рост цен.',
+    recipe: model({
+      data: 'panel',
+      task: 'synth',
+      sample: { years: [1996, 2024], minPop: 1 },
+      cols: [col({ y: ln('TM.VAL.MRCH.CD.WT'), x: [], se: 'cluster', cluster: ['c'] })],
+      event: { year: 2022, countries: ['ARM'], label: 'После начала 2022 года' },
+      control: { without: ['g:cis', 'GEO', 'UKR'] },
+    }),
+  },
+  {
     id: 'ruble-and-imports',
     group: 'econ',
     question: 'Как курс рубля и нефть связаны с импортом России?',
@@ -289,6 +305,20 @@ export const PRESETS: Preset[] = [
         col({ y: ln('cbr.m', { d: true }), x: [ln('fx.USD', { d: true }), ln('brent', { d: true }), { v: 'season' }], se: 'hac' }),
         col({ y: ln('cbr.m', { d: true }), x: [ln('fx.USD', { d: true }), ln('brent', { d: true }), { v: 'season' }, { v: 'month.2022-03' }], se: 'hac' }),
       ],
+    }),
+  },
+  {
+    id: 'import-forecast',
+    group: 'econ',
+    question: 'Можно ли предсказать импорт России на год вперёд?',
+    lead: 'Сезонная ARIMA против простого прогноза: проверка на последних 36 месяцах',
+    tags: ['прогноз', 'ARIMA', 'месяцы'],
+    careful: 'Прогноз продолжает прошлые темп и сезонность и ничего не знает о будущих событиях. На год вперёд он на прошлых месяцах не точнее, чем просто повторить прошлый год, поэтому смотреть стоит на интервал, а не на линию.',
+    recipe: model({
+      data: 'series',
+      task: 'forecast',
+      sample: { years: [2012, 2026] },
+      cols: [col({ y: ln('cbr.m'), x: [], se: 'hac' })],
     }),
   },
   {

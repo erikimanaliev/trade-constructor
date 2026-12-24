@@ -168,15 +168,21 @@ export interface Sample {
   months?: [string, string];
 }
 
-export type SeriesTask = 'reg' | 'unitroot' | 'coint' | 'granger' | 'var' | 'ardl' | 'break';
+export type SeriesTask = 'reg' | 'unitroot' | 'coint' | 'granger' | 'var' | 'ardl' | 'break' | 'forecast';
+/** Для панели стран: обычная регрессия или синтетический контроль */
+export type PanelTask = 'synth';
 
 export interface ModelSpec {
   /** pairs: страна-страна-год; panel: страна-год; series: месяцы */
   data: 'pairs' | 'panel' | 'series';
   sample: Sample;
   cols: ModelColumn[];
-  /** Для месячных рядов: что именно делаем */
-  task?: SeriesTask;
+  /** Что именно делаем: проверки месячных рядов или синтетический контроль для панели */
+  task?: SeriesTask | PanelTask;
+  /** Синтетический контроль: сравнивать отклонения от среднего, каких стран не брать */
+  /** Прогноз: на скольких последних месяцах проверять, не учитывать сезонность */
+  forecast?: { hold?: number; plain?: boolean };
+  control?: { shift?: boolean; without?: string[] };
   /** Событие: с какого года и для каких пар или стран считать его действующим */
   event?: { year: number; /** Для месячных рядов: месяц от 1 до 12, пусто это январь */ month?: number; from?: string[]; to?: string[]; countries?: string[]; label: string };
   /** Для каких стран показать факт против модели, пусто: СНГ и Китай */

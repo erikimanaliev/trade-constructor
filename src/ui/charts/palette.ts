@@ -22,6 +22,8 @@ export const INK = mix(BLUE, '#0b1220', 0.22);
 export const INK2 = INK;
 export const INK3 = INK;
 export const GRID = mix(PAPER, BLUE, 0.2);
+/** Полоса вокруг линии: тот же цвет, что даёт синий с прозрачностью 0,14 */
+export const BAND = mix(PAPER, BLUE, 0.14);
 export const AXIS = mix(PAPER, BLUE, 0.5);
 export const FOG = mix(PAPER, BLUE, 0.08);
 export const FACE = "'Inter Variable', Inter, Arial, sans-serif";

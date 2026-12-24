@@ -22,7 +22,10 @@ export function times(r: number): string {
   return `${s} ${s.includes(',') ? 'раза' : plural(Math.round(r), 'раз', 'раза', 'раз')}`;
 }
 
-const moreLess = (up: boolean) => (up ? 'больше' : 'меньше');
+/** Точка в конце, если её там ещё нет: «п. п.» кончается своей */
+export const dot = (s: string) => (s.endsWith('.') ? s : `${s}.`);
+
+export const moreLess = (up: boolean) => (up ? 'больше' : 'меньше');
 
 /** «на 35 %» или «в 2,4 раза» по логарифмическому сдвигу */
 export function shiftText(logShift: number): string {
@@ -42,10 +45,11 @@ export interface SayContext {
 }
 
 /** Единица сдвига y, если y не в логарифме */
-function inUnits(c: SayContext, v: number): string {
+export function inUnits(c: SayContext, v: number): string {
   const y = variable(c.data, c.y.v);
   const a = Math.abs(v);
   if (y.unit === 'тыс. $') return money(a, 'usd');
+  if (y.unit === '$' && a >= 1e6) return money(a / 1e3, 'usd');
   if (y.unit?.startsWith('%')) return `${sig(a)}${NBSP}п.${NBSP}п.`;
   if (y.unit === 'доля') return `${sig(a * 100)}${NBSP}п.${NBSP}п.`;
   return y.unit && !y.unit.startsWith('$ ') ? `${sig(a)}${NBSP}${y.unit}` : sig(a);
