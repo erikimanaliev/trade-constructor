@@ -1,12 +1,13 @@
 import { width, type Gap, type Grid, type Val } from './data/grid';
 import { readMacroIndex } from './data/macro';
 import type { Store } from './data/store';
-import { readMeta, readReporting, type OneFlow, type Reporting } from './data/trade';
+import { oldCodes, silentYears, type Reporting } from './data/reporting';
+import { readMeta, readReporting, type OneFlow } from './data/trade';
 import { and, count, NBSP, years as spans } from './format';
 import { refs, type Node } from './lang';
 import type { Note } from './outcome';
 import type { Sheet, TradeBlock } from './recipe';
-import { BY_CODE, BY_ISO, country, countryLabel, expandCountries, FOCUS } from './refs';
+import { BY_CODE, BY_ISO, countryLabel, expandCountries, FOCUS } from './refs';
 import { value } from './say';
 import type { SheetRun } from './sheetrun';
 import { better, type Swap } from './swap';
@@ -37,7 +38,7 @@ interface Input {
   nodes: Node[];
 }
 
-const NOTES: ((x: Input) => Note[] | Promise<Note[]>)[] = [empty, missing, mirrored, holes, incomplete, versions, smallBase, reexport, macroHoles, few, mixedPrices, unitPrices, halfWeighed, weightCover, unions, sides, lastIsPreliminary];
+const NOTES: ((x: Input) => Note[] | Promise<Note[]>)[] = [empty, missing, mirrored, inOldCodes, holes, incomplete, versions, smallBase, reexport, macroHoles, few, mixedPrices, unitPrices, halfWeighed, weightCover, unions, sides, lastIsPreliminary];
 
 export async function sheetNotes(store: Store, sheet: Sheet, run: SheetRun): Promise<Note[]> {
   const [meta, reporting] = await Promise.all([readMeta(store), readReporting(store)]);
@@ -76,7 +77,9 @@ function reporters(x: Input, b: TradeBlock): string[] {
   if (b.who === 'world') return [];
   return expandCountries(b.who === 'this' ? x.run.runs.map((r) => r.id) : [b.who]).filter((i) => i !== 'world');
 }
-const silentYears = (x: Input, iso: string) => x.span.filter((y) => x.reporting.years[String(y)] && !x.reporting.years[String(y)].includes(country(iso).c));
+
+/** Партнёры, названные в блоках. Длинные списки не разбираем: о них говорят пропуски. */
+const named = (x: Input) => [...new Set(x.trade.flatMap((b) => (b.partners.length <= 5 ? expandCountries(b.partners.filter((p) => p !== 'this' && p !== 'all' && p !== 'world')) : [])))];
 
 // ---------- Полнота данных ----------
 
@@ -93,7 +96,7 @@ function missing(x: Input): Note[] {
 
 /** Страна не передала данные сама: BACI собирает её торговлю по отчётам партнёров. */
 function mirrored(x: Input): Note[] {
-  const own = [...new Set(x.trade.flatMap((b) => reporters(x, b)))].map((iso) => ({ iso, years: silentYears(x, iso) })).filter((s) => s.years.length);
+  const own = [...new Set(x.trade.flatMap((b) => reporters(x, b)))].map((iso) => ({ iso, years: silentYears(x.reporting, iso, x.span) })).filter((s) => s.years.length);
   if (own.length === 1) {
     const { iso, years } = own[0];
     return [warn('Торговля видна только со стороны партнёров', `${countryLabel(iso)} не ${told(countryLabel(iso))} в ООН данные ${forYears(years)}. Числа за это время CEPII восстановил по отчётам партнёров.`, better(x.sheet.years, years))];
@@ -102,10 +105,14 @@ function mirrored(x: Input): Note[] {
     const list = own.sort((a, b) => b.years.length - a.years.length).slice(0, 5).map((s) => `${countryLabel(s.iso)} (${spans(s.years)})`);
     return [warn('Часть торговли видна только со стороны партнёров', `Сами данные в ООН не передали: ${and(list)}${more(own.length - 5, 'страна', 'страны', 'стран')}. Числа за эти годы CEPII восстановил по отчётам их партнёров.`, better(x.sheet.years, own.flatMap((s) => s.years)))];
   }
-  const partners = [...new Set(x.trade.flatMap((b) => (b.partners.length <= 5 ? expandCountries(b.partners.filter((p) => p !== 'this' && p !== 'all' && p !== 'world')) : [])))];
-  const quiet = partners.map((iso) => ({ iso, years: silentYears(x, iso) })).filter((s) => s.years.length);
+  const quiet = named(x).map((iso) => ({ iso, years: silentYears(x.reporting, iso, x.span) })).filter((s) => s.years.length);
   if (!quiet.length) return [];
   return [warn('Поток виден только с одной стороны', `Данные в ООН не передали: ${and(quiet.slice(0, 5).map((s) => `${countryLabel(s.iso)} (${spans(s.years)})`))}${more(quiet.length - 5, 'страна', 'страны', 'стран')}. За эти годы известно только то, что сообщила вторая сторона, сверить не с чем.`)];
+}
+
+function inOldCodes(x: Input): Note[] {
+  if (!x.span.length) return [];
+  return oldCodes(x.reporting, [...x.trade.flatMap((b) => reporters(x, b)), ...named(x)], [x.span[0], x.span[x.span.length - 1]]);
 }
 
 /** «Россия не передала», «Туркменистан не передал», «Нидерланды не передали» */

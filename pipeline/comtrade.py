@@ -23,6 +23,7 @@ LIMIT = 90_000
 FIRST_MONTH = "2021-01"  # начало месячных рядов, дальше его помнит state.json
 KEEP = 3  # меньше трёх последних лет месячные ряды не режем
 FIRST_YEAR = 2012
+OLD_CODES = {"H0", "H1", "H2", "H3"}  # HS1992, 1996, 2002 и 2007
 SIDES_FROM = 2019
 
 MONTHLY = {"KAZ": 398, "KGZ": 417, "ARM": 51, "AZE": 31, "MDA": 498, "UZB": 860}
@@ -220,20 +221,30 @@ def annual(known: dict[str, str]) -> tuple[list[Table], str]:
     return [totals, sides], max(d for v in reports.values() for d in v.values())
 
 
-def reporting() -> dict[str, list[int]]:
-    """Какие страны мира сами отчитались за год. Нужно, чтобы отличать ноль от пропуска. С 1995 года, как длинный ряд BACI."""
+def reporting() -> dict[str, dict[str, list[int]]]:
+    """Какие страны мира сами отчитались за год. Нужно, чтобы отличать ноль от пропуска. С 1995 года, как длинный ряд BACI.
+
+    old: кто отчитался только в кодах старше HS2012. CEPII переводит отчёты лишь в более старые коды,
+    поэтому в BACI HS2012 этих отчётов нет. В длинный ряд, в кодах 1992 года, входят все."""
     years: dict[str, list[int]] = {}
+    late: dict[str, list[int]] = {}
     for y in range(LONG.base, int(today()[:4])):
         d = call(f"{API}/getDA/C/A/HS?period={y}")
-        # Прежние территории продолжают их преемники, как и в BACI
-        years[str(y)] = sorted({HEIRS.get(c, c) for r in d.get("data") or [] for c in [int(r["reporterCode"])]})
+        codes: dict[int, set[str]] = {}
+        for r in d.get("data") or []:
+            # Прежние территории продолжают их преемники, как и в BACI
+            c = int(r["reporterCode"])
+            codes.setdefault(HEIRS.get(c, c), set()).add(r["classificationCode"])
+        years[str(y)] = sorted(codes)
+        if y >= FIRST_YEAR and (only_old := sorted(c for c, used in codes.items() if used <= OLD_CODES)):
+            late[str(y)] = only_old
     old = previous(DATA / "refs" / "reporting.json")
     for y, have in years.items():
         ensure(int(y) > int(today()[:4]) - 3 or len(have) > (120 if int(y) > 1996 else 100), f"Comtrade: за {y} год отчиталось только {len(have)} стран")
         was = set(old["years"].get(y, [])) if old else set()
         ensure(len(was - set(have)) <= 5, f"Comtrade: из списка отчитавшихся за {y} год пропало {len(was - set(have))} стран")
-    print("Comtrade, отчитались:", {y: len(v) for y, v in years.items()}, flush=True)
-    return years
+    print("Comtrade, отчитались:", {y: len(v) for y, v in years.items()}, "в старых кодах:", {y: len(v) for y, v in late.items()}, flush=True)
+    return {"years": years, "old": late}
 
 
 def within_limit(months: dict[str, Table], yearly: list[Table]) -> int:
@@ -253,13 +264,13 @@ def within_limit(months: dict[str, Table], yearly: list[Table]) -> int:
 
 def update() -> bool:
     state = read_json(DIR / "state.json", {"monthly": {}, "annual": {}})
-    years = reporting()
+    told = reporting()
     months, rel1 = monthly(state["monthly"], state.get("from", FIRST_MONTH))
     yearly, rel2 = annual(state["annual"])
     records = within_limit(months, yearly)
 
     changed = [t.save(last=max(state["monthly"][iso])) for iso, t in months.items()] + [t.save() for t in yearly]
-    changed.append(write_json(DATA / "refs" / "reporting.json", {"years": years}))
+    changed.append(write_json(DATA / "refs" / "reporting.json", told))
     axis = next(iter(months.values())).axis
     state["from"] = axis[0]
     state["monthly"] = {iso: {ym: d for ym, d in known.items() if ym >= axis[0]} for iso, known in state["monthly"].items()}

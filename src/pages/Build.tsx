@@ -167,7 +167,7 @@ function IndicatorSteps({ recipe, change, live, onView }: { recipe: IndicatorRec
   const ind = indicator(recipe.id)!;
   const p: Params = { ...ind.defaults, ...recipe.p };
   const baci = useBaciYears();
-  const reporting = useReporting();
+  const reporting = useReporting(p.long);
   const range = yearsOf(ind, p, baci);
   const [from, to] = range;
   const mirror = useMemo(() => (ind.sources.includes('baci') ? mirrorYears(reporters(recipe), reporting, from, to).map((m) => m.year) : []), [ind, recipe, reporting, from, to]);

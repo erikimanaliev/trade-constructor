@@ -3,6 +3,7 @@ import type { Note } from './outcome';
 import type { Recipe } from './recipe';
 import { countryLabel, expandCountries, HEADINGS, LONG_HEADINGS } from './refs';
 import { NotAvailable, type Store } from './data/store';
+import type { Reporting } from './data/reporting';
 import { better } from './swap';
 
 /**
@@ -46,7 +47,8 @@ export function longStore(store: Store): Store {
   return {
     json: async <T,>(path: string) => {
       const v = await store.json<T>(at(path));
-      return path === 'refs/reporting.json' ? { ...v, within } : v;
+      // Отчёты в старых кодах в этот ряд входят, поэтому old здесь не нужен
+      return path === 'refs/reporting.json' ? ({ years: (v as Reporting).years, within } as T) : v;
     },
     parquet: (path) => store.parquet(at(path)),
     has: (path) => store.has(at(path)),

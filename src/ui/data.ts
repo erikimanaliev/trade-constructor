@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DATA } from '@/config';
+import { heard, type Reporting } from '@/engine/data/reporting';
 import { toldAll } from '@/i18n/data';
 import { en } from '@/i18n/t';
 
@@ -64,8 +65,11 @@ export function useBaciYears(): [number, number] {
   return m ? [m.long?.years[0] ?? m.years[0], m.years[1]] : [2012, 2024];
 }
 
-/** Какие страны сами отчитались за год. Остальные годы собраны по отчётам партнёров. */
-export const useReporting = () => useFile<{ years: Record<string, number[]> }>('refs/reporting.json')?.years;
+/** Какие страны сами отчитались за год. Остальные годы собраны по отчётам партнёров. В длинный ряд входят и отчёты в старых кодах. */
+export const useReporting = (long = false) => {
+  const r = useFile<Reporting>('refs/reporting.json');
+  return useMemo(() => r && (long ? r : heard(r)).years, [r, long]);
+};
 
 export interface CheckRow {
   what: string;

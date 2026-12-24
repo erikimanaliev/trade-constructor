@@ -48,7 +48,7 @@ function Live() {
   const [except, setExcept] = useState<string[]>([]);
   const [years, setYears] = useState<[number, number]>([2012, 2024]);
   const range = useBaciYears();
-  const reporting = useReporting();
+  const reporting = useReporting(years[0] < MAIN_FROM);
 
   const recipe = useMemo<Recipe>(() => ({ v: 1, mode: 'indicator', id: 'share', p: withYears({ countries: [who], years, flow, partner, products: only, exceptProducts: except }, years), view: { chart: 'line' } }), [who, years, flow, partner, only, except]);
   const { out, of, busy, error, retry } = useOutcome(recipe);

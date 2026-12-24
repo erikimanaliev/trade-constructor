@@ -110,13 +110,15 @@ function describe(list: Lost[], years: number[], alone: boolean): (Pick<NonNulla
   const parts = odd(list, years);
   if (!parts.length) return null;
   const missing = years.filter((y) => list.some((l) => parts.some((p) => l.get(y)?.has(keyOf(p.pair)))));
+  // У каждой пары могут быть свои годы пропуска
+  const together = parts.every((p) => missing.every((y) => list.some((l) => l.get(y)?.has(keyOf(p.pair)))));
   const names = (form: 'n' | 'g') => {
     const shown = parts.slice(0, 2).map((p, i) => (i && alone ? countryLabel(p.pair[1], 'w') : i ? `${countryLabel(p.pair[0], 'g')} ${countryLabel(p.pair[1], 'w')}` : pairName(p.pair, alone, form)));
     return `${parts.length > 2 ? shown.join(', ') : and(shown)}${parts.length > 2 ? ` и ещё ${alone ? count(parts.length - 2, 'страной', 'странами', 'странами') : count(parts.length - 2, 'пара', 'пары', 'пар')}` : ''}`;
   };
   return {
     same: (a, b) => list.every((l) => apart(l, Number(a.slice(0, 4)), Number(b.slice(0, 4)), new Set()) < BIG),
-    what: `неизвестна ${names('n')} за ${spans(missing)} ${missing.length > 1 ? 'годы' : 'год'}`,
+    what: together ? `неизвестна ${names('n')} за ${spans(missing)} ${missing.length > 1 ? 'годы' : 'год'}` : `неизвестна ${names('n')} в разные годы: ${spans(missing)}`,
     without: `без ${names('g')}`,
     pairs: parts.map((p) => p.pair),
   };
@@ -257,9 +259,17 @@ export async function evenOut(store: Store, sheet: Sheet, table: TableResult, { 
     return key === undefined || !pairs.has(key) ? [] : [{ r, key, y: table.y.subarray(i * w, (i + 1) * w), u: broken.get(key)! }];
   });
   const several = table.rows.length > 1;
+  // В списке стран рост назван только между сравнимыми годами. Если пропуск в другом году, числа без этой торговли не нужны
+  const near = ({ y, u }: (typeof rows)[number]) => {
+    const turn = labels.indexOf(TURN);
+    const from = turn >= 0 && turn < w - 1 ? turn : 0;
+    return several && kind === 'year' && from < w - 1 && !Number.isNaN(y[from] + y[w - 1]) && u.same(labels[from], labels[w - 1]);
+  };
   if (rows.length > NAMED) return [end(`У ${rows.length} из ${table.rows.length} стран годы нельзя сравнивать между собой: не видна торговля с крупным партнёром`)];
   const out = await Promise.all(
-    rows.map(async ({ r, key, u }) => {
+    rows.map(async (row) => {
+      if (near(row)) return [];
+      const { r, key, u } = row;
       const clean = await runSheet(store, r.country ? { ...sheet, countries: [r.country] } : sheet, undefined, pairs.get(key)).catch((e: unknown) => {
         if (e instanceof NotAvailable) return null;
         throw e;
@@ -276,7 +286,12 @@ export async function evenOut(store: Store, sheet: Sheet, table: TableResult, { 
       return [end(`${several ? lead : `${lead[0].toUpperCase()}${lead.slice(1)}`}: ${value(y[from], table.unit)} в ${labels[from]} году и ${value(y[to], table.unit)} в ${labels[to]}${c ? `, ${c}` : ''}`)];
     }),
   );
-  const reasons = new Map<string, string[]>();
-  for (const { r, u } of rows) if (several && ![...said, ...out.flat()].some((s) => s.includes(u.what))) reasons.set(u.what, [...(reasons.get(u.what) ?? []), r.label]);
-  return [...[...reasons].map(([what, who]) => end(`${and(who)}: годы нельзя сравнивать между собой, ${what}`)), ...out.flat()];
+  const reasons = new Map<string, { who: string[]; part: boolean }>();
+  for (const row of rows) {
+    const { r, u } = row;
+    if (!several || [...said, ...out.flat()].some((s) => s.includes(u.what))) continue;
+    const known = reasons.get(u.what);
+    reasons.set(u.what, { who: [...(known?.who ?? []), r.label], part: near(row) && (known?.part ?? true) });
+  }
+  return [...[...reasons].map(([what, { who, part }]) => end(part ? `${and(who)}: не все годы можно сравнивать между собой, ${what}` : `${and(who)}: годы нельзя сравнивать между собой, ${what}`)), ...out.flat()];
 }

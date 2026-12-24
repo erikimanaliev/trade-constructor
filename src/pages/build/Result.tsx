@@ -49,7 +49,7 @@ const has = (t: TableResult | undefined, p: Point | null) => !!p && !!t && t.axi
 
 export function Result({ recipe, live, at, onAt, onView, onBack, onSwap, swapped, more }: Props) {
   const { out, of, busy, progress, error } = live;
-  const reporting = useReporting();
+  const reporting = useReporting(out?.long);
   const [tab, setTab] = useState('');
   const wish = wishOf(recipe);
 

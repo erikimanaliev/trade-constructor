@@ -3,6 +3,7 @@ import type { TradeBlock } from '../recipe';
 import { BROADS, BY_CODE, BY_ISO, country, countryLabel, expandCountries, FOCUS, productLabel } from '../refs';
 import { USD } from '../unit';
 import { width, yearAxis, type Dimension, type Gap, type Grid } from './grid';
+import { heard, type Reporting } from './reporting';
 import { NotAvailable, type Columns, type Store } from './store';
 
 export type OneFlow = 'x' | 'm';
@@ -37,12 +38,6 @@ export interface Meta {
   baseYear: number;
 }
 
-export interface Reporting {
-  years: Record<string, number[]>;
-  /** Входила ли территория в статистику другой страны. Есть только у длинного ряда */
-  within?(iso: string, year: number): boolean;
-}
-
 /** Для какой страны и за какие годы загружаются блоки листа. */
 export interface Ctx {
   /** Вместо «this» */
@@ -57,7 +52,15 @@ export interface Ctx {
 export class SelfTrade extends NotAvailable {}
 
 export const readMeta = (s: Store) => s.json<Meta>('baci/meta.json');
-export const readReporting = (s: Store) => s.json<Reporting>('refs/reporting.json');
+
+const told = new WeakMap<Reporting, Reporting>();
+/** Чьи отчёты есть в данных. Отчитавшиеся в кодах старше HS2012 вычтены: в BACI этой версии их отчётов нет. */
+export async function readReporting(s: Store): Promise<Reporting> {
+  const raw = await s.json<Reporting>('refs/reporting.json');
+  const known = told.get(raw) ?? heard(raw);
+  told.set(raw, known);
+  return known;
+}
 
 export const OTHER: Record<OneFlow, OneFlow> = { x: 'm', m: 'x' };
 const inFocus = (iso: string) => FOCUS.includes(iso);

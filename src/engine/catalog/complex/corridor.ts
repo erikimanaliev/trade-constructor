@@ -1,4 +1,5 @@
 import { corridor, type CorridorResult, type CorridorRow } from '../../calc/corridor';
+import { oldCodes, silentYears } from '../../data/reporting';
 import { loadReported } from '../../data/reported';
 import { NotAvailable, type Store } from '../../data/store';
 import { readMeta, readReporting } from '../../data/trade';
@@ -45,11 +46,12 @@ function unknown(all: CorridorResult[], dest: string, { before: b, after: a }: R
 
 /** Поток в страну, которая не отчитывается, виден только из отчётов продавцов. */
 async function oneSided(store: Store, vias: string[], dest: string, { before: b, after: a }: ReturnType<typeof periods>): Promise<Note[]> {
-  const { years } = await readReporting(store);
-  const silent = (iso: string) => Array.from({ length: a[1] - b[0] + 1 }, (_, n) => b[0] + n).filter((y) => years[y] && !years[y].includes(country(iso).c));
+  const reporting = await readReporting(store);
+  const silent = (iso: string) => silentYears(reporting, iso, Array.from({ length: a[1] - b[0] + 1 }, (_, n) => b[0] + n));
+  const late = oldCodes(reporting, [...vias, dest], [b[0], a[1]]);
   const away = silent(dest);
   const own = vias.map((iso) => ({ iso, list: silent(iso) })).filter((x) => x.list.length);
-  if (!away.length && !own.length) return [];
+  if (!away.length && !own.length) return late;
   return [
     warn(
       'Поток виден только с одной стороны',
@@ -58,6 +60,7 @@ async function oneSided(store: Store, vias: string[], dest: string, { before: b,
         own.length ? `Не отчитались сами: ${listed(own.map((x) => `${countryLabel(x.iso)} (${yearList(x.list)})`), 5)}. Их торговля собрана по отчётам партнёров.` : '',
       ].filter(Boolean).join(' '),
     ),
+    ...late,
   ];
 }
 

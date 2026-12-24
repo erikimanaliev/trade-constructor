@@ -1,6 +1,7 @@
 import { fmt } from '../format';
 import { NotAvailable, type Store } from '../data/store';
-import { readMeta } from '../data/trade';
+import { oldCodes } from '../data/reporting';
+import { readMeta, readReporting } from '../data/trade';
 import type { FeKey, ModelSpec } from '../recipe';
 import { COUNTRIES } from '../refs';
 import type { Frame, Lost } from './frame';
@@ -23,8 +24,9 @@ export async function loadPanel(store: Store, spec: ModelSpec, need: Set<string>
   const codes = new Set([...need].filter((v) => !SPECIAL.has(v) && variable('panel', v).source === 'wb'));
   if (s.minPop) codes.add(POP);
   progress?.('Загружаю показатели стран');
-  const [meta, idx, macro] = await Promise.all([
+  const [meta, reporting, idx, macro] = await Promise.all([
     readMeta(store),
+    baci.length ? readReporting(store) : null,
     baci.length ? store.parquet('baci/w/panel.parquet') : null,
     Promise.all([...codes].map(async (c) => [c, await store.json<Wb>(`wb/${c}.json`)] as const)).then((x) => new Map(x)),
   ]);
@@ -65,6 +67,11 @@ export async function loadPanel(store: Store, spec: ModelSpec, need: Set<string>
   const ec = isoSet(spec.event?.countries);
   const hit = list.map((c) => (spec.event && (!ec || ec.has(c.i)) ? 1 : 0));
 
+  /**
+   * Отчёт страны сдан в кодах старше HS2012, и BACI видит только часть её торговли: без партнёров, которые тоже молчат.
+   * Набор товаров выходит беднее, чем на самом деле, поэтому такой год в модель не берём.
+   */
+  const partial = (c: number, year: number) => !!reporting?.old?.[year]?.includes(c);
   const make = (v: string): Float64Array => {
     if (v === 'trend') return Float64Array.from(time, (t) => t - first + 1);
     if (v === 'event') return Float64Array.from(time, (t, r) => (hit[unit[r]] && t >= spec.event!.year ? 1 : 0));
@@ -82,7 +89,7 @@ export async function loadPanel(store: Store, spec: ModelSpec, need: Set<string>
     for (let r = 0; r < idx!.c.length; r++) {
       const k = at.get(idx!.c[r]);
       const t = idx!.t[r] + meta.baseYear - lo;
-      if (k !== undefined && t >= 0 && t < T) out[k * T + t] = col[r] ?? NaN;
+      if (k !== undefined && t >= 0 && t < T && !partial(idx!.c[r], lo + t)) out[k * T + t] = col[r] ?? NaN;
     }
     return out;
   };
@@ -116,6 +123,7 @@ export async function loadPanel(store: Store, spec: ModelSpec, need: Set<string>
     sources: [...(codes.size ? (['wb'] as const) : []), ...(baci.length || need.has('event') ? (['baci'] as const) : [])],
     records: n,
     treated: spec.event ? Uint8Array.from(unit, (u) => hit[u]) : undefined,
+    late: reporting ? oldCodes(reporting, list.map((c) => c.i), [first, last], true) : undefined,
     span: [first, last],
   };
 }
