@@ -15,9 +15,8 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
   align-items: center;
   gap: clamp(32px, 6vw, 88px);
-  /* Следующий блок начинается сразу за нижним краем экрана. Содержимое чуть ниже середины, чтобы до него было недалеко */
-  min-height: calc(100svh - var(--head));
-  padding-block: clamp(40px, 13svh, 150px) 40px;
+  min-height: min(calc(100svh - var(--head)), 820px);
+  padding-block: 40px 72px;
 }
 .poster h1 {
   font-size: clamp(2.5rem, 4.6vw, 4.125rem);
@@ -36,11 +35,11 @@
   flex-direction: column;
   justify-content: center;
   align-self: stretch;
-  margin-bottom: -40px;
+  margin-bottom: -72px;
 }
 .cargo-lane::after {
   content: '';
-  flex: 0 0 40px;
+  flex: 0 0 72px;
 }
 .cargo {
   position: sticky;
@@ -80,7 +79,8 @@
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
     gap: 56px;
-    padding-block: 32px 24px;
+    min-height: 0;
+    padding-block: 32px 56px;
   }
   .cargo-lane {
     display: block;
@@ -135,7 +135,7 @@
 
 /* Живое предложение */
 .hero {
-  padding-top: 32px;
+  padding-top: clamp(72px, 9vw, 136px);
 }
 .hero-lead {
   font: 500 var(--t-14) / 1.5 var(--font);
