@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { capital, fmt } from '@/engine/format';
-import { FE_NAME, isPanel, METHOD, PANEL_FE, SE_NAME, usualCluster, type PanelMethod } from '@/engine/model/estimate';
+import { DEPTH, pastOf } from '@/engine/model/dynamic';
+import { FE_NAME, isPanel, METHOD, PANEL_FE, QR_FE, QR_SE, SE_NAME, tauOf, usualCluster, type PanelMethod } from '@/engine/model/estimate';
 import { checkOf, type Check } from '@/engine/model/tasks';
 import { low, sameTerm, termCode, termLabel } from '@/engine/model/terms';
 import type { DataKind, Variable } from '@/engine/model/types';
@@ -33,7 +34,7 @@ const KINDS: { id: DataKind; label: string; what: string; start: string }[] = [
   { id: 'series', label: 'Временные ряды', what: 'Россия по месяцам с 2012 года: экспорт, импорт, курсы, ставка, нефть и валюта расчётов', start: 'ruble-and-imports' },
 ];
 
-const METHODS: Record<DataKind, Method[]> = { pairs: ['ols', 'ppml', 'iv', 're', 'fd', 'be'], panel: ['ols', 'ppml', 'iv', 're', 'fd', 'be'], series: ['ols', 'iv'] };
+const METHODS: Record<DataKind, Method[]> = { pairs: ['ols', 'ppml', 'iv', 're', 'fd', 'be', 'qr'], panel: ['ols', 'ppml', 'iv', 're', 'fd', 'be', 'qr', 'gmm'], series: ['ols', 'iv'] };
 const METHOD_WHAT: Partial<Record<Method, string>> = {
   ols: 'Обычная линейная регрессия',
   ppml: 'Пуассоновская регрессия: видит нулевую торговлю и устойчива к разному разбросу. Стандарт для гравитации',
@@ -41,7 +42,16 @@ const METHOD_WHAT: Partial<Record<Method, string>> = {
   fd: 'Когда важно, что меняется вслед за чем: сравнивает изменения за год. Всё постоянное у страны исчезает. Близко к МНК с эффектом страны',
   be: 'Когда важно, чем страны отличаются друг от друга в среднем за период. Изменений во времени не видит, чаще служит для сравнения',
   iv: 'Двухшаговый МНК: когда переменная сама зависит от результата. Нужен инструмент, который влияет на результат только через неё',
+  qr: 'Когда средний эффект скрывает различия: считает связь отдельно для слабых и для сильных наблюдений. Не боится выбросов',
+  gmm: 'Когда показатель зависит от своего прошлого года. Нужно много стран и мало лет. Чувствителен к настройкам, поэтому всегда смотрите тесты под таблицей',
 };
+const TAUS = [
+  { id: '0.1', label: '0,1', what: 'Самые слабые: ниже этого уровня десятая часть наблюдений с такими же переменными' },
+  { id: '0.25', label: '0,25', what: 'Ниже обычного: нижняя четверть' },
+  { id: '0.5', label: '0,5', what: 'Медиана: половина выше, половина ниже' },
+  { id: '0.75', label: '0,75', what: 'Выше обычного: верхняя четверть' },
+  { id: '0.9', label: '0,9', what: 'Самые сильные: выше этого уровня десятая часть' },
+];
 const FE: Record<DataKind, { id: FeKey; what: string }[]> = {
   pairs: [
     { id: 'i', what: 'Всё, что постоянно у продавца' },
@@ -68,6 +78,7 @@ const SE_WHAT: Record<SeKind, string> = {
 };
 
 const big = capital;
+const errorName = (method: Method, se: SeKind) => (method === 'qr' && se === 'hc1' ? QR_SE : SE_NAME[se]);
 const isBase = (t: Term) => !t.ln && !t.sq && !t.d && !t.lag && !t.by;
 
 type Task = 'reg' | Check;
@@ -99,6 +110,14 @@ export function tidy(c: ModelColumn, data: DataKind): ModelColumn {
   if (out.se !== 'cluster') delete out.cluster;
   if (out.method === 'ppml' && out.y.ln) out.y = { ...out.y, ln: undefined };
   if (data === 'pairs' && out.method !== 'ppml' && out.y.v === 'v' && !out.y.ln) out.y = { ...out.y, ln: true };
+  if (out.method !== 'qr') delete out.tau;
+  if (out.method === 'gmm') {
+    // Без прошлого значения показателя это уже не динамическая панель
+    if (!out.x.some((t) => sameTerm(t, pastOf(out.y)))) out.x = [pastOf(out.y), ...out.x];
+    out.endogenous = out.endogenous?.filter((id) => out.x.some((t) => termCode(data, t) === id && canDepend(t, out, data)));
+    delete out.instruments;
+  } else delete out.gmm;
+  if (out.method === 'gmm') return out;
   if (out.method !== 'iv') {
     delete out.instruments;
     delete out.endogenous;
@@ -114,12 +133,18 @@ export function tidy(c: ModelColumn, data: DataKind): ModelColumn {
 }
 
 /** Эффекты, которые подходят методу: постоянные отличия стран случайные эффекты и разности учитывают сами */
-const feFor = (c: ModelColumn, data: DataKind) => (isPanel(c.method) ? FE[data].filter((f) => PANEL_FE[c.method as PanelMethod].includes(f.id)) : FE[data]);
+const feFor = (c: ModelColumn, data: DataKind) =>
+  c.method === 'gmm' ? FE[data].filter((f) => f.id === 't') : c.method === 'qr' ? FE[data].filter((f) => QR_FE[data].includes(f.id)) : isPanel(c.method) ? FE[data].filter((f) => PANEL_FE[c.method as PanelMethod].includes(f.id)) : FE[data];
 
 /** Эффекты месяцев, тренд и события инструментами не заменяют */
 const replaceable = (t: Term, data: DataKind) => !t.by && !variable(data, t.v).fixed && !['season', 'trend', 'event'].includes(t.v) && !oneMonth(t.v);
 
+/** Какие переменные динамической панели могут сами зависеть от результата: прошлое значение показателя и так заменяется */
+const canDepend = (t: Term, c: ModelColumn, data: DataKind) => replaceable(t, data) && !sameTerm({ ...t, lag: 0 }, { ...c.y, lag: 0 });
+
 function errorsFor(c: ModelColumn, data: DataKind): SeKind[] {
+  if (c.method === 'gmm') return ['cluster'];
+  if (c.method === 'qr') return ['cluster', 'hc1'];
   if (data === 'series') return ['hac', 'hc1', ...(c.method === 'iv' ? [] : (['hc3'] as const)), 'classic'];
   if (c.method === 'be') return ['hc1', 'hc3', 'classic'];
   const base: SeKind[] = c.method === 'ppml' ? ['hc1', 'cluster'] : ['hc1', 'cluster', ...(c.fe.length < 2 && c.method === 'ols' ? (['hc3'] as const) : []), 'classic'];
@@ -230,7 +255,9 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
               type="button"
               className="cols-add"
               onClick={() => {
-                set({ cols: [...model.cols, { ...col, name: undefined }] });
+                // Квантили сравнивают между собой, поэтому в новом столбце сразу другой
+                const free = [0.1, 0.9, 0.5, 0.25, 0.75].find((t) => !model.cols.some((c) => c.method === 'qr' && tauOf(c) === t));
+                set({ cols: [...model.cols, { ...col, name: undefined, ...(col.method === 'qr' && free ? { tau: free } : {}) }] });
                 setAt(model.cols.length);
               }}
             >
@@ -251,7 +278,7 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
               names={names}
               onChange={(n) => setCol({ x: col.x.map((o, j) => (j === i ? n : o)), ...(col.endogenous?.includes(termCode(data, t)) ? { endogenous: [termCode(data, n)] } : {}) }, `x${i}`)}
               onTwin={(n) => setCol({ x: [...col.x.slice(0, i + 1), n, ...col.x.slice(i + 1)] })}
-              onRemove={col.x.length > 1 || check === 'unitroot' || check === 'break' ? () => setCol({ x: col.x.filter((_, j) => j !== i) }) : undefined}
+              onRemove={col.method === 'gmm' && sameTerm(t, pastOf(col.y)) ? undefined : col.x.length > 1 || check === 'unitroot' || check === 'break' ? () => setCol({ x: col.x.filter((_, j) => j !== i) }) : undefined}
             />
           ))}
           <AddTerm data={data} without={check ? 'event' : undefined} used={col.x} y={col.y} onAdd={(t) => setCol({ x: [...col.x, t] })} />
@@ -288,6 +315,49 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
             <AddTerm title="Добавить инструмент" data={data} used={[...col.x, ...(col.instruments ?? [])]} y={col.y} onAdd={(t) => setCol({ instruments: [...(col.instruments ?? []), t] })} />
           </div>
         )}
+        {col.method === 'qr' && (
+          <Setting label="Квантиль" value={fmt(tauOf(col), 2)} width={420}>
+            {(close) => <List label="Для каких наблюдений считаем" value={String(tauOf(col))} options={TAUS} onPick={(id) => (setCol({ tau: Number(id) }), close())} />}
+          </Setting>
+        )}
+        {col.method === 'gmm' && (
+          <>
+            <Setting label="Вариант" value={col.gmm?.system ? 'Системный' : 'Разностный'} width={420}>
+              {(close) => (
+                <List
+                  label="Вариант динамической панели"
+                  value={col.gmm?.system ? 'sys' : 'dif'}
+                  options={[
+                    { id: 'dif', label: 'Разностный', what: 'Ареллано и Бонд: объясняет изменения прошлыми уровнями. Меньше условий, но слаб, когда показатель меняется медленно' },
+                    { id: 'sys', label: 'Системный', what: 'Бланделл и Бонд: добавляет уравнение в уровнях. Точнее для медленных показателей, но требует, чтобы прошлые изменения не зависели от постоянных отличий стран' },
+                  ]}
+                  onPick={(id) => (setCol({ gmm: { ...col.gmm, system: id === 'sys' || undefined } }), close())}
+                />
+              )}
+            </Setting>
+            {col.x.some((t) => canDepend(t, col, data)) && (
+              <Setting label="Зависят от результата" value={col.x.filter((t) => col.endogenous?.includes(termCode(data, t))).map((t) => termLabel(data, t, names)).join(', ') || 'Никакие'} width={420}>
+                {() => (
+                  <Many
+                    label="Переменные, которые сами зависят от результата"
+                    all="Никакие: все внешние"
+                    value={col.endogenous ?? []}
+                    options={col.x.filter((t) => canDepend(t, col, data)).map((t) => ({ id: termCode(data, t), label: termLabel(data, t, names), what: 'Заменить прошлыми значениями' }))}
+                    onChange={(endogenous) => setCol({ endogenous })}
+                  />
+                )}
+              </Setting>
+            )}
+            <Setting label="Инструменты" value={`Уровни 2–${(col.gmm?.depth ?? DEPTH) + 1} лет назад`} width={420}>
+              {() => (
+                <>
+                  <NumberPick label="Сколько прошлых лет брать" value={col.gmm?.depth ?? DEPTH} min={1} max={8} hint="Чем больше прошлых лет, тем больше инструментов. Когда их больше, чем стран, тесты перестают замечать ошибки." onChange={(depth) => setCol({ gmm: { ...col.gmm, depth } }, 'depth')} />
+                  <Toggle on={!!col.gmm?.wide} label="Свой инструмент на каждый год" what="Как в первых статьях об этом методе. Инструментов становится в разы больше, поэтому обычно выключено" onChange={(wide) => setCol({ gmm: { ...col.gmm, wide: wide || undefined } })} />
+                </>
+              )}
+            </Setting>
+          </>
+        )}
         {feFor(col, data).length > 0 && (
           <Setting label="Эффекты" title="Фиксированные эффекты" value={col.fe.length ? big(col.fe.map((f) => FE_NAME[data][f]).join(', ')) : 'Без них'} width={420}>
             {() => (
@@ -301,7 +371,7 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
             )}
           </Setting>
         )}
-        {(!check || check === 'break') && <Setting label="Ошибки" title="Стандартные ошибки" value={col.se === 'cluster' ? `Группы: ${(col.cluster ?? usualCluster(data, model.sample.years)).map((c) => FE_NAME[data][c]).join(' и ')}` : big(SE_NAME[col.se])} width={420}>
+        {(!check || check === 'break') && col.method !== 'gmm' && <Setting label="Ошибки" title="Стандартные ошибки" value={col.se === 'cluster' ? `Группы: ${(col.cluster ?? usualCluster(data, model.sample.years)).map((c) => FE_NAME[data][c]).join(' и ')}` : big(errorName(col.method, col.se))} width={420}>
           {(close) => (
             <List
               label="Стандартные ошибки"
@@ -309,7 +379,7 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
               options={(check ? (['hac', 'classic'] as SeKind[]) : errorsFor(col, data)).flatMap((id) =>
                 id === 'cluster'
                   ? CLUSTERS[data].filter((c) => many || !c.includes('ij')).map((c) => ({ id: `cluster:${c.join('+')}`, label: `Группы: ${c.map((x) => FE_NAME[data][x]).join(' и ')}`, what: SE_WHAT.cluster }))
-                  : [{ id: id as string, label: big(SE_NAME[id]), what: SE_WHAT[id] }],
+                  : [{ id: id as string, label: big(errorName(col.method, id)), what: SE_WHAT[id] }],
               )}
               onPick={(id) => {
                 const [se, by] = id.split(':');

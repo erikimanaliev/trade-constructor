@@ -2,7 +2,7 @@ import type { FitInput, FitOut } from './api';
 import { chiTail, fTail, normalPdf, normalQuantile } from './dist';
 import { sample, scales, within } from './fit';
 import { Absorber, type Groups } from './hdfe';
-import { absorbed, covariance, cross, invert, jointZero, pick, quad, spreadOf, table, times, type Matrix, type Vec } from './regression';
+import { absorbed, clusterFactor, covariance, cross, invert, jointZero, pick, quad, spreadOf, table, times, type Matrix, type Vec } from './regression';
 
 /**
  * Квантильная регрессия (Koenker, Bassett, 1978): коэффициенты минимизируют Σ ρ_τ(y − x'b), где
@@ -14,6 +14,8 @@ export interface QuantileOut extends FitOut {
   /** Для сравнения квантилей: матрица H^-1 и вклад каждого наблюдения в условия первого порядка */
   bread: Matrix;
   score: Vec[];
+  /** Поправка ошибок по группам на малую выборку */
+  factor: number;
   /** Столбцы, очищенные от эффектов с весами плотности */
   X: Vec[];
 }
@@ -46,7 +48,9 @@ export function quantile({ tau, ...rest }: QuantileInput): QuantileOut {
   }
   const bread = invert(cross(clean, clean, f)).inv;
   if (bread.length < X.length) throw new Error('Около этого квантиля слишком мало наблюдений: ошибки посчитать нельзя. Возьмите квантиль ближе к середине');
-  const psi = m.resid.map((u) => tau - (u < 0 ? 1 : 0));
+  // Через столько точек, сколько параметров, плоскость проходит точно: их остаток это шум около нуля, а не «ниже»
+  const zero = 1e-6 * h;
+  const psi = m.resid.map((u) => tau - (u < -zero ? 1 : 0));
   const score = clean.map((x) => x.map((v, r) => v * psi[r]));
   const c =
     cov.kind === 'cluster'
@@ -82,6 +86,7 @@ export function quantile({ tau, ...rest }: QuantileInput): QuantileOut {
     tau,
     bread,
     score,
+    factor: cov.kind === 'cluster' ? clusterFactor(cov, s.fe, n, k, s.used).f : 1,
     X: clean,
   };
 }
@@ -334,8 +339,7 @@ export function sameSlopes(a: QuantileOut, b: QuantileOut, name: string[], cov: 
   let mid: Matrix;
   if (cov.kind === 'cluster') {
     mid = spreadOf(both, cov, a.used);
-    const G = Math.min(...(a.clusters ?? [2]));
-    mid = mid.map((row) => row.map((v) => (v * G) / (G - 1)));
+    mid = mid.map((row) => row.map((v) => v * a.factor));
   } else {
     const all = [...a.X, ...b.X];
     const xx = cross(all, all);

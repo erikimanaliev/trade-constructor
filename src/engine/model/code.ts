@@ -1,8 +1,11 @@
 import type { ModelResult } from '../outcome';
 import type { FeKey, ModelSpec } from '../recipe';
 import { defaultLags } from '../stats/regression';
-import type { Fitted } from './estimate';
+import { PY_QUANTILE, R_QUANTILE } from './code-quantile';
+import { DEPTH } from './dynamic';
+import { tauOf, type Fitted } from './estimate';
 import type { Frame } from './frame';
+import { sameTerm, termCode } from './terms';
 
 /**
  * Код, который повторяет модель вне сайта. Он читает файл CSV, выгруженный с этой же страницы: в нём уже лежат
@@ -10,6 +13,7 @@ import type { Frame } from './frame';
  *
  * Python: pyfixest, linearmodels, statsmodels. R: fixest, а для случайных эффектов, «между», разностей и редких видов
  * ошибок только lm и sandwich. Stata: reghdfe, ppmlhdfe, ivreghdfe.
+ * Квантили: pyfixest и quantreg, динамическая панель: pydynpd, plm (только разностный вариант) и xtabond2.
  */
 export function codeFor(f: Frame, spec: ModelSpec, fits: Fitted[]): ModelResult['code'] {
   void spec;
@@ -29,6 +33,8 @@ interface Plan {
   lags: number;
   gone: string[];
   title: string;
+  /** Динамическая панель: прошлые значения y, инструменты-уровни и внешние переменные */
+  dyn?: { past: { name: string; lag: number }[]; deep: string[]; outer: string[]; last: number; years: boolean; system: boolean; wide: boolean };
 }
 
 const COLUMN: Record<FeKey, string> = { i: 'exporter', j: 'importer', t: 'year', c: 'country', it: 'exporter_year', jt: 'importer_year', ij: 'pair' };
@@ -46,7 +52,19 @@ function plan(f: Frame, m: Fitted): Plan {
     lags: col.lags ?? defaultLags(T),
     gone: out.dropped,
     title: m.title,
+    ...(m.gmm ? { dyn: dynamicPlan(f, m, x) } : {}),
   };
+}
+
+function dynamicPlan(f: Frame, m: Fitted, x: string[]): Plan['dyn'] {
+  const { d, col } = m;
+  const past = x.flatMap((name) => {
+    const t = d.terms.get(name)!;
+    return t.lag && sameTerm({ ...t, lag: 0 }, { ...col.y, lag: 0 }) ? [{ name, lag: t.lag }] : [];
+  });
+  const rest = x.filter((name) => !past.some((k) => k.name === name));
+  const own = (col.endogenous ?? []).filter((name) => rest.includes(name));
+  return { past, deep: [termCode(f.kind, col.y), ...own], outer: rest.filter((name) => !own.includes(name)), last: (col.gmm?.depth ?? DEPTH) + 1, years: col.fe.includes('t'), system: !!col.gmm?.system, wide: !!col.gmm?.wide };
 }
 
 const uses = (list: Plan[], name: string) => list.some((p) => p.fe.includes(name) || p.by.includes(name) || (name === 'pair' && !!p.m.panel));
@@ -60,7 +78,10 @@ const ABOUT = {
   hac: 'ошибки Ньюи-Веста',
   dk: 'ошибки Дрисколла-Края',
 };
-const heading = (p: Plan) => `${p.title}: ${ABOUT[p.m.col.se]}${p.by.length ? ` по ${p.by.join(' и ')}` : ''}${p.m.col.se === 'hac' || p.m.col.se === 'dk' ? `, лагов ${p.lags}` : ''}. На сайте наблюдений ${p.m.out.n}`;
+const about = (p: Plan) => (p.dyn ? 'двухшаговый GMM, ошибки с поправкой Виндмейера' : p.m.quant && p.m.col.se === 'hc1' ? 'ядерные ошибки' : ABOUT[p.m.col.se]);
+const heading = (p: Plan) => `${p.title}: ${about(p)}${p.by.length ? ` по ${p.by.join(' и ')}` : ''}${p.m.col.se === 'hac' || p.m.col.se === 'dk' ? `, лагов ${p.lags}` : ''}. На сайте наблюдений ${p.m.out.n}`;
+
+const ALONE = '# Строки, которые одни в своей группе, ничего не говорят о коэффициентах: сайт их убирает';
 
 // ---------- Python ----------
 
@@ -75,11 +96,12 @@ function python(f: Frame, list: Plan[]): string {
     ...(uses(list, 'exporter_year') ? ['d["exporter_year"] = d["exporter"] + "_" + d["year"].astype(str)'] : []),
     ...(uses(list, 'importer_year') ? ['d["importer_year"] = d["importer"] + "_" + d["year"].astype(str)'] : []),
   ];
-  const pip = [...(need.has('pf') ? ['pyfixest'] : []), ...(need.has('lm') || need.has('re') || need.has('iv') ? ['linearmodels'] : []), ...(need.has('sm') || need.has('smf') ? ['statsmodels'] : [])];
+  const pip = [...(need.has('dyn') ? ['"numpy<2.4" pydynpd'] : []), ...(need.has('pf') ? ['pyfixest'] : []), ...(need.has('lm') || need.has('re') || need.has('iv') ? ['linearmodels'] : []), ...(need.has('sm') || need.has('smf') ? ['statsmodels'] : [])];
   return `${[
     '# Повторяет модель с сайта «Конструктор внешней торговли».',
     '# Скачайте на той же странице таблицу CSV, положите рядом и впишите имя файла.',
     `# Нужно: pip install pandas ${pip.join(' ')}`,
+    ...(need.has('dyn') ? ['# С numpy 2.4 и новее pydynpd 0.2.2 не работает, поэтому версия numpy ограничена'] : []),
     'import pandas as pd',
     ...(need.has('np') ? ['import numpy as np'] : []),
     ...(need.has('pf') ? ['import pyfixest as pf'] : []),
@@ -88,12 +110,15 @@ function python(f: Frame, list: Plan[]): string {
     ...(need.has('re') ? ['from linearmodels.panel import RandomEffects'] : []),
     ...(need.has('lm') ? ['from linearmodels.panel import PanelOLS'] : []),
     ...(need.has('iv') ? ['from linearmodels.iv import IV2SLS'] : []),
+    ...(need.has('dyn') ? ['from pydynpd import regression'] : []),
+    ...(need.has('qr') ? ['from scipy.stats import norm, t as student'] : []),
     '',
     'FILE = "data.csv"',
     // Код Намибии «NA» pandas иначе примет за пропуск
     `d = pd.read_csv(FILE, encoding="utf-8-sig", keep_default_na=False, na_values=[""])`,
     ...keys,
     '',
+    ...(need.has('qr') ? [...PY_QUANTILE, ''] : []),
     ...body.flatMap((b) => [...b, '']),
   ].join('\n').trimEnd()}\n`;
 }
@@ -106,6 +131,33 @@ function pyModel(f: Frame, p: Plan, need: Set<string>): string[] {
   const vcov = se === 'cluster' ? `{"CRV1": "${p.by.join(' + ')}"}` : se === 'classic' ? '"iid"' : '"hetero"';
   const table = 'print(m.tidy()[["Estimate", "Std. Error", "Pr(>|t|)"]], m._N)';
 
+  if (method === 'qr') {
+    for (const n of ['np', 'pf', 'qr']) need.add(n);
+    return [
+      ...head,
+      `s = d.dropna(subset=${pyList([p.y, ...p.x])})`,
+      ...(p.m.out.singletons ? [ALONE, 'while True:', `    one = ${p.fe.map((k) => `(s.groupby("${k}")["${k}"].transform("size") == 1)`).join(' | ')}`, '    if not one.any():', '        break', '    s = s[~one]'] : []),
+      `quantile_model(s, "${p.y}", ${pyList(p.x)}, ${tauOf(col)}, effects=${pyList(p.fe)}, groups=${pyList(p.by)})`,
+    ];
+  }
+  if (p.dyn) {
+    need.add('dyn');
+    const { past, deep, outer, last, years, system, wide } = p.dyn;
+    const parts = [
+      `${p.y} ${[...past.map((k) => `L${k.lag}.${p.y}`), ...deep.slice(1), ...outer].join(' ')}`,
+      [...deep.map((n) => `gmm(${n}, 2:${last})`), ...(outer.length ? [`iv(${outer.join(' ')})`] : [])].join(' '),
+      [...(system ? [] : ['nolevel']), ...(years ? ['timedumm'] : []), ...(wide ? [] : ['collapse'])].join(' '),
+    ].filter(Boolean);
+    return [
+      ...head,
+      `m = regression.abond("${parts.join(' | ')}", d, ["country", "year"]).models[0]`,
+      't = m.regression_table',
+      't = t[~t["variable"].str.startswith("year_")]',
+      `t = t.assign(variable=t["variable"].replace({${[...past.map((k) => `"L${k.lag}.${p.y}": "${k.name}"`), '"_con": "const"'].join(', ')}}))`,
+      // У системного варианта пакет показывает число уравнений в разностях, а не в уровнях, как сайт
+      `print(t.set_index("variable")[["coefficient", "std_err", "p_value"]]${system ? '' : ', m.num_obs'})`,
+    ];
+  }
   if (method === 're') {
     need.add('re');
     const X = p.x;
@@ -181,7 +233,7 @@ function pyModel(f: Frame, p: Plan, need: Set<string>): string[] {
 function r(f: Frame, list: Plan[]): string {
   const need = new Set<string>();
   const body = list.map((p) => rModel(f, p, need));
-  const packs = ['fixest', 'sandwich', 'AER'].filter((x) => need.has(x));
+  const packs = ['fixest', 'sandwich', 'AER', 'quantreg', 'plm'].filter((x) => need.has(x));
   return `${[
     '# Повторяет модель с сайта «Конструктор внешней торговли».',
     '# Скачайте на той же странице таблицу CSV, положите рядом и впишите имя файла.',
@@ -215,6 +267,7 @@ function r(f: Frame, list: Plan[]): string {
       '  B %*% M %*% B * nobs(m) / df.residual(m)',
       '}',
     ] : []),
+    ...(need.has('quantreg') ? ['', ...R_QUANTILE] : []),
     '',
     ...body.flatMap((b) => [...b, '']),
   ].join('\n').trimEnd()}\n`;
@@ -227,6 +280,38 @@ function rModel(f: Frame, p: Plan, need: Set<string>): string[] {
   const head = [`# ${heading(p)}`, ...(p.gone.length ? [`# Сайт убрал переменные, которые выражаются через остальные: ${p.gone.join(', ')}`] : [])];
   const id = unit(f);
   const whole = `s <- d[complete.cases(d[, ${cx([p.y, ...p.x])}]), ]`;
+  if (method === 'qr') {
+    need.add('quantreg');
+    return [
+      ...head,
+      whole,
+      ...(p.m.out.singletons ? [ALONE, 'repeat {', `  one <- ${p.fe.map((k) => `table(s$${k})[as.character(s$${k})] == 1`).join(' | ')}`, '  if (!any(one)) break', '  s <- s[!one, ]', '}'] : []),
+      `quantile_model(s, "${p.y}", ${cx(p.x)}, ${tauOf(p.m.col)}, effects = ${p.fe.length ? cx(p.fe) : 'NULL'}, groups = ${p.by.length ? cx(p.by) : 'NULL'})`,
+    ];
+  }
+  if (p.dyn) {
+    const { past, deep, outer, last, years, system, wide } = p.dyn;
+    if (system)
+      return [
+        ...head,
+        '# Системный вариант в пакете plm берёт другие инструменты и не оценивает константу, поэтому его числа с сайтом не совпадают.',
+        '# Повторить этот столбец можно кодом для Python или командой xtabond2 в Stata.',
+      ];
+    need.add('plm');
+    const names = [...past.map((k) => k.name), ...deep.slice(1), ...outer];
+    return [
+      ...head,
+      's <- pdata.frame(d, index = c("country", "year"))',
+      `m <- pgmm(${p.y} ~ ${plus([...past.map((k) => `lag(${p.y}, ${k.lag})`), ...deep.slice(1), ...outer])}`,
+      `  | ${deep.map((n) => `lag(${n}, 2:${last})`).join(' + ')}${outer.length ? ` | ${outer.join(' + ')}` : ''},`,
+      `  data = s, effect = "${years ? 'twoways' : 'individual'}", model = "twosteps", collapse = ${wide ? 'FALSE' : 'TRUE'}, transformation = "d")`,
+      'z <- summary(m, robust = TRUE) # ошибки с поправкой Виндмейера, тест Хансена, AR(1) и AR(2)',
+      `t <- as.data.frame(z$coefficients)[seq_len(${names.length}), c(1, 2, 4)]`,
+      `dimnames(t) <- list(${cx(names)}, c("b", "se", "p"))`,
+      'print(t, digits = 8)',
+      'cat("Хансен p =", z$sargan$p.value, " AR(1) p =", z$m1$p.value, " AR(2) p =", z$m2$p.value, "\\n")',
+    ];
+  }
   /** Ошибки для обычной модели lm */
   const errors = (data: string, k?: string): string[] => {
     need.add('show');
@@ -309,7 +394,7 @@ function rModel(f: Frame, p: Plan, need: Set<string>): string[] {
 function stata(f: Frame, list: Plan[]): string {
   const key = unit(f);
   const panel = f.kind !== 'series';
-  const sets = list.some((p) => !!p.m.panel || p.m.col.se === 'dk');
+  const sets = list.some((p) => !!p.m.panel || !!p.dyn || p.m.col.se === 'dk');
   const text = (name: string) => `egen long ${name}_id = group(${name})`;
   const ids = panel ? (f.kind === 'pairs' ? ['exporter', 'importer'] : ['country']) : [];
   return `${[
@@ -339,6 +424,22 @@ function stataModel(f: Frame, p: Plan): string[] {
   /** Ошибки, которых у regress нет: Дрисколл-Край и сразу две группировки. Окно Бартлетта у ivreg2 на единицу больше числа лагов */
   const special = se === 'dk' ? `dkraay(${p.lags + 1}) small` : p.by.length > 1 ? `cluster(${p.by.map(sid).join(' ')}) small` : '';
   const dkNote = se === 'dk' ? ['* У ivreg2 другая поправка на малую выборку, ошибки могут немного отличаться'] : [];
+  if (method === 'qr') {
+    const right = `${x}${p.fe.map((k) => ` i.${sid(k)}`).join('')}`;
+    if (se === 'cluster' && p.by.length === 1) return [...head, '* Нужен пакет: ssc install qreg2', `qreg2 ${p.y} ${right}, quantile(${tauOf(p.m.col)}) cluster(${sid(p.by[0])})`];
+    return [...head, ...(se === 'cluster' ? ['* Группировать ошибки по двум признакам сразу qreg и qreg2 не умеют: здесь ошибки без групп, на сайте они другие'] : []), `qreg ${p.y} ${right}, quantile(${tauOf(p.m.col)}) vce(robust, kernel(gaussian))`];
+  }
+  if (p.dyn) {
+    const { past, deep, outer, last, years, system, wide } = p.dyn;
+    const how = `lag(2 ${last})${wide ? '' : ' collapse'}`;
+    const own = [...outer, ...(years ? ['yr_*'] : [])].join(' ');
+    return [
+      ...head,
+      '* Нужен пакет: ssc install xtabond2',
+      ...(years ? ['capture drop yr_*', 'quietly tabulate year, generate(yr_)'] : []),
+      `xtabond2 ${p.y} ${[...past.map((k) => `L${k.lag}.${p.y}`), ...deep.slice(1), ...outer].join(' ')}${years ? ' yr_*' : ''}, ${deep.map((n) => `gmm(${n}, ${how})`).join(' ')}${own ? ` iv(${own})` : ''}${system ? '' : ' nolevel'} twostep robust`,
+    ];
+  }
   if (method === 're') {
     // У xtreg, re vce(robust) это группировка по стране, а ошибок HC1 и Дрисколла-Края нет совсем, поэтому МНК на преобразованных данных
     const years = p.fe.length > 0;

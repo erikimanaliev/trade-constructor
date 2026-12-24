@@ -168,14 +168,19 @@ export function covariance(s: Scores, cov: Cov, normal: boolean): Covariance {
     return { vcov, df };
   }
   if (cov.kind !== 'cluster') return { vcov: sandwich(spreadOf(score, cov, s.rows), n / (n - k)), df };
-  const by = cov.by.map((g) => groups(g, s.rows));
+  const { by, G, f } = clusterFactor(cov, s.fe, n, k, s.rows);
+  return { vcov: positive(sandwich(spreadOf(score, cov, s.rows), f)), df: normal ? Infinity : G - 1, clusters: by.map((g) => g.size) };
+}
+
+/** Поправка ошибок по группам на малое число групп и параметров */
+export function clusterFactor(cov: Extract<Cov, { kind: 'cluster' }>, fe: Groups[], n: number, k: number, rows?: Int32Array) {
+  const by = cov.by.map((g) => groups(g, rows));
   if (by.length < 1 || by.length > 2) throw new Error('Кластеров может быть один или два');
   const G = Math.min(...by.map((g) => g.size));
   if (G < 2) throw new Error('Для ошибок по группам нужны хотя бы две группы, а здесь она одна. Выберите другие стандартные ошибки');
-  const inside = s.fe.filter((f) => by.some((g) => nested(f, g)));
+  const inside = fe.filter((f) => by.some((g) => nested(f, g)));
   const free = k - inside.reduce((t, f) => t + f.size, 0) + inside.length;
-  const f = (G / (G - 1)) * ((n - 1) / (n - free));
-  return { vcov: positive(sandwich(spreadOf(score, cov, s.rows), f)), df: normal ? Infinity : G - 1, clusters: by.map((g) => g.size) };
+  return { by, G, f: (G / (G - 1)) * ((n - 1) / (n - free)) };
 }
 
 /** Вес наблюдения в собственном предсказании, h = w·x'(X'WX)^-1·x плюс доля в своём эффекте. */

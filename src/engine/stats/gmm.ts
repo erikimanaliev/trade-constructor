@@ -38,7 +38,7 @@ export interface GmmOut extends ReturnType<typeof table> {
   n: number;
   groups: number;
   instruments: number;
-  /** Автокорреляция разностей ошибок первого, второго и третьего порядка */
+  /** Автокорреляция разностей ошибок первого и второго порядка */
   ar: (Test | null)[];
   /** Все инструменты вместе согласованы */
   hansen: (Test & { df: number }) | null;
@@ -271,7 +271,7 @@ export function gmm(p: GmmInput): GmmOut {
     n,
     groups: live.length,
     instruments: J,
-    ar: [1, 2, 3].map(serial),
+    ar: [1, 2].map(serial),
     hansen: over > 0 && rank === J ? { stat: hansenStat, df: over, p: chiTail(hansenStat, over) } : null,
     extra,
     dropped: x.map((c) => c.name).filter((c) => !kept.includes(c)),
