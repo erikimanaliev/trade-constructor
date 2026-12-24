@@ -73,10 +73,11 @@ def source(zipped: Path | None, parquet: Path | None, hs: str, work: Path) -> st
 
 
 def load(con: duckdb.DuckDBPyConnection, src: str) -> None:
+    """В архиве у чисел три знака после запятой. Складываем их точно, иначе округление сумм зависит от порядка строк."""
     con.execute(
         f"""create table b as
         select (t-{BASE_YEAR})::utinyint t, i::usmallint i, j::usmallint j, k::integer k,
-               (k::integer//10000)::utinyint h, v::double v, coalesce(q,0)::double q
+               (k::integer//10000)::utinyint h, v::decimal(18,3) v, coalesce(q,0)::decimal(18,3) q
         from ({src}) where v is not null"""
     )
 
@@ -129,14 +130,14 @@ def everyone(con, out: Path, names: dict[int, str], years: list[int], broad: lis
     """Все страны мира: товары по четырём знакам и партнёры по укрупнённым группам. Хватает для RCA, сложности и доли на рынке."""
     con.execute(
         """create or replace temp table c4 as
-        select c, k4, t, sum(x) x, sum(m) m from (
+        select c, k4, t, sum(x)::double x, sum(m)::double m from (
           select i c, (k//100)::usmallint k4, t, v x, 0 m from b union all select j, (k//100)::usmallint, t, 0, v from b
         ) group by all"""
     )
     cases = broad_case(broad)
     con.execute(
         f"""create or replace temp table cp as
-        select c, p, g, t, sum(x) x, sum(m) m from (
+        select c, p, g, t, sum(x)::double x, sum(m)::double m from (
           select i c, j p, {cases} g, t, v x, 0 m from b union all select j, i, {cases}, t, 0, v from b
         ) group by all"""
     )
@@ -240,7 +241,7 @@ def panel(con, out: Path, years: list[int], names: dict[int, str]) -> int:
 
 def other_codes(con, src: str, out: Path, focus: dict[int, str]) -> int:
     """Итоги тех же пар стран в BACI на кодах ГС 2017. По ним видно, насколько цифра зависит от версии кодов."""
-    con.execute(f"create or replace temp table alt as select (t-{BASE_YEAR})::utinyint t,i::integer i,j::integer j,sum(v) v from ({src}) group by all")
+    con.execute(f"create or replace temp table alt as select (t-{BASE_YEAR})::utinyint t,i::integer i,j::integer j,sum(v::decimal(18,3)) v from ({src}) group by all")
     for code, iso in focus.items():
         for flow, me, other in (("x", "i", "j"), ("m", "j", "i")):
             put(con, f"select {other}::usmallint p,t,round(v)::integer v from alt where {me}={code} and v>=0.5 order by p,t", out / "f" / iso / flow / "partners-hs17.parquet")
