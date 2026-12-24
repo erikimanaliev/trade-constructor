@@ -3620,9 +3620,12 @@
  "Закончить {0} годом": "End in {0}",
  "Взять {0}–{1} годы": "Use {0}–{1}",
  "Если расчёт начинается с 2012 года или позже, сайт берёт BACI в кодах HS 2012 года. Первые шесть знаков совпадают с ТН ВЭД, но новые товары, у которых код появился позже, могли попасть в соседнюю группу.": "If a calculation starts in 2012 or later, the site uses BACI in the HS 2012 codes. The first six digits match the EAEU tariff codes, but new goods whose code appeared later may have ended up in a neighbouring group.",
- "Если первый год раньше 2012, весь расчёт идёт по длинному ряду: это тот же BACI с 1995 года, но в кодах HS 1992 года. Два ряда не склеиваются, потому что числа за одни и те же годы в них немного разные. В девяностые и двухтысячные отчитывались не все страны, об этом сайт пишет рядом с результатом.": "If the first year is before 2012, the whole calculation uses the long series: the same BACI from 1995, but in the HS 1992 codes. The two series are never joined, because their numbers for the same years differ slightly. In the 1990s and 2000s not every country reported, and the site says so next to the result.",
+ "Если первый год раньше 2012, весь расчёт идёт по длинному ряду: это тот же BACI с 1995 года, но в кодах HS 1992 года. Два ряда не склеиваются, потому что числа за одни и те же годы в них немного разные. В девяностые и двухтысячные отчитывались не все страны, а некоторые коды 1992 года со временем опустели, потому что товар получил новый код. Обо всём этом сайт пишет рядом с результатом.": "If the first year is before 2012, the whole calculation uses the long series: the same BACI from 1995, but in the HS 1992 codes. The two series are never joined, because their numbers for the same years differ slightly. In the 1990s and 2000s not every country reported, and some 1992 codes emptied over time because the product got a new code. The site says all of this next to the result.",
  "Россия по месяцам с 1997 года: экспорт, импорт, курсы, ставка, нефть и валюта расчётов": "Russia by month since 1997: exports, imports, exchange rates, key rate, oil and settlement currency",
  "Больше 15 лет сразу: расчёт может занять минуту или две, а на телефоне может не хватить памяти.": "More than 15 years at once: the calculation may take a minute or two, and a phone may run out of memory.",
  "До замены было так:": "Before the change:",
- "С {0} года": "Since {0}"
+ "С {0} года": "Since {0}",
+ "Код товара почти перестали использовать": "This product code has almost fallen out of use",
+ "Мировая торговля под этим кодом разом упала больше чем в пять раз: {0}. Скорее всего, в новой редакции справочника товар получил другой код, поэтому спад после этого года не говорит о самой торговле.": "World trade under this code fell more than fivefold at once: {0}. Most likely a new edition of the nomenclature gave the product another code, so the drop after that year says nothing about the trade itself.",
+ "{0} (с {1} года)": "{0} (from {1})"
 }

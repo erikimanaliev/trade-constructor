@@ -165,6 +165,13 @@ describe.skipIf(!existsSync('.baci/long'))('настоящий длинный р
     expect(ratio).toBeGreaterThan(0.98);
     expect(ratio).toBeLessThan(1.02);
   });
+  test('код, который заменили новым, назван, и предложено закончить раньше', async () => {
+    const notes = await longNotes(longStore(disk), trade({ countries: ['CHN'], years: [1995, 2024], long: true, products: ['9502', '8703'] }));
+    const note = notes.find((n) => n.title === 'Код товара почти перестали использовать');
+    expect(plain(note!.text)).toContain('9502 (с 2007 года)');
+    expect(note!.text).not.toContain('8703');
+    expect(note!.swap).toEqual([{ label: 'Закончить 2006 годом', years: [1995, 2006] }]);
+  });
   test('пары молчащих стран в 1995 году это пропуск: в BACI таких записей нет', async () => {
     const r = await readReporting(longStore(disk));
     for (const y of [1995, 2003, 2011]) {

@@ -60,13 +60,19 @@ export const storeOf = (store: Store, r: Recipe): Store => (isLong(r) ? longStor
 const codesOf = (list: { code: string; six: string[] }[]) => new Set(list.flatMap((h) => [h.code, ...h.six]));
 let known: { main: Set<string>; long: Set<string> } | undefined;
 
+/** Товары из четырёх и шести знаков, названные в расчёте. Группы целиком смена кодов почти не задевает. */
+const goodsIn = (r: Recipe): string[] => {
+  const goods = r.mode === 'indicator' ? [...(r.p.products ?? []), ...(r.p.exceptProducts ?? [])] : r.mode === 'formula' ? r.sheet.blocks.flatMap((b) => (b.kind === 'trade' ? [...b.products, ...b.exceptProducts] : [])) : [];
+  return [...new Set(goods)].filter((g) => /^(\d{4}|\d{6})$/.test(g));
+};
+
 /** Товар, которого в кодах этого ряда нет, дал бы ноль за все годы. Это не ноль, а другой справочник, поэтому говорим прямо. */
 export function checkGoods(r: Recipe): void {
-  const goods = r.mode === 'indicator' ? [...(r.p.products ?? []), ...(r.p.exceptProducts ?? [])] : r.mode === 'formula' ? r.sheet.blocks.flatMap((b) => (b.kind === 'trade' ? [...b.products, ...b.exceptProducts] : [])) : [];
-  if (!goods.some((g) => /^\d{4,6}$/.test(g))) return;
+  const goods = goodsIn(r);
+  if (!goods.length) return;
   known ??= { main: codesOf(HEADINGS), long: codesOf(LONG_HEADINGS) };
   const [here, there] = isLong(r) ? [known.long, known.main] : [known.main, known.long];
-  const lost = goods.find((g) => /^\d{4,6}$/.test(g) && !here.has(g) && there.has(g));
+  const lost = goods.find((g) => !here.has(g) && there.has(g));
   if (!lost) return;
   const [from, to] = yearsIn(r);
   throw isLong(r)
@@ -100,6 +106,47 @@ function flowsIn(r: Recipe): ('x' | 'm')[] {
   return (['x', 'm'] as const).filter((f) => !list.length || list.some((v) => v !== (f === 'x' ? 'm' : 'x')));
 }
 
+/** Новые редакции справочника кодов. Страны переходят на них в тот же год или на следующий */
+const EDITIONS = [2002, 2007, 2012, 2017, 2022];
+
+/**
+ * Код 1992 года мог опустеть: в новой редакции товар получил другой код, и отчёты под старым почти прекратились.
+ * Признак: мировая торговля им в год смены кодов упала больше чем в пять раз. Мелкие товары (до 50 млн $) не трогаем.
+ */
+async function emptied(store: Store, r: Recipe): Promise<Note[]> {
+  const goods = goodsIn(r);
+  if (!goods.length) return [];
+  const [from, to] = yearsIn(r);
+  const [{ baseYear }, c] = await Promise.all([store.json<{ baseYear: number }>('baci/meta.json'), store.parquet('baci/w/products.parquet')]);
+  const size = to - from + 1;
+  const world = new Map(goods.map((g) => [g, new Float64Array(size)]));
+  for (let n = 0; n < c.v.length; n++) {
+    const t = c.t[n] + baseYear - from;
+    if (t < 0 || t >= size) continue;
+    const six = String(c.k[n]).padStart(6, '0');
+    for (const g of [six, six.slice(0, 4)]) {
+      const w = world.get(g);
+      if (w) w[t] += c.v[n];
+    }
+  }
+  const found = goods.flatMap((g) => {
+    const w = world.get(g)!;
+    const t = EDITIONS.flatMap((e) => [e - from, e + 1 - from]).find((t) => t > 0 && t < size && w[t - 1] >= 5e4 && w[t] < w[t - 1] / 5);
+    return t === undefined ? [] : [{ g, year: from + t }];
+  });
+  if (!found.length) return [];
+  const said = found.slice(0, 4).map((x) => `${x.g} (с ${x.year} года)`);
+  const first = Math.min(...found.map((x) => x.year));
+  return [
+    {
+      level: 'warn',
+      title: 'Код товара почти перестали использовать',
+      text: `Мировая торговля под этим кодом разом упала больше чем в пять раз: ${and(said)}. Скорее всего, в новой редакции справочника товар получил другой код, поэтому спад после этого года не говорит о самой торговле.`,
+      swap: better([from, to], Array.from({ length: to - first + 1 }, (_, n) => first + n)),
+    },
+  ];
+}
+
 /** Что нужно знать о расчёте по длинному ряду. store здесь уже длинный. */
 export async function longNotes(store: Store, r: Recipe): Promise<Note[]> {
   const out: Note[] = [];
@@ -121,6 +168,7 @@ export async function longNotes(store: Store, r: Recipe): Promise<Note[]> {
       swap: better(years, weak.flatMap((x) => x.years)),
     });
   }
+  out.push(...(await emptied(store, r)));
   const inside = list.filter((iso) => within(iso, years[0]));
   if (inside.length)
     out.push({
