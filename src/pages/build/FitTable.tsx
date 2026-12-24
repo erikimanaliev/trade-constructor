@@ -107,7 +107,7 @@ function Reading({ m }: { m: ModelResult }) {
   return (
     <details className="reading">
       <summary>
-        Что значат числа в столбце {c.title}
+        Что значат числа в столбце {c.title.startsWith('(') ? c.title : `«${c.title}»`}
         <Icon name="down" size={18} className="turn" />
       </summary>
       <dl>

@@ -129,6 +129,7 @@ const LIST: Ref[] = [
   article('driscoll1998', ['Driscoll J.C.', 'Kraay A.C.'], 1998, 'Consistent Covariance Matrix Estimation with Spatially Dependent Panel Data', 'Review of Economics and Statistics', '80', '4', '549–560', { doi: '10.1162/003465398557825' }),
   article('cameron2011', ['Cameron A.C.', 'Gelbach J.B.', 'Miller D.L.'], 2011, 'Robust Inference With Multiway Clustering', 'Journal of Business & Economic Statistics', '29', '2', '238–249', { doi: '10.1198/jbes.2010.07136' }),
   article('hausman1978', ['Hausman J.A.'], 1978, 'Specification Tests in Econometrics', 'Econometrica', '46', '6', '1251–1271', { doi: '10.2307/1913827' }),
+  article('staiger1997', ['Staiger D.', 'Stock J.H.'], 1997, 'Instrumental Variables Regression with Weak Instruments', 'Econometrica', '65', '3', '557–586', { doi: '10.2307/2171753' }),
   article('ramsey1969', ['Ramsey J.B.'], 1969, 'Tests for Specification Errors in Classical Linear Least-Squares Regression Analysis', 'Journal of the Royal Statistical Society: Series B', '31', '2', '350–371', { doi: '10.1111/j.2517-6161.1969.tb00796.x' }),
   article('andrews1993', ['Andrews D.W.K.'], 1993, 'Tests for Parameter Instability and Structural Change with Unknown Change Point', 'Econometrica', '61', '4', '821–856', { doi: '10.2307/2951764' }),
 
@@ -140,6 +141,10 @@ const LIST: Ref[] = [
   article('pesaran2001', ['Pesaran M.H.', 'Shin Y.', 'Smith R.J.'], 2001, 'Bounds testing approaches to the analysis of level relationships', 'Journal of Applied Econometrics', '16', '3', '289–326', { doi: '10.1002/jae.616' }),
   article('granger1969', ['Granger C.W.J.'], 1969, 'Investigating Causal Relations by Econometric Models and Cross-spectral Methods', 'Econometrica', '37', '3', '424–438', { doi: '10.2307/1912791' }),
   article('sims1980', ['Sims C.A.'], 1980, 'Macroeconomics and Reality', 'Econometrica', '48', '1', '1–48', { doi: '10.2307/1912017' }),
+
+  article('toda1995', ['Toda H.Y.', 'Yamamoto T.'], 1995, 'Statistical inference in vector autoregressions with possibly integrated processes', 'Journal of Econometrics', '66', '1–2', '225–250', { doi: '10.1016/0304-4076(94)01616-8' }),
+  article('pesaran1998', ['Pesaran H.H.', 'Shin Y.'], 1998, 'Generalized impulse response analysis in linear multivariate models', 'Economics Letters', '58', '1', '17–29', { doi: '10.1016/S0165-1765(97)00214-0' }),
+  article('bai2003', ['Bai J.', 'Perron P.'], 2003, 'Computation and analysis of multiple structural change models', 'Journal of Applied Econometrics', '18', '1', '1–22', { doi: '10.1002/jae.659' }),
 
   // ---------- Данные ----------
   paper('gaulier2010', ['Gaulier G.', 'Zignago S.'], 2010, 'BACI: International Trade Database at the Product-Level. The 1994–2007 Version', 'CEPII', 'Working Paper 2010-23', { url: 'https://www.cepii.fr/CEPII/en/publications/wp/abstract.asp?NoDoc=2726' }),

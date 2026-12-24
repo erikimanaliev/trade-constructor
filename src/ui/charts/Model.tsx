@@ -93,7 +93,10 @@ export function PathChart({ path, svg }: { path: { title: string; x: string[]; y
   const [hover, setHover] = useState<number | null>(null);
   const h = 230;
   const n = path.x.length;
-  const all = [...path.lo, ...path.hi, 0].filter(Number.isFinite);
+  // Уровень ряда вроде 17,2 от нуля превращается в прямую: такой шкале ноль не нужен
+  const known = [...path.lo, ...path.hi].filter(Number.isFinite);
+  const far = Math.min(...known) > 0.5 * Math.max(...known) && path.lo.every((v, i) => v === path.hi[i]);
+  const all = far ? known : [...known, 0];
   const tk = ticksOf(Math.min(...all), Math.max(...all), 4);
   const left = tickWidth(tk.ticks, tk.digits);
   const y = scaleLinear().domain(tk.domain).range([h - 28, 12]);
@@ -101,6 +104,10 @@ export function PathChart({ path, svg }: { path: { title: string; x: string[]; y
   const pts = path.y.map((v, i) => `${x(i).toFixed(1)} ${y(v).toFixed(1)}`);
   const band = `M${path.hi.map((v, i) => `${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('L')}L${path.lo.map((_, i) => `${x(n - 1 - i).toFixed(1)} ${y(path.lo[n - 1 - i]).toFixed(1)}`).join('L')}Z`;
   const every = Math.max(1, Math.ceil((n * 40) / Math.max(1, w - left)));
+  // У месяцев подписываем январи: год читается сразу и подписи не налезают друг на друга
+  const januaries = path.x.flatMap((t, i) => (/^\d{4}-01$/.test(t) ? [i] : []));
+  const skip = Math.max(1, Math.ceil((januaries.length * 40) / Math.max(1, w - left)));
+  const labels = januaries.length > 1 ? januaries.filter((_, k) => k % skip === 0).map((i) => [i, path.x[i].slice(0, 4)] as const) : path.x.flatMap((t, i) => (i % every ? [] : [[i, period(t)] as const]));
   const at = (e: PointerEvent<SVGRectElement>) => {
     const b = e.currentTarget.ownerSVGElement!.getBoundingClientRect();
     setHover(Math.max(0, Math.min(n - 1, Math.round(((e.clientX - b.left - left - 6) / Math.max(1, w - left - 20)) * (n - 1)))));
@@ -112,12 +119,12 @@ export function PathChart({ path, svg }: { path: { title: string; x: string[]; y
       <div ref={box} className="chart-box" style={{ height: h }}>
         {w > 0 && (
           <svg ref={svg} {...svgProps(w, h)}>
-            <YAxis ticks={tk.ticks} y={(v) => y(v)} x0={left} x1={w} d={tk.digits} base={0} />
+            <YAxis ticks={tk.ticks} y={(v) => y(v)} x0={left} x1={w} d={tk.digits} base={far ? tk.domain[0] : 0} />
             <path d={band} fill={CAT[0]} fillOpacity={0.14} />
             {m >= 0 && <line x1={x(m)} x2={x(m)} y1={6} y2={h - 28} stroke={INK3} strokeWidth={1.5} strokeDasharray="6 4" />}
             <path d={`M${pts.join('L')}`} fill="none" stroke={CAT[0]} strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" />
             {n <= 16 && path.y.map((v, i) => <circle key={i} cx={x(i)} cy={y(v)} r={4} fill={CAT[0]} stroke={PAPER} strokeWidth={1.5} />)}
-            {path.x.map((t, i) => (i % every ? null : <text key={t} x={x(i)} y={h - 8} textAnchor="middle" fill={INK3}>{period(t)}</text>))}
+            {labels.map(([i, t]) => <text key={i} x={x(i)} y={h - 8} textAnchor="middle" fill={INK3}>{t}</text>)}
             {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={6} y2={h - 28} stroke={AXIS} />}
             {hover !== null && <circle cx={x(hover)} cy={y(path.y[hover])} r={5} fill={CAT[0]} stroke={PAPER} strokeWidth={2} />}
             <rect width={w} height={h} fill="transparent" style={{ touchAction: 'pan-y' }} onPointerMove={at} onPointerDown={at} onPointerLeave={() => setHover(null)} />

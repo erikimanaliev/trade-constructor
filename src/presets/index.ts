@@ -232,6 +232,34 @@ export const PRESETS: Preset[] = [
       ],
     }),
   },
+  {
+    id: 'ruble-first',
+    group: 'econ',
+    question: 'Что меняется раньше: курс рубля или импорт?',
+    lead: 'VAR по месячным изменениям: причинность по Грейнджеру и отклик импорта на скачок курса и нефти',
+    tags: ['VAR', 'Грейнджер', 'отклики'],
+    careful: 'Проверка показывает, что происходит раньше, а не что чего причина. Курс и импорт могут двигаться вместе из-за третьего события, как весной 2022 года.',
+    recipe: model({
+      data: 'series',
+      task: 'var',
+      sample: { years: [2012, 2026] },
+      cols: [col({ y: ln('cbr.m', { d: true }), x: [ln('fx.USD', { d: true }), ln('brent', { d: true }), { v: 'season' }], se: 'hac' })],
+    }),
+  },
+  {
+    id: 'oil-and-exports',
+    group: 'econ',
+    question: 'Есть ли у экспорта России долгосрочная связь с ценой нефти?',
+    lead: 'Коинтеграция: Энгл-Грейнджер, Йохансен и тест границ ARDL по месяцам с 2012 года',
+    tags: ['коинтеграция', 'ARDL', 'нефть'],
+    careful: 'Санкции и скидки на российскую нефть меняли саму связь. Если на всём отрезке её не видно, это не значит, что её не было в отдельные годы.',
+    recipe: model({
+      data: 'series',
+      task: 'coint',
+      sample: { years: [2012, 2026] },
+      cols: [col({ y: ln('cbr.x'), x: [ln('brent'), ln('fx.USD'), { v: 'season' }], se: 'hac' })],
+    }),
+  },
 ];
 
 export const PRESET = new Map(PRESETS.map((p) => [p.id, p]));

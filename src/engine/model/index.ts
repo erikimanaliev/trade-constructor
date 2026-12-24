@@ -1,4 +1,4 @@
-import { and, capital, count, fmt, period, plural } from '../format';
+import { and, capital, count, fmt, monthGen, period, plural } from '../format';
 import type { Store } from '../data/store';
 import { monthLabel } from '../data/series';
 import type { FitColumn, ModelResult, Note, Outcome, StepInfo, TestResult } from '../outcome';
@@ -16,6 +16,8 @@ import { loadPairs } from './pairs';
 import { loadPanel } from './panel';
 import { hinge, hingeNote, main, sayHinge, type Hinge } from './robust';
 import { pText } from './say';
+import { breuschGodfrey } from '../stats/series';
+import { checkOf, runCheck, spurious, type Check } from './tasks';
 import { low, parts, reach, termLabel } from './terms';
 
 export { VARS, variable } from './vars';
@@ -39,6 +41,8 @@ export async function loadFrame(store: Store, spec: ModelSpec, progress?: Progre
 export async function runModel(store: Store, spec: ModelSpec, progress?: Progress): Promise<Outcome> {
   const f = await loadFrame(store, spec, progress);
   const names: Record<string, string> = spec.event ? { event: spec.event.label } : {};
+  const check = f.kind === 'series' ? checkOf(spec.task) : null;
+  if (check) return checked(f, spec, check, progress);
   const fits: Fitted[] = [];
   for (const [k, c] of spec.cols.entries()) {
     progress?.(spec.cols.length > 1 ? `Считаю столбец ${k + 1} из ${spec.cols.length}: ${METHOD[c.method]}` : `Считаю модель: ${METHOD[c.method]}`);
@@ -63,8 +67,16 @@ export async function runModel(store: Store, spec: ModelSpec, progress?: Progres
       if (h) held.push({ col: k, m, h });
     }
   }
+  const fake = f.kind === 'series' ? fits.map((m) => spurious(f, spec, m.col)) : [];
+  if (f.kind === 'series') tests.push(memory(last));
   const alone = hingeNote(f, held, fits.length);
-  const notes: Note[] = [...(alone ? [alone] : []), ...modelNotes(f, spec, fits, { vif: [] })];
+  const notes: Note[] = [
+    ...(fake.some((p) => p !== null)
+      ? [{ level: 'warn' as const, title: 'Связь может быть ложной', text: `Ряды стоят в уровнях и блуждают, а долгосрочной связи между ними не видно (Энгл-Грейнджер, ${pText(Math.max(...fake.map((p) => p ?? 0)))}). Тогда регрессия показывает значимость, даже если ряды не связаны. Возьмите изменения вместо уровней или откройте проверку «Долгосрочная связь».` }]
+      : []),
+    ...(alone ? [alone] : []),
+    ...modelNotes(f, spec, fits, { vif: [] }),
+  ];
   const model: ModelResult = {
     cols,
     tests,
@@ -84,6 +96,47 @@ export async function runModel(store: Store, spec: ModelSpec, progress?: Progres
     gaps: [],
     records: f.records,
     model,
+  };
+}
+
+/** Осталась ли в остатках месячной модели связь с прошлым годом: от этого зависит, каким ошибкам верить */
+function memory(m: Fitted): TestResult {
+  const take = (v: Float64Array) => Float64Array.from(m.out.used, (r) => v[r]);
+  const x = [new Float64Array(m.out.n).fill(1), ...m.d.x.filter((c) => m.out.names.includes(c.name)).map((c) => take(c.v))];
+  const { lm, p } = breuschGodfrey(m.out.resid, x, 12);
+  const safe = m.col.se === 'hac';
+  return {
+    id: 'bg',
+    name: 'Автокорреляция остатков, тест Бройша-Годфри',
+    h0: 'остатки не связаны со своими значениями за прошлые 12 месяцев',
+    stat: lm,
+    statName: 'χ²(12)',
+    p,
+    say: p >= 0.05 ? 'Связи с прошлым не видно.' : safe ? 'Остатки связаны с прошлым. Ошибки Ньюи-Веста, которые здесь выбраны, это учитывают.' : 'Остатки связаны с прошлым, поэтому выбранные стандартные ошибки занижены или завышены. Возьмите ошибки Ньюи-Веста.',
+    ok: p >= 0.05 ? true : safe ? null : false,
+  };
+}
+
+/** Проверка рядов вместо регрессии: тот же ответ, только вместо таблицы коэффициентов тесты и графики. */
+function checked(f: Frame, spec: ModelSpec, kind: Check, progress?: Progress): Outcome {
+  progress?.('Проверяю ряды');
+  const { s, out } = runCheck(kind, f, spec);
+  const inSample = f.inside.reduce((t, v) => t + v, 0);
+  return {
+    title: `${out.title}, ${span(f)}`,
+    say: out.say,
+    notes: out.notes,
+    steps: {
+      data: { text: `${capital(span(f))}: ${count(inSample, 'строка', 'строки', 'строк')}, одна строка это месяц` },
+      filter: { text: s.lost ? `Не вошло: ${count(s.lost, 'месяц', 'месяца', 'месяцев')} до или после пропуска в рядах` : 'Все строки вошли в расчёт' },
+      calc: { text: out.calc },
+      view: { text: out.cols.length ? 'Проверки, график и таблица долгосрочной связи' : 'Проверки и график' },
+    },
+    sources: f.sources,
+    method: { formulas: out.formulas, where: out.where, text: [`Наблюдение это один месяц, период с ${monthGen(f.period(s.rows[0]))} по ${f.label(s.rows[s.rows.length - 1])} года, всего ${fmt(s.rows.length, 0)}.`, ...out.text], limits: [], refs: out.refs },
+    gaps: [],
+    records: f.records,
+    model: { cols: out.cols, tests: out.tests, paths: out.paths, code: { py: '', r: '', stata: '' }, data: dataTable(f, [{ d: { rows: s.rows }, col: spec.cols[0] }]) },
   };
 }
 
@@ -143,7 +196,7 @@ function table(f: Frame, fits: { d: { rows: Int32Array }; col: ModelColumn }[]) 
   return { keys: f.keys, cols, rows };
 }
 
-function dataTable(f: Frame, fits: Fitted[]): ModelResult['data'] {
+function dataTable(f: Frame, fits: { d: { rows: Int32Array }; col: ModelColumn }[]): ModelResult['data'] {
   const t = table(f, fits);
   const width = t.keys.length + t.cols.length;
   const n = Math.min(t.rows.length, Math.floor(CELLS / width));

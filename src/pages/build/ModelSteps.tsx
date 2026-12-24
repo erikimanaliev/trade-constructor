@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { capital, fmt } from '@/engine/format';
 import { FE_NAME, METHOD, SE_NAME } from '@/engine/model/estimate';
+import { checkOf, type Check } from '@/engine/model/tasks';
 import { low, sameTerm, termCode, termLabel } from '@/engine/model/terms';
 import type { DataKind, Variable } from '@/engine/model/types';
 import { oneMonth, variable, VARS } from '@/engine/model/vars';
@@ -65,6 +66,15 @@ const SE_WHAT: Record<SeKind, string> = {
 
 const big = capital;
 const isBase = (t: Term) => !t.ln && !t.sq && !t.d && !t.lag && !t.by;
+
+type Task = 'reg' | Check;
+const TASKS: { id: Task; label: string; what: string }[] = [
+  { id: 'reg', label: 'Регрессия', what: 'Как один ряд меняется вместе с другими' },
+  { id: 'unitroot', label: 'Блуждают ли ряды', what: 'Единичный корень: Дики-Фуллер и KPSS. С этого начинают любую работу с рядами' },
+  { id: 'coint', label: 'Долгосрочная связь', what: 'Коинтеграция: Энгл-Грейнджер, Йохансен и тест границ ARDL' },
+  { id: 'var', label: 'Что меняется раньше', what: 'VAR: причинность по Грейнджеру и отклик на скачок другого ряда' },
+  { id: 'break', label: 'Переломы', what: 'Когда изменился уровень ряда или связь: sup F и Бай-Перрон' },
+];
 
 /** Преобразование словами: «ln, 1 г. назад». */
 function changed(t: Term, data: DataKind): string {
@@ -136,6 +146,15 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
   const s = live.error ? undefined : live.out?.steps;
   const usesEvent = model.cols.some((c) => c.x.some((t) => t.v === 'event' || t.by?.v === 'event'));
   const many = model.sample.years[1] > model.sample.years[0];
+  const check = data === 'series' ? checkOf(model.task) : null;
+  const setTask = (id: Task) => {
+    if (id === 'reg') return set({ task: undefined });
+    // Блуждание и долгосрочную связь ищут в уровнях, а не в изменениях
+    const level = (t: Term): Term => (id === 'unitroot' || id === 'coint' ? { v: t.v, ...(t.ln ? { ln: true } : {}) } : t);
+    const c = tidy({ ...col, method: 'ols', y: level(col.y), x: col.x.filter((t) => t.v !== 'event').map(level) }, data);
+    set({ task: id, cols: [{ ...c, name: undefined }], event: undefined });
+    setAt(0);
+  };
   return (
     <>
       <Step n={1} name="Данные" info={s?.data} busy={live.busy}>
@@ -193,7 +212,12 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
         )}
       </Step>
       <Step n={3} name="Модель" info={s?.calc} busy={live.busy}>
-        <div className="cols">
+        {data === 'series' && (
+          <Setting label="Что делаем" value={TASKS.find((t) => t.id === (check ?? 'reg'))!.label} width={420}>
+            {(close) => <List<Task> label="Что делаем с рядами" value={check ?? 'reg'} options={TASKS} onPick={(id) => (setTask(id), close())} />}
+          </Setting>
+        )}
+        {!check && <div className="cols">
           {model.cols.length > 1 && <Segmented size="s" label="Столбец таблицы" value={String(k)} options={model.cols.map((c, i) => ({ id: String(i), label: `(${i + 1})`, name: `Столбец ${i + 1}${c.name ? `, ${c.name}` : ''}` }))} onChange={(v) => setAt(Number(v))} />}
           {model.cols.length < 6 && (
             <button
@@ -208,10 +232,10 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
               {model.cols.length > 1 ? 'Столбец' : 'Сравнить с другой моделью'}
             </button>
           )}
-        </div>
-        <TermRow label="Объясняем" t={col.y} data={data} many={many} outcome method={col.method} onChange={(y) => setCol({ y })} names={names} />
+        </div>}
+        <TermRow label={check ? 'Главный ряд' : 'Объясняем'} t={col.y} data={data} many={many} outcome method={col.method} onChange={(y) => setCol({ y })} names={names} />
         <div className="terms">
-          <p className="terms-name">Чем объясняем</p>
+          <p className="terms-name">{check ? 'Другие ряды' : 'Чем объясняем'}</p>
           {col.x.map((t, i) => (
             <TermRow
               key={`${t.v}${i}`}
@@ -221,12 +245,12 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
               names={names}
               onChange={(n) => setCol({ x: col.x.map((o, j) => (j === i ? n : o)), ...(col.endogenous?.includes(termCode(data, t)) ? { endogenous: [termCode(data, n)] } : {}) }, `x${i}`)}
               onTwin={(n) => setCol({ x: [...col.x.slice(0, i + 1), n, ...col.x.slice(i + 1)] })}
-              onRemove={col.x.length > 1 ? () => setCol({ x: col.x.filter((_, j) => j !== i) }) : undefined}
+              onRemove={col.x.length > 1 || check === 'unitroot' || check === 'break' ? () => setCol({ x: col.x.filter((_, j) => j !== i) }) : undefined}
             />
           ))}
-          <AddTerm data={data} used={col.x} y={col.y} onAdd={(t) => setCol({ x: [...col.x, t] })} />
+          <AddTerm data={data} without={check ? 'event' : undefined} used={col.x} y={col.y} onAdd={(t) => setCol({ x: [...col.x, t] })} />
         </div>
-        {METHODS[data].length > 1 && (
+        {METHODS[data].length > 1 && !check && (
           <Setting label="Метод" value={METHOD[col.method]}>
             {(close) => <List<Method> label="Метод оценки" value={col.method} options={METHODS[data].map((id) => ({ id, label: id === 'iv' ? 'Метод инструментов (2МНК)' : METHOD[id], what: METHOD_WHAT[id] }))} onPick={(method) => (setCol({ method }), close())} />}
           </Setting>
@@ -271,12 +295,12 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
             )}
           </Setting>
         )}
-        <Setting label="Ошибки" title="Стандартные ошибки" value={col.se === 'cluster' ? `Группы: ${(col.cluster ?? CLUSTERS[data][0]).map((c) => FE_NAME[data][c]).join(' и ')}` : big(SE_NAME[col.se])} width={420}>
+        {(!check || check === 'break') && <Setting label="Ошибки" title="Стандартные ошибки" value={col.se === 'cluster' ? `Группы: ${(col.cluster ?? CLUSTERS[data][0]).map((c) => FE_NAME[data][c]).join(' и ')}` : big(SE_NAME[col.se])} width={420}>
           {(close) => (
             <List
               label="Стандартные ошибки"
               value={col.se === 'cluster' ? `cluster:${(col.cluster ?? CLUSTERS[data][0]).join('+')}` : col.se}
-              options={errorsFor(col, data).flatMap((id) =>
+              options={(check ? (['hac', 'classic'] as SeKind[]) : errorsFor(col, data)).flatMap((id) =>
                 id === 'cluster'
                   ? CLUSTERS[data].filter((c) => many || !c.includes('ij')).map((c) => ({ id: `cluster:${c.join('+')}`, label: `Группы: ${c.map((x) => FE_NAME[data][x]).join(' и ')}`, what: SE_WHAT.cluster }))
                   : [{ id: id as string, label: big(SE_NAME[id]), what: SE_WHAT[id] }],
@@ -288,7 +312,7 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
               }}
             />
           )}
-        </Setting>
+        </Setting>}
         {usesEvent && model.event && <EventRow data={data} e={model.event} range={range} onChange={(event, tag) => set({ event }, tag)} />}
         {model.cols.length > 1 && (
           <button
@@ -312,7 +336,7 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
         )}
         <Title recipe={recipe} change={change} />
       </ChartStep>
-      <p className="setup-more">Каждый столбец таблицы это отдельная модель на тех же данных. Меняйте в них по одному условию и смотрите, держится ли вывод.</p>
+      {!check && <p className="setup-more">Каждый столбец таблицы это отдельная модель на тех же данных. Меняйте в них по одному условию и смотрите, держится ли вывод.</p>}
     </>
   );
 }
@@ -450,7 +474,7 @@ function TermRow({
   );
 }
 
-function AddTerm({ title = 'Добавить переменную', data, used, y, onAdd }: { title?: string; data: DataKind; used: Term[]; y: Term; onAdd(t: Term): void }) {
+function AddTerm({ title = 'Добавить переменную', without, data, used, y, onAdd }: { title?: string; without?: string; data: DataKind; used: Term[]; y: Term; onAdd(t: Term): void }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const start = (id: string): Term => (id === 'month' ? { v: MONTH } : variable(data, id).log ? { v: id, ln: true } : { v: id });
@@ -465,7 +489,7 @@ function AddTerm({ title = 'Добавить переменную', data, used, 
           now={used.map((t) => t.v)}
           label="Переменные"
           hint="Например: ВВП, расстояние, курс"
-          items={VARS[data].filter((v) => v.id !== 'v' || data !== 'pairs').map((v) => ({ ...entry(v), off: used.some((t) => sameTerm(t, start(v.id))) ? 'Уже в модели' : v.id === y.v ? 'Её мы объясняем' : undefined }))}
+          items={VARS[data].filter((v) => (v.id !== 'v' || data !== 'pairs') && v.id !== without).map((v) => ({ ...entry(v), off: used.some((t) => sameTerm(t, start(v.id))) ? 'Уже в модели' : v.id === y.v ? 'Её мы объясняем' : undefined }))}
           onPick={(id) => {
             setOpen(false);
             onAdd(start(id));

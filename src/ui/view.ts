@@ -16,7 +16,7 @@ export const KINDS: Record<ChartKind, { label: string; icon: IconName; what: str
   table: { label: 'Таблица', icon: 'table', what: 'Все числа' },
   coef: { label: 'Оценки', icon: 'coef', what: 'Коэффициенты с интервалами' },
   fit: { label: 'Факт и модель', icon: 'fit', what: 'Насколько модель похожа на данные' },
-  irf: { label: 'Отклик', icon: 'irf', what: 'Реакция во времени' },
+  irf: { label: 'Во времени', icon: 'irf', what: 'Реакция во времени' },
 };
 
 const ADD = new Set(['money', 'tons', 'share', 'count', 'people']);

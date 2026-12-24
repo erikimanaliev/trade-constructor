@@ -174,7 +174,7 @@ def presets(path: Path) -> dict | None:
     if not path or not path.exists():
         return None
     keep = ("what", "ours", "theirs", "diff", "ok", "source", "url", "note")
-    return {"title": "Готовые шаблоны", "text": "Все 20 шаблонов пересчитаны отдельно на Python и R из файлов источников, без кода сайта.", "rows": [{k: r[k] for k in keep if r.get(k) is not None} for r in json.loads(path.read_text())]}
+    return {"title": "Готовые шаблоны", "text": "20 шаблонов пересчитаны отдельно на Python и R из файлов источников, без кода сайта. Ещё два, «Что меняется раньше: курс рубля или импорт?» и «Есть ли у экспорта России долгосрочная связь с ценой нефти?», проверены пакетом statsmodels на данных, выгруженных с сайта.", "rows": [{k: r[k] for k in keep if r.get(k) is not None} for r in json.loads(path.read_text())]}
 
 
 NOT_CHECKED = [

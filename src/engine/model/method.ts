@@ -90,12 +90,25 @@ export function describe(f: Frame, spec: ModelSpec, fits: Fitted[], names: Recor
   if (fits.some((m) => m.col.x.some((t) => t.d) || m.col.y.d)) where.set('Δ', f.kind === 'series' ? 'изменение к прошлому месяцу' : 'изменение к прошлому году');
   where.set('ε', 'случайная ошибка');
   if (fits.some((m) => m.col.method === 'iv')) where.set('u', 'случайная ошибка первого шага');
-  return { formulas, where: [...where], text: steps(f, spec, fits, names), limits: [], refs: [] };
+  return { formulas, where: [...where], text: steps(f, spec, fits, names), limits: [], refs: literature(f, fits) };
 }
 
 function plainText(f: F): string {
   if (f.t === 'sub') return `${plainText(f.a)}_${plainText(f.b)}`;
   return 'v' in f ? f.v : '';
+}
+
+/** Работы, на которые ссылаются, когда берут эти методы */
+function literature(f: Frame, fits: Fitted[]): string[] {
+  const some = (test: (m: Fitted) => boolean) => fits.some(test);
+  return [
+    ...(f.kind === 'pairs' ? ['anderson2003', 'head2014', 'yotov2016'] : []),
+    ...(some((m) => m.col.method === 'ppml') ? ['silva2006', 'correia2020'] : []),
+    ...(some((m) => m.col.method === 'iv') ? ['staiger1997', 'hausman1978'] : []),
+    ...(some((m) => m.col.se === 'hac') ? ['newey1987'] : []),
+    ...(some((m) => m.col.se === 'dk') ? ['driscoll1998'] : []),
+    ...(some((m) => m.cluster.length > 1) ? ['cameron2011'] : []),
+  ];
 }
 
 const HOW: Record<string, string> = {

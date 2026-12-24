@@ -93,19 +93,19 @@ export function sayCoef(c: SayContext, t: Term, e: Estimate, squared?: { linear:
   }
   const size = v.size ?? 1;
   const step = v.step ?? 'на 1';
-  // изменения: «если нефть за месяц растёт на 1 %, экспорт меняется на +0,35 %»
+  // изменения: «если нефть за месяц растёт на 1${NBSP}%, экспорт меняется на +0,35 %»
   if (t.d || y.d) {
     const signed = (n: string, up: boolean) => `${up ? '+' : '−'}${n}`;
-    const left = t.d ? `Если ${x} ${during[c.data]} растёт ${t.ln ? 'на 1 %' : step}` : `Если ${x} больше ${t.ln ? 'на 1 %' : step}`;
+    const left = t.d ? `Если ${x} ${during[c.data]} растёт ${t.ln ? `на 1${NBSP}%` : step}` : `Если ${x} больше ${t.ln ? `на 1${NBSP}%` : step}`;
     const shift = relative ? (t.ln ? e.beta : (Math.exp(e.beta * size) - 1) * 100) : t.ln ? e.beta * Math.log(1.01) : e.beta * size;
-    const right = relative ? `${signed(sig(Math.abs(shift)), shift > 0)} %` : signed(inUnits(c, shift), shift > 0);
+    const right = relative ? `${signed(sig(Math.abs(shift)), shift > 0)}${NBSP}%` : signed(inUnits(c, shift), shift > 0);
     return `${left}, ${Y} ${y.d ? `${during[c.data]} ` : ''}в среднем меняется на ${right}.${weak}`;
   }
   if (v.id === 'trend') return `С каждым ${c.data === 'series' ? 'месяцем' : 'годом'} ${Y} в среднем ${relative ? shiftText(e.beta) : `${moreLess(e.beta > 0)} на ${inUnits(c, e.beta)}`} при прочих равных.${weak}`;
   // эластичность читается прямо по коэффициенту: 1 % к b %
-  if (relative && t.ln) return `Если ${x} больше на 1 %, ${Y} в среднем ${moreLess(e.beta > 0)} на ${sig(Math.abs(e.beta))} % при прочих равных.${weak}`;
+  if (relative && t.ln) return `Если ${x} больше на 1${NBSP}%, ${Y} в среднем ${moreLess(e.beta > 0)} на ${sig(Math.abs(e.beta))}${NBSP}% при прочих равных.${weak}`;
   if (relative) return `Если ${x} больше ${step}, ${Y} в среднем ${shiftText(e.beta * size)} при прочих равных.${weak}`;
-  if (t.ln) return `Если ${x} больше на 10 %, ${Y} в среднем ${moreLess(e.beta > 0)} на ${inUnits(c, e.beta * Math.log(1.1))} при прочих равных.${weak}`;
+  if (t.ln) return `Если ${x} больше на 10${NBSP}%, ${Y} в среднем ${moreLess(e.beta > 0)} на ${inUnits(c, e.beta * Math.log(1.1))} при прочих равных.${weak}`;
   return `Если ${x} больше ${step}, ${Y} в среднем ${moreLess(e.beta > 0)} на ${inUnits(c, e.beta * size)} при прочих равных.${weak}`;
 }
 

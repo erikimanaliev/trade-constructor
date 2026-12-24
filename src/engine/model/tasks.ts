@@ -1,0 +1,415 @@
+import { and, count, fmt, monthGen, NBSP, period } from '../format';
+import { eq, id, num, op, row, sub, sum, type F } from '../formula';
+import type { Coef, FitColumn, ModelResult, Note, TestResult } from '../outcome';
+import type { ModelSpec, SeriesTask, Term } from '../recipe';
+import { boundsTest, fitArdl, selectArdl } from '../stats/ardl';
+import { baiPerron, breakDates, supF } from '../stats/breaks';
+import { engleGranger, johansen } from '../stats/coint';
+import { ones, ols, type SeriesCov } from '../stats/matrix';
+import { solid } from '../stats/series';
+import { adf, diff, kpss } from '../stats/unitroot';
+import { fitVar, generalized, granger, selectVar, whiteness } from '../stats/var';
+import { spread } from './design';
+import { values, type Frame } from './frame';
+import { symbol } from './method';
+import { pText, sayCoef, sig } from './say';
+import { low, sameTerm, termCode, termLabel } from './terms';
+import { oneMonth, variable } from './vars';
+
+/** Проверки месячных рядов: у них нет обычной таблицы регрессии, ответ это тесты, даты и отклики. */
+export type Check = 'unitroot' | 'coint' | 'var' | 'break';
+
+/** Старые названия задач ведут к той же проверке */
+export const checkOf = (t?: SeriesTask): Check | null => (t === 'unitroot' || t === 'break' ? t : t === 'coint' || t === 'ardl' ? 'coint' : t === 'var' || t === 'granger' ? 'var' : null);
+
+interface Line {
+  t: Term;
+  label: string;
+  /** Название без преобразований: для заголовков и вывода */
+  name: string;
+  v: Float64Array;
+}
+
+/** Ряды на общем отрезке без пропусков и то, что вычитается из всех: сезонность, отдельные месяцы, тренд. */
+export interface Lines {
+  list: Line[];
+  /** Сезонные столбцы в отклонениях от среднего и отдельные месяцы */
+  fixed: Float64Array[];
+  trend: boolean;
+  season: boolean;
+  rows: Int32Array;
+  /** Сколько месяцев выборки не вошло */
+  lost: number;
+}
+
+export function lines(f: Frame, spec: ModelSpec): Lines {
+  const { y, x } = spec.cols[0];
+  const terms = [y, ...x].filter((t, k, a) => a.findIndex((u) => sameTerm(u, t)) === k);
+  if (terms.some((t) => t.v === 'event' || t.by?.v === 'event')) throw new Error('Событие в этой проверке не участвует: уберите его или выберите обычную регрессию');
+  const main = terms.filter((t) => t.v !== 'season' && t.v !== 'trend' && !oneMonth(t.v));
+  const inside = Int32Array.from([...f.inside.keys()].filter((r) => f.inside[r]));
+  const take = (t: Term) => {
+    const v = values(f, t);
+    return Float64Array.from(inside, (r) => v[r]);
+  };
+  const all = main.map(take);
+  const { from, to } = solid(all);
+  if (to - from < 30) throw new Error(`Общих месяцев без пропусков ${to - from}, а нужно хотя бы 30`);
+  const part = (v: Float64Array) => v.slice(from, to);
+  const season = spread(terms.filter((t) => t.v === 'season')).map((t) => part(take(t)).map((v) => v - 1 / 12));
+  const pulses = terms.filter((t) => oneMonth(t.v)).map((t) => part(take(t))).filter((v) => v.some((a) => a));
+  return {
+    list: main.map((t, k) => ({ t, label: termLabel('series', t), name: main.filter((u) => u.v === t.v).length > 1 ? termLabel('series', t) : variable('series', t.v).label, v: part(all[k]) })),
+    fixed: [...season, ...pulses],
+    trend: terms.some((t) => t.v === 'trend'),
+    season: season.length > 0,
+    rows: inside.slice(from, to),
+    lost: inside.length - (to - from),
+  };
+}
+
+/** Ряд без сезонности и отдельных месяцев: средний уровень остаётся */
+function clean(s: Lines, v: Float64Array): Float64Array {
+  if (!s.fixed.length) return v;
+  const { beta } = ols(v, [ones(v.length), ...s.fixed]);
+  return v.map((a, r) => a - s.fixed.reduce((t, c, k) => t + beta[k + 1] * c[r], 0));
+}
+
+export interface TaskOut {
+  title: string;
+  say: string[];
+  tests: TestResult[];
+  cols: FitColumn[];
+  paths: NonNullable<ModelResult['paths']>;
+  notes: Note[];
+  formulas: { title?: string; f: F }[];
+  where: [string, string][];
+  text: string[];
+  refs: string[];
+  calc: string;
+}
+
+const pEdge = (edge: 'below' | 'above' | null, p: number) => (edge === 'below' ? `p${NBSP}<${NBSP}0,01` : edge === 'above' ? `p${NBSP}>${NBSP}0,1` : pText(p));
+const q = (s: string) => `«${s}»`;
+const t1 = row(id('t'), op('−'), num('1'));
+const ti = row(id('t'), op('−'), id('i'));
+
+/** Единичный корень: возвращается ли ряд к своему уровню или блуждает. */
+export function rootOf(v: Float64Array) {
+  const level = adf(v);
+  const trend = adf(v, { trend: 'ct' });
+  const steady = kpss(v);
+  const change = adf(diff(v));
+  const kind = level.p < 0.05 ? (steady.p < 0.05 ? 'mixed' : 'steady') : trend.p < 0.05 ? 'trend' : change.p < 0.05 ? 'walk' : 'wild';
+  return { level, trend, steady, change, kind } as const;
+}
+
+const KIND: Record<ReturnType<typeof rootOf>['kind'], (s: string) => string> = {
+  steady: (s) => `${q(s)}: ряд возвращается к своему среднему (стационарен), его можно ставить в регрессию как есть.`,
+  trend: (s) => `${q(s)}: ряд держится около линейного тренда. В регрессию добавьте переменную «Время» или берите изменения.`,
+  walk: (s) => `${q(s)}: ряд блуждает и не возвращается к прежнему уровню, а его изменения стационарны. В регрессию ставьте изменения или проверьте долгосрочную связь.`,
+  wild: (s) => `${q(s)}: блуждает и сам ряд, и его изменения. Так бывает при переломе или слишком коротком отрезке.`,
+  mixed: (s) => `${q(s)}: тесты спорят. Дики-Фуллер видит возврат к среднему, а KPSS нет. Часто так выглядит ряд с переломом.`,
+};
+
+function unitroot(f: Frame, s: Lines): TaskOut {
+  const data = s.list.map((l) => ({ ...l, v: clean(s, l.v) }));
+  const roots = data.map((l) => rootOf(l.v));
+  const tests = data.flatMap((l, k): TestResult[] => {
+    const r = roots[k];
+    const crit = (c: { level: number; value: number }[]) => c.map(({ level, value }) => ({ level, value }));
+    const walk = `ряд ${q(l.label)} блуждает (единичный корень)`;
+    const adfSay = (p: number, about: string) => (p < 0.05 ? `Блуждание отвергается${about}.` : `Блуждание отвергнуть нельзя${about}.`);
+    return [
+      { id: `adf${k}`, name: `${l.label}: Дики-Фуллер с константой`, h0: walk, stat: r.level.stat, statName: `t (лагов ${r.level.lags})`, p: r.level.p, crit: crit(r.level.crit), say: adfSay(r.level.p, ''), ok: null },
+      { id: `adft${k}`, name: `${l.label}: Дики-Фуллер с трендом`, h0: `${walk}, а не держится около тренда`, stat: r.trend.stat, statName: `t (лагов ${r.trend.lags})`, p: r.trend.p, crit: crit(r.trend.crit), say: adfSay(r.trend.p, ' и при учёте тренда'), ok: null },
+      { id: `kpss${k}`, name: `${l.label}: KPSS`, h0: `ряд ${q(l.label)} возвращается к среднему`, stat: r.steady.stat, statName: `LM (лагов ${r.steady.lags})`, p: r.steady.edge ? null : r.steady.p, crit: crit(r.steady.crit), say: `${r.steady.p < 0.05 ? 'Возврат к среднему отвергается' : 'Возврат к среднему не отвергается'} (${pEdge(r.steady.edge, r.steady.p)}).`, ok: null },
+      { id: `adfd${k}`, name: `${l.label}: Дики-Фуллер для изменений`, h0: `блуждают и месячные изменения ряда ${q(l.label)}`, stat: r.change.stat, statName: `t (лагов ${r.change.lags})`, p: r.change.p, crit: crit(r.change.crit), say: r.change.p < 0.05 ? 'Изменения стационарны.' : 'И изменения выглядят блуждающими.', ok: null },
+    ];
+  });
+  const x = [...s.rows].map((r) => f.period(r));
+  const y = (t: F) => sub(id('y'), t);
+  return {
+    title: data.length > 1 ? 'Блуждают ли ряды: тесты на единичный корень' : `${data[0].name}: блуждает ли ряд`,
+    say: data.map((l, k) => `${KIND[roots[k].kind](l.name)}${roots[k].kind === 'walk' && roots[k].steady.p >= 0.05 ? ' Но и возврат к среднему KPSS не отвергает, поэтому вывод нестрогий.' : ''}`),
+    tests,
+    cols: [],
+    paths: data.map((l) => ({ title: `${l.label}${s.season ? ', без сезонности' : ''}`, x, y: [...l.v], lo: [...l.v], hi: [...l.v] })),
+    notes: roots.some((r) => r.kind === 'mixed' || r.kind === 'wild') ? [{ level: 'info', title: 'Перелом похож на блуждание', text: 'Если в середине ряда резко сменился уровень, тест Дики и Фуллера часто принимает это за блуждание. Посмотрите на график и сравните с проверкой «Переломы».' }] : [],
+    formulas: [{ title: 'Дики-Фуллер', f: eq(row(id('Δ'), y(id('t'))), row(id('α'), op('+'), id('β'), id('t'), op('+'), id('γ'), y(t1), op('+'), sum(id('i'), row(sub(id('δ'), id('i')), id('Δ'), y(ti))), op('+'), sub(id('ε'), id('t')))) }],
+    where: [['y_t', 'проверяемый ряд'], ['γ', 'сила возврата: ноль означает блуждание'], ['Δ', 'изменение к прошлому месяцу'], ['t', 'месяц'], ['ε', 'случайная ошибка']],
+    text: [
+      'Расширенный тест Дики и Фуллера: число лагов выбрано по критерию Акаике из 12·(T/100)^(1/4), p-value по МакКиннону (1994). В варианте с константой слагаемого βt нет.',
+      'KPSS проверяет обратную гипотезу, что ряд возвращается к среднему. Окно выбрано по данным (Хобийн, Франсес и Оомс), p-value взято из таблицы авторов и известно только в пределах от 0,01 до 0,1.',
+    ],
+    refs: ['dickey1979', 'kpss1992'],
+    calc: `${count(data.length, 'ряд', 'ряда', 'рядов')}, по четыре теста на каждый`,
+  };
+}
+
+/** Сколько лагов позволяет длина ряда: на параметры уходит не больше трети наблюдений */
+const room = (s: Lines, k: number) => Math.max(1, Math.min(12, Math.floor((s.rows.length / 3 - s.fixed.length - 2) / k)));
+
+function need(s: Lines, most: number) {
+  if (s.list.length < 2) throw new Error('Нужны хотя бы два ряда: добавьте переменную');
+  if (s.list.length > most) throw new Error(`Для этой проверки берут не больше ${most} рядов, уберите часть переменных`);
+}
+
+function coint(f: Frame, s: Lines): TaskOut {
+  need(s, 5);
+  const [y, ...xs] = s.list;
+  const tidy = s.list.map((l) => clean(s, l.v));
+  const roots = tidy.map((v) => rootOf(v));
+  const steady = s.list.filter((_, k) => roots[k].kind === 'steady');
+  const eg = engleGranger(tidy[0], tidy.slice(1), { trend: s.trend ? 'ct' : 'c' });
+  const lag = selectVar(s.list.map((l) => l.v), room(s, s.list.length), { exog: s.fixed, trend: s.trend ? 'ct' : 'c' }).best.aic;
+  const jo = johansen(s.list.map((l) => l.v), { det: s.trend ? 'rtrend' : 'const', lags: lag - 1, exog: s.fixed });
+  const max = xs.length > 3 ? 2 : xs.length > 2 ? 4 : 6;
+  const kase = s.trend ? 4 : 3;
+  const pick = selectArdl(y.v, xs.map((x) => x.v), { maxP: max, maxQ: max, ic: 'bic', kase, fixed: s.fixed });
+  const m = fitArdl(y.v, xs.map((x) => x.v), { p: pick.p, q: pick.q, kase, fixed: s.fixed });
+  const b = boundsTest(m);
+  const rank = jo.rank.trace;
+  const found = [eg.p < 0.05, rank > 0 && rank < s.list.length, b.verdict === 'yes'];
+  const yes = found.filter(Boolean).length;
+  const tests: TestResult[] = [
+    { id: 'eg', name: 'Энгл-Грейнджер', h0: 'долгосрочной связи нет', stat: eg.stat, statName: `t (лагов ${eg.lags})`, p: eg.p, say: eg.p < 0.05 ? 'Связь есть: отклонения от неё со временем исчезают.' : 'Связи не видно: отклонения от неё блуждают.', ok: eg.p < 0.05 || null },
+    ...jo.trace.slice(0, Math.min(rank + 1, s.list.length)).map(
+      (t): TestResult => ({ id: `jo${t.r}`, name: `Йохансен, связей не больше ${t.r}`, h0: `независимых долгосрочных связей не больше ${t.r}`, stat: t.stat, statName: `след (лагов ${jo.lags})`, p: t.p, crit: t.crit.map(({ level, value }) => ({ level, value })), say: t.stat > t.crit[1].value ? `Отвергается: связей больше ${t.r}.` : t.r ? `Не отвергается: ${count(t.r, 'связь', 'связи', 'связей')}.` : 'Не отвергается: связи не видно.', ok: (!t.r && t.stat > t.crit[1].value) || null }),
+    ),
+    {
+      id: 'bounds',
+      name: 'Тест границ (ARDL)',
+      h0: 'связи уровней нет',
+      stat: b.f,
+      statName: `F(${b.df1}, ${m.fit.df})`,
+      p: null,
+      crit: b.crit.flatMap((c) => [{ level: c.level, value: c.value[0] }, { level: c.level, value: c.value[1] }]),
+      say: `Границы на уровне 5 %: ${fmt(b.crit[1].value[0], 2)} и ${fmt(b.crit[1].value[1], 2)}. ${b.verdict === 'yes' ? 'F выше верхней: связь есть.' : b.verdict === 'no' ? 'F ниже нижней: связи не видно.' : 'F между ними: вывод зависит от того, блуждают ли ряды.'}`,
+      ok: b.verdict === 'yes' || null,
+    },
+  ];
+  const ctx = { data: 'series' as const, method: 'ols' as const, y: y.t };
+  const coefs = xs.map((x, k): Coef => {
+    const e = m.longRun[k];
+    return { name: termCode('series', x.t), label: x.label, beta: e.b, se: e.se, stat: e.t, p: e.p, ci: [e.b - 1.959963984540054 * e.se, e.b + 1.959963984540054 * e.se], say: sayCoef(ctx, x.t, { beta: e.b, p: e.p }) || undefined };
+  });
+  const back = -m.speed.b;
+  const say = [
+    yes === 3
+      ? `Долгосрочная связь есть: ${and(s.list.map((l) => q(l.name)))} не расходятся надолго, это видят все три теста.`
+      : yes
+        ? `Долгосрочная связь под вопросом: её видит ${yes} из трёх тестов.`
+        : `Долгосрочной связи не видно: ${and(s.list.map((l) => q(l.name)))} могут расходиться сколько угодно.`,
+    ...(yes ? coefs.flatMap((c) => (c.p < 0.1 && c.say ? [c.say] : [])).slice(0, 2) : []),
+    ...(yes && back > 0 && back < 1 ? [`За месяц исчезает примерно ${fmt(back * 100, 0)}${NBSP}% отклонения от этой связи.`] : []),
+  ];
+  const notes: Note[] = [];
+  if (steady.length) notes.push({ level: 'warn', title: 'Не все ряды блуждают', text: `${and(steady.map((l) => q(l.name)))}: ряд сам возвращается к среднему. Тесты Энгла-Грейнджера и Йохансена рассчитаны на блуждающие ряды, поэтому смотрите на тест границ: он подходит и для смеси.` });
+  if (!yes && !y.t.d) notes.push({ level: 'warn', title: 'Регрессия уровней будет ложной', text: 'Если ряды блуждают и связи между ними нет, обычная регрессия уровней всё равно покажет высокую значимость. Берите изменения рядов.' });
+  const Y = symbol('series', y.t, false);
+  const X = xs.map((x) => symbol('series', x.t, false));
+  const term = (g: string, k: number, body: F) => row(op('+'), sub(id(g), num(String(k + 1))), body);
+  return {
+    title: `${y.name}: есть ли долгосрочная связь`,
+    say,
+    tests,
+    // Без долгосрочной связи её коэффициенты ничего не значат, даже если выглядят значимыми
+    cols: !yes ? [] : [
+      {
+        title: 'В долгом сроке',
+        method: `ARDL(${[m.p, ...m.q].join(', ')})`,
+        y: y.label,
+        coefs,
+        stats: [
+          { label: 'Наблюдений', value: fmt(m.n, 0) },
+          { label: 'Скорость возврата за месяц', value: `${sig(m.speed.b)} (${sig(m.speed.se)})` },
+          ...(s.season ? [{ label: 'Сезонные переменные', value: 'да' }] : []),
+          { label: 'Стандартные ошибки', value: 'дельта-метод' },
+        ],
+        n: m.n,
+        dropped: [],
+        converged: true,
+      },
+    ],
+    paths: [{ title: `Отклонение ряда ${q(y.name)} от долгосрочного уровня`, x: [...s.rows].map((r) => f.period(r)), y: [...eg.resid], lo: [...eg.resid], hi: [...eg.resid] }],
+    notes,
+    formulas: [
+      { title: 'Долгосрочная связь', f: eq(Y, row(sub(id('β'), num('0')), ...X.map((x, k) => term('β', k, x)), op('+'), sub(id('e'), id('t')))) },
+      { title: 'Возврат к ней', f: eq(row(id('Δ'), Y), row(id('c'), op('+'), id('φ'), sub(id('e'), t1), op('+'), id('краткосрочные изменения'), op('+'), sub(id('ε'), id('t')))) },
+    ],
+    where: [...s.list.map((l, k): [string, string] => [plain(k ? X[k - 1] : Y), low(l.label)]), ['e', 'отклонение от долгосрочной связи'], ['φ', 'скорость возврата: какая доля отклонения исчезает за месяц, со знаком минус'], ['t', 'месяц'], ['ε', 'случайная ошибка']],
+    text: [
+      `Энгл и Грейнджер: регрессия уровней обычным МНК, затем тест Дики-Фуллера для её остатков, p-value по МакКиннону с учётом числа рядов (${s.list.length}).`,
+      `Йохансен: система с ${count(jo.lags, 'лагом', 'лагами', 'лагами')} изменений (выбрано по критерию Акаике), ${s.trend ? 'тренд внутри связи' : 'константа в изменениях'}, статистика следа, критические значения МакКиннона, Хауга и Мишелиса.`,
+      `Тест границ Песарана, Шина и Смита: модель ARDL(${[m.p, ...m.q].join(', ')}) выбрана по критерию Шварца из ${fmt(pick.tried, 0)} вариантов, случай ${kase}${s.trend ? ' (константа и тренд внутри связи)' : ' (константа)'}.`,
+      ...seasonText(s),
+      'График показывает остатки регрессии уровней: если связь есть, линия всё время возвращается к нулю.',
+    ],
+    refs: ['engle1987', 'johansen1991', 'pesaran2001'],
+    calc: `${count(s.list.length, 'ряд', 'ряда', 'рядов')}, три теста на долгосрочную связь`,
+  };
+}
+
+const plain = (f: F): string => (f.t === 'sub' ? `${plain(f.a)}_${plain(f.b)}` : f.t === 'row' ? f.c.map(plain).join(' ') : 'v' in f ? f.v : '');
+
+const seasonText = (s: Lines) => (s.season ? ['Сезонность учтена одиннадцатью переменными по месяцам в отклонениях от среднего: так критические значения тестов не меняются.'] : []);
+
+const STEPS = 12;
+
+function system(s: Lines): TaskOut {
+  need(s, 6);
+  const [y, ...xs] = s.list;
+  const series = s.list.map((l) => l.v);
+  const trend = s.trend ? ('ct' as const) : ('c' as const);
+  const p = selectVar(series, room(s, series.length), { exog: s.fixed, trend }).best.aic;
+  const roots = s.list.map((l) => rootOf(clean(s, l.v)));
+  const walks = roots.some((r) => r.level.p >= 0.05 && r.kind !== 'trend');
+  const v = fitVar(series, { p, trend, exog: s.fixed });
+  // Приём Тода и Ямамото: для блуждающих рядов добавляем лишний лаг и не проверяем его
+  const wide = walks ? fitVar(series, { p: p + 1, trend, exog: s.fixed }) : v;
+  const ask = (to: number, from: number): TestResult => {
+    const g = granger(wide, to, [from], p);
+    const [a, b] = [s.list[from].label, s.list[to].label];
+    return {
+      id: `gr${from}_${to}`,
+      name: `${a} → ${low(b)}`,
+      h0: `прошлые значения ряда ${q(a)} не помогают предсказать ${q(b)}`,
+      stat: walks ? g.chi2 : g.f,
+      statName: walks ? `χ²(${g.df1})` : `F(${g.df1}, ${fmt(g.df2, 0)})`,
+      p: walks ? g.pChi2 : g.p,
+      say: (walks ? g.pChi2 : g.p) < 0.05 ? 'Помогают: этот ряд меняется раньше.' : 'Не помогают.',
+      ok: null,
+    };
+  };
+  const there = xs.map((_, k) => ask(0, k + 1));
+  const backs = xs.map((_, k) => ask(k + 1, 0));
+  const lags = Math.max(p + 1, Math.min(24, Math.floor(v.n / 5)));
+  const white = whiteness(v, lags);
+  const relative = !!y.t.ln;
+  const cumulative = !!y.t.d;
+  const g = generalized(v, STEPS, cumulative);
+  const k0 = v.k;
+  const up = (b: number, t: Term) => (t.ln ? (Math.exp(b) - 1) * 100 : b);
+  const unit = (t: Term) => (t.ln ? `${NBSP}%` : variable('series', t.v).unit === '%' ? `${NBSP}п.${NBSP}п.` : '');
+  const paths = xs.map((x, k) => {
+    const at = (m: typeof g.y) => m.map((a) => a.d[k + 1]);
+    const [b, e] = [at(g.y), at(g.se)];
+    const shock = Math.sqrt(v.sigma.d[(k + 1) * k0 + k + 1]);
+    return {
+      title: `${y.name}${cumulative ? ' с накоплением' : ''}: отклик на скачок ряда ${q(x.name)} на +${sig(up(shock, x.t), 1)}${unit(x.t)}${relative ? ', %' : unit(y.t) ? ', п. п.' : ''}`,
+      x: b.map((_, h) => String(h)),
+      y: b.map((a) => (relative ? up(a, y.t) : a)),
+      lo: b.map((a, h) => (relative ? up(a - 1.959963984540054 * e[h], y.t) : a - 1.959963984540054 * e[h])),
+      hi: b.map((a, h) => (relative ? up(a + 1.959963984540054 * e[h], y.t) : a + 1.959963984540054 * e[h])),
+    };
+  });
+  const help = xs.filter((_, k) => there[k].p! < 0.05);
+  const reverse = xs.filter((_, k) => backs[k].p! < 0.05);
+  const say = [
+    help.length ? `Прошлые значения ${and(help.map((l) => q(l.name)))} помогают предсказать ${q(y.name)}.` : `Ни один из рядов не помогает предсказать ${q(y.name)} по прошлым значениям.`,
+    ...(reverse.length ? [`${help.length ? 'Есть и обратная связь: прошлые' : 'Видна только обратная связь: прошлые'} значения ${q(y.name)} помогают предсказать ${and(reverse.map((l) => q(l.name)))}.`] : []),
+  ];
+  const notes: Note[] = [];
+  if (v.roots[0] >= 1) notes.push({ level: 'warn', title: 'Система не возвращается к равновесию', text: `Наибольший корень ${fmt(v.roots[0], 3)}, а должен быть меньше единицы. Отклики нарастают без предела, верить им нельзя. Возьмите изменения рядов.` });
+  if (white.p < 0.05) notes.push({ level: 'warn', title: 'В остатках осталась связь с прошлым', text: `Многомерный тест Льюнга-Бокса: ${pText(white.p)}. Система описывает динамику не полностью, поэтому p-value и интервалы слишком оптимистичны.${s.season ? '' : ' Попробуйте добавить сезонность.'}` });
+  notes.push({ level: 'info', title: 'Раньше ещё не значит из-за', text: 'Проверка Грейнджера показывает порядок во времени, а не причину. Оба ряда может двигать третий, которого нет в системе.' });
+  const vec = (a: string, b: F) => sub(id(a), b);
+  return {
+    title: xs.length > 1 ? `Что меняется раньше: ${low(y.name)} и ${count(xs.length, 'другой ряд', 'других ряда', 'других рядов')}` : `Что меняется раньше: ${low(y.name)} или ${low(xs[0].name)}`,
+    say,
+    tests: [
+      ...there,
+      ...backs,
+      { id: 'white', name: 'Остатки системы', h0: 'в остатках не осталось связи с прошлым', stat: white.stat, statName: `χ²(${white.df})`, p: white.p, say: white.p < 0.05 ? 'Связь осталась: динамика описана не полностью.' : 'Связи не осталось.', ok: white.p >= 0.05 },
+      { id: 'roots', name: 'Устойчивость', h0: 'наибольший корень меньше единицы', stat: v.roots[0], statName: 'корень', p: null, say: v.roots[0] < 1 ? 'Система возвращается к равновесию.' : 'Система расходится.', ok: v.roots[0] < 1 },
+    ],
+    cols: [],
+    paths,
+    notes,
+    formulas: [{ f: eq(vec('Y', id('t')), row(id('c'), op('+'), sum(id('i'), row(vec('A', id('i')), vec('Y', ti))), op('+'), vec('ε', id('t')))) }],
+    where: [['Y_t', `все ряды вместе: ${s.list.map((l) => low(l.label)).join(', ')}`], ['A_i', `связи с месяцем i назад, i от 1 до ${p}`], ['t', 'месяц'], ['ε', 'ошибки системы']],
+    text: [
+      `Векторная авторегрессия (VAR) с ${count(p, 'лагом', 'лагами', 'лагами')}, число выбрано по критерию Акаике. Наблюдений ${fmt(v.n, 0)}.`,
+      walks ? 'Среди рядов есть блуждающие, поэтому причинность проверена приёмом Тода и Ямамото: в систему добавлен ещё один лаг, а проверяются только первые. Статистика имеет распределение хи-квадрат.' : 'Причинность по Грейнджеру: проверка, что все лаги ряда в уравнении другого ряда равны нулю.',
+      `Отклики обобщённые (Песаран и Шин): скачок одного ряда на его обычную ошибку прогноза, от порядка рядов ответ не зависит.${cumulative ? ' Ряд взят в изменениях, поэтому отклики накоплены и показывают сдвиг уровня.' : ''} Полоса это 95 % интервал по асимптотическим ошибкам.`,
+      ...seasonText(s),
+    ],
+    refs: ['granger1969', 'sims1980', 'pesaran1998', ...(walks ? ['toda1995'] : [])],
+    calc: `VAR с ${count(p, 'лагом', 'лагами', 'лагами')} из ${count(k0, 'ряда', 'рядов', 'рядов')}`,
+  };
+}
+
+function breaks(f: Frame, s: Lines, spec: ModelSpec): TaskOut {
+  const [y, ...xs] = s.list;
+  const n = y.v.length;
+  const line = Float64Array.from({ length: n }, (_, k) => k + 1);
+  const x = [ones(n), ...xs.map((l) => l.v)];
+  const fixed = [...s.fixed, ...(s.trend ? [line] : [])];
+  const robust = spec.cols[0].se !== 'classic';
+  const lags = spec.cols[0].lags ?? Math.floor(4 * (n / 100) ** (2 / 9));
+  const cov: SeriesCov = robust ? { hac: lags, correct: true } : 'classic';
+  const one = supF(y.v, x, { fixed, cov });
+  const bp = baiPerron(y.v, x, { fixed, cov });
+  const many = bp.count.bic;
+  const at = bp.parts[many].at;
+  const dates = at.length ? breakDates(y.v, x, at, { fixed, lags: robust ? lags : 0 }) : [];
+  const month = (k: number) => f.period(s.rows[Math.max(0, Math.min(n - 1, k))]);
+  const sure = one.p < 0.05;
+  const say = [
+    sure ? `Перелом есть: сильнее всего ${xs.length ? 'связь меняется' : 'уровень меняется'} с ${monthGen(month(one.at))}.` : `Перелома не видно: ${xs.length ? 'связь' : 'уровень ряда'} на всём отрезке можно считать ${xs.length ? 'одной и той же' : 'одинаковым'} (${pText(one.p)}).`,
+    ...(sure && dates.length ? [`Если переломов может быть несколько, их ${dates.length}: ${and(dates.map((d) => `с ${monthGen(month(d.at))} (95 %: от ${monthGen(month(d.lo))} до ${monthGen(month(d.hi))})`))}.`] : []),
+  ];
+  const crit5 = bp.ud.crit?.[1];
+  const tests: TestResult[] = [
+    { id: 'sup', name: 'Один перелом в неизвестную дату', h0: 'коэффициенты одинаковы на всём отрезке', stat: one.f, statName: 'sup F', p: one.p, say: sure ? `Отвергается, самый вероятный месяц: ${period(month(one.at), true)}${NBSP}года.` : 'Не отвергается.', ok: !sure },
+    { id: 'ud', name: 'Любое число переломов (UDmax)', h0: 'переломов нет', stat: bp.ud.stat, statName: 'UDmax', p: null, crit: bp.ud.crit?.map((value, k) => ({ level: [0.1, 0.05, 0.01][k], value })), say: crit5 === undefined ? 'Таблицы для стольких переменных нет.' : bp.ud.stat > crit5 ? 'Хотя бы один перелом есть.' : 'Переломов не видно.', ok: crit5 === undefined ? null : bp.ud.stat <= crit5 },
+  ];
+  const X = xs.map((l) => symbol('series', l.t, false));
+  const Y = symbol('series', y.t, false);
+  const reg = (k: string) => sub(id('β'), row(num(k), op(','), id('j')));
+  return {
+    title: `${y.name}: когда ${xs.length ? 'связь меняется' : 'меняется уровень'}`,
+    say,
+    tests,
+    cols: [],
+    paths: [{ title: 'Насколько данные до и после месяца различаются, статистика F', x: Array.from(one.path, (_, k) => month(one.from + k)), y: [...one.path], lo: [...one.path], hi: [...one.path], mark: month(one.at) }],
+    notes: [
+      ...(!y.t.d && ['walk', 'wild'].includes(rootOf(clean(s, y.v)).kind) ? [{ level: 'warn' as const, title: 'Ряд блуждает', text: `${q(y.name)} не возвращается к своему уровню. На таких рядах проверка находит переломы и там, где их нет. Надёжнее взять изменения.` }] : []),
+      ...(sure && bp.count.test !== many ? [{ level: 'info' as const, title: 'Число переломов оценивают по-разному', text: `По критерию Шварца их ${many}, по последовательным тестам на уровне 5 % ${bp.count.test}, по критерию Лю, Ву и Зидека ${bp.count.lwz}. В работе назовите правило, по которому выбрали.` }] : []),
+      { level: 'info' as const, title: 'Дата это ещё не причина', text: `Проверка находит, когда изменились данные, но не говорит почему. Месяцы у краёв ряда не проверяются: самый короткий отрезок ${count(bp.h, 'месяц', 'месяца', 'месяцев')}.` },
+    ],
+    formulas: [{ f: eq(Y, row(reg('0'), ...X.flatMap((v, k) => [op('+'), reg(String(k + 1)), v]), op('+'), sub(id('ε'), id('t')))) }],
+    where: [...s.list.map((l, k): [string, string] => [plain(k ? X[k - 1] : Y), low(l.label)]), ['j', 'номер отрезка между переломами: коэффициенты у каждого свои'], ['t', 'месяц'], ['ε', 'случайная ошибка']],
+    text: [
+      'Для каждого месяца, кроме 15 % с каждого края, посчитан тест Чоу. Берётся наибольшее значение, а p-value учитывает, что дату выбрали по максимуму (Эндрюс, Хансен).',
+      `Несколько переломов ищет метод Бая и Перрона: из всех разбиений выбрано то, где сумма квадратов ошибок наименьшая, число переломов по критерию Шварца. Самый короткий отрезок ${count(bp.h, 'месяц', 'месяца', 'месяцев')}.`,
+      robust ? `Ошибки Ньюи-Веста, окно ${lags}.` : 'Ошибки обычные.',
+      ...(s.season ? ['Сезонность учтена и одинакова на всех отрезках.'] : []),
+    ],
+    refs: ['andrews1993', 'bai2003'],
+    calc: sure ? `Найдено переломов: ${Math.max(1, dates.length)}` : 'Перелома не видно',
+  };
+}
+
+/**
+ * Ложная регрессия: блуждающие ряды кажутся связанными, даже если каждый идёт своим путём (Грейнджер и Ньюболд, 1974).
+ * Возвращает p-value теста Энгла-Грейнджера, если в уравнении стоят уровни блуждающих рядов, а связи между ними не видно.
+ */
+export function spurious(f: Frame, spec: ModelSpec, col: ModelSpec['cols'][number]): number | null {
+  const level = (t: Term) => !t.d && !t.by && !['season', 'trend', 'event'].includes(t.v) && !oneMonth(t.v);
+  const xs = col.x.filter(level).filter((t, k, a) => a.findIndex((u) => u.v === t.v) === k);
+  if (!level(col.y) || !xs.length || xs.length > 5 || xs.some((t) => t.v === col.y.v)) return null;
+  const extra = col.x.filter((t) => t.v === 'season' || t.v === 'trend' || oneMonth(t.v));
+  const s = lines(f, { ...spec, cols: [{ ...col, x: [...xs, ...extra] }] });
+  const v = s.list.map((l) => clean(s, l.v));
+  if (adf(v[0], { trend: s.trend ? 'ct' : 'c' }).p < 0.05) return null;
+  const { p } = engleGranger(v[0], v.slice(1), { trend: s.trend ? 'ct' : 'c' });
+  return p >= 0.05 ? p : null;
+}
+
+export const runCheck = (kind: Check, f: Frame, spec: ModelSpec): { s: Lines; out: TaskOut } => {
+  const s = lines(f, spec);
+  return { s, out: kind === 'unitroot' ? unitroot(f, s) : kind === 'coint' ? coint(f, s) : kind === 'var' ? system(s) : breaks(f, s, spec) };
+};
+

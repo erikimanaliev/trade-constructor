@@ -163,3 +163,41 @@ describe('метод инструментов в модели', () => {
     await expect(runModel(months(-0.5, false), iv([own]))).rejects.toThrow('Не выбран ни один инструмент');
   });
 });
+
+describe('проверки месячных рядов', () => {
+  const run = (task: ModelSpec['task'], y: ModelColumn['y'], x: ModelColumn['x']) => {
+    const s = spec();
+    return runModel(months(-0.8, false), { ...s, task, cols: [{ ...s.cols[0], y, x }] });
+  };
+  const flat = (v: string) => ({ v, ln: true });
+
+  test('накопленная сумма случайных шагов блуждает, а её изменения нет', async () => {
+    const o = await run('unitroot', flat('cbr.m'), [flat('fx.USD')]);
+    expect(o.say).toHaveLength(2);
+    expect(o.say[0]).toMatch(/блуждает и не возвращается/);
+    expect(o.model!.cols).toHaveLength(0);
+    expect(o.model!.tests).toHaveLength(8);
+  });
+
+  test('независимые шаги не дают долгосрочной связи, и сайт предупреждает о ложной регрессии', async () => {
+    const o = await run('coint', flat('cbr.m'), [flat('fx.USD')]);
+    expect(o.model!.tests.map((t) => t.id)).toEqual(expect.arrayContaining(['eg', 'jo0', 'bounds']));
+    // коэффициенты связи, которой нет, не показываем
+    expect(o.model!.cols).toHaveLength(0);
+    expect(o.notes.map((n) => n.title)).toContain('Регрессия уровней будет ложной');
+    // то же предупреждение получает и обычная регрессия уровней, а регрессия изменений нет
+    expect((await run(undefined, flat('cbr.m'), [flat('fx.USD')])).notes.map((n) => n.title)).toContain('Связь может быть ложной');
+    expect((await run(undefined, D('cbr.m'), [D('fx.USD')])).notes.map((n) => n.title)).not.toContain('Связь может быть ложной');
+  });
+
+  test('для блуждающих рядов причинность проверяется с лишним лагом', async () => {
+    const o = await run('var', flat('cbr.m'), [flat('fx.USD')]);
+    expect(o.model!.tests[0].statName).toMatch(/^χ²/);
+    expect(o.model!.paths).toHaveLength(1);
+    expect((await run('var', D('cbr.m'), [D('fx.USD')])).model!.tests[0].statName).toMatch(/^F/);
+  });
+
+  test('событие в проверках не участвует', async () => {
+    await expect(run('break', D('cbr.m'), [{ v: 'event' }])).rejects.toThrow(/Событие/);
+  });
+});

@@ -6,7 +6,8 @@
  */
 import { writeFileSync } from 'node:fs';
 import { period } from '../src/engine/format';
-import { sig } from '../src/engine/model/say';
+import { pText, sig } from '../src/engine/model/say';
+import { checkOf } from '../src/engine/model/tasks';
 import type { Outcome } from '../src/engine/outcome';
 import type { Recipe } from '../src/engine/recipe';
 import { INDICATOR } from '../src/engine/catalog';
@@ -28,6 +29,8 @@ export function preview(o: Outcome, r: Recipe): Preview {
       const rows = g.rows.map((row, i) => ({ label: row.label, value: g.y[i * g.cols.length + k] })).slice(0, 5);
       return { title: o.title, bars: rows, value: rows[0] && show(rows[0].value, g.cols[k].unit), note: rows[0]?.label };
     }
+    const [test] = o.model.tests;
+    if (r.mode === 'model' && checkOf(r.model.task) && test) return { title: o.title, spark: o.model.paths![0].y.map(num) as number[], value: test.p === null ? sig(test.stat) : pText(test.p), note: test.name };
     const c = { ...o.model.cols[o.model.cols.length - 1] };
     c.coefs = c.coefs.filter((k) => k.name !== 'const' && !/^m\d+$/.test(k.name));
     const path = o.model.paths?.[0];
