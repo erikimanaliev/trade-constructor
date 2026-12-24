@@ -1,7 +1,7 @@
-import { width, type Val } from '../data/grid';
+import { alive, width, type Val } from '../data/grid';
 import type { Env } from './evaluate';
 import { lagSize, pick } from './explain';
-import { EDGE, type PriceSums } from './functions';
+import { EDGE, findFunction, type PriceSums } from './functions';
 import { refs, type Node } from './parse';
 
 /** Так на листах данных записан пропуск. Пустая клетка значит другое: такой строки в блоке нет, для торговли это ноль. */
@@ -54,6 +54,7 @@ const atom = (s: string): S => ({ s, p: 9 });
 const wrap = (x: S, min: number) => (x.p < min ? `(${x.s})` : x.s);
 const bin = (a: S, o: string, b: S): S => ({ s: `${wrap(a, ORDER[o])}${o}${wrap(b, ORDER[o] + 1)}`, p: ORDER[o] });
 const NUMBER = (v: number) => String(v).toUpperCase();
+const slot = (v: Val, label: string) => (v.axis.kind === 'none' ? 0 : v.axis.labels.indexOf(label));
 
 const SIMPLE: Record<string, string> = { LN: 'LN', LOG10: 'LOG10', EXP: 'EXP', КОРЕНЬ: 'SQRT', МОДУЛЬ: 'ABS' };
 const FOLD: Record<string, string> = { СУММА: 'SUM', СРЕДНЕЕ: 'AVERAGE', МЕДИАНА: 'MEDIAN', МИН: 'MIN', МАКС: 'MAX', СТОТКЛ: 'STDEV' };
@@ -133,7 +134,10 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
         const r = v.dim === 'total' ? s.first : s.row.get(item);
         const k = v.axis.kind === 'none' ? [...s.col.values()][0] : s.col.get(at);
         // Строки нет в этом блоке: торговли не было, это ноль
-        if (r === undefined) return Number.isNaN(v.fill) ? no() : atom(NUMBER(v.fill));
+        if (r === undefined) {
+          const none = v.rest[slot(v, at)] ?? NaN;
+          return Number.isNaN(none) ? no() : atom(NUMBER(none));
+        }
         return k ? atom(`${quoteSheet(s.name)}!${k}${r}`) : no();
       }
       case 'neg':
@@ -161,6 +165,8 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
       case 'СЧЁТ':
         return counted(a, at);
       case 'РАНГ': {
+        // Нулевые строки без торговли в месте не участвуют. Мешают они, только если есть отрицательные
+        if (column(a, at).some((y) => y < 0) && living(a, at, true).length) return no();
         if (a.t === 'ref') return atom(`RANK(${cell(a, at).s},${area(a, at)})`);
         const mine = wrap(cell(a, at), 1);
         return { s: `1+SUM(${masked(a, at, (r) => `IF(${wrap(r, 1)}>${mine},1,0)`)})`, p: 1 };
@@ -285,22 +291,47 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
   /** Все значения таблицы за период */
   function column(x: Node, at: string): number[] {
     const v = c.memo.get(x)!;
-    const w = width(v);
-    const k = v.axis.kind === 'none' ? 0 : v.axis.labels.indexOf(at);
-    return v.items.map((_, i) => v.y[i * w + k]);
+    const k = slot(v, at);
+    return v.items.map((_, i) => v.y[i * width(v) + k]);
+  }
+
+  /**
+   * Строка без торговли в свёртки не входит. Если её значение изменило бы ответ, добавляем условие: хотя бы на одном листе не ноль.
+   * zero: ответ меняет и нулевая строка (среднее, медиана, минимум), а не только ненулевая (сумма).
+   */
+  function living(x: Node, at: string, zero = false): string[] {
+    const v = c.memo.get(x)!;
+    const k = slot(v, at);
+    const harm = v.items.some((_, i) => {
+      const n = i * width(v) + k;
+      return !alive(v, n) && !Number.isNaN(v.y[n]) && (zero || v.y[n] !== 0);
+    });
+    if (!harm) return [];
+    const ids = [...refs(x)].filter((id) => c.env[id].dim !== 'total');
+    if (!steady(x) || ids.some((id) => c.env[id].on)) return no();
+    const test = ids.map((id) => `${area({ t: 'ref', id, at: 0, len: 0 }, at)}<>0`);
+    return [test.length > 1 ? `${test.map((y) => `(${y})`).join('+')}>0` : test[0]];
+  }
+
+  /** Выражение берёт только один и тот же период: без лагов, приростов и средних за отрезок */
+  function steady(x: Node): boolean {
+    if (x.t === 'bin') return steady(x.a) && steady(x.b);
+    if (x.t === 'neg' || x.t === 'pct') return steady(x.a);
+    return x.t !== 'call' || (findFunction(x.f)!.group !== 'time' && x.args.every(steady));
   }
 
   /**
    * Выражение по всем строкам, где строки без данных заменены пустым текстом: функции Excel его пропускают.
    * own: оставить только строки самой таблицы. На листе их может быть больше: порядок строк общий на все блоки.
    */
-  function masked(x: Node, at: string, inner: (r: R) => string, own = false): string {
+  function masked(x: Node, at: string, inner: (r: R) => string, own = false, zero = false): string {
     const outer = areas;
     areas = new Set();
     const r = range(x, at);
     const rows = c.memo.get(x)!.items.length;
     const seen = [...areas].map((y) => `ISNUMBER(${y})`);
-    const when = new Set([...r.ok, ...(own && rows < span(x) ? [seen.length > 1 ? `(${seen.join('+')}>0)` : seen[0]] : [])]);
+    const life = living(x, at, zero);
+    const when = new Set([...r.ok, ...life, ...(own && !life.length && rows < span(x) ? [seen.length > 1 ? `(${seen.join('+')}>0)` : seen[0]] : [])]);
     areas = new Set([...outer, ...areas]);
     array = true;
     return [...when].reduceRight((y, w) => `IF(${w},${y},"")`, inner(r));
@@ -316,7 +347,7 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
   /** Список значений для функции свёртки. positive: только строки больше нуля. */
   function list(x: Node, at: string, positive = false): string {
     if (positive && column(x, at).some((v) => v < 0)) return masked(x, at, (r) => `IF(${wrap(r, 1)}>0,${r.s},"")`);
-    return x.t === 'ref' ? area(x, at) : masked(x, at, (r) => r.s, !positive);
+    return x.t === 'ref' && (positive || !living(x, at, true).length) ? area(x, at) : masked(x, at, (r) => r.s, !positive, !positive);
   }
 
   function fold(f: string, x: Node, at: string, positive = false): S {
@@ -336,7 +367,7 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
       return atom(s?.sum ? `${area(x, at).split(':')[0].replace(/\d+$/, '')}${s.sum}` : `SUM(${area(x, at)})`);
     }
     const r = range(x, at);
-    if (!r.ok.length) return atom(`SUMPRODUCT(${r.s})`);
+    if (!r.ok.length && !living(x, at).length) return atom(`SUMPRODUCT(${r.s})`);
     return atom(`SUM(${masked(x, at, (y) => y.s)})`);
   }
 
@@ -369,7 +400,7 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
         const holes = column(x, at).some(Number.isNaN);
         areas.add(r);
         // Пустая ячейка в арифметике Excel это ноль. Для торговли так и надо, а строку с пропуском исключаем
-        if (absent && !Number.isNaN(v.fill)) return plain(atom(r), holes ? [`ISNONTEXT(${r})`] : []);
+        if (absent && !Number.isNaN(v.rest[slot(v, at)])) return plain(atom(r), holes ? [`ISNONTEXT(${r})`] : []);
         return plain(atom(r), holes || absent ? [`ISNUMBER(${r})`] : []);
       }
       case 'neg': {

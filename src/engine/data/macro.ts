@@ -63,5 +63,5 @@ export async function loadMacro(store: Store, code: string, who: string, years: 
     rows += n;
     return n && n >= need ? sum : NaN;
   });
-  return { axis: yearAxis(from, to), dim: 'total', items: TOTAL, y, unit, fill: NaN, gaps: [], rows };
+  return { axis: yearAxis(from, to), dim: 'total', items: TOTAL, y, unit, rest: y, gaps: [], rows };
 }

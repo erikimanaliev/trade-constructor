@@ -139,16 +139,17 @@ function TradeRows({ b, set }: { b: TradeBlock; set(p: Partial<TradeBlock>): voi
           {(close) => <List label="Подробность" value={String(b.level)} options={([2, 4, 6] as const).map((id) => ({ id: String(id), label: `По ${LEVELS[id].n}`, what: LEVELS[id].what }))} onPick={(v) => (set({ level: Number(v) as TradeBlock['level'] }), close())} />}
         </Setting>
       )}
-      <Setting label="Измерять" value={b.weight ? 'В тоннах' : 'В долларах'}>
+      <Setting label="Измерять" value={b.weight ? 'В тоннах' : b.weighed ? 'В долларах, где известен вес' : 'В долларах'}>
         {(close) => (
           <List
             label="Измерять"
-            value={b.weight ? 't' : 'usd'}
+            value={b.weight ? 't' : b.weighed ? 'w' : 'usd'}
             options={[
-              { id: 'usd', label: 'В долларах', what: 'Стоимость товаров' },
-              { id: 't', label: 'В тоннах', what: 'Вес. Есть для СНГ и Китая, у части потоков вес не сообщили' },
+              { id: 'usd', label: 'В долларах', what: 'Стоимость всех поставок' },
+              { id: 't', label: 'В тоннах', what: 'Вес. Есть для СНГ и Китая, у части поставок вес не сообщили' },
+              { id: 'w', label: 'В долларах, где известен вес', what: 'Чтобы посчитать цену: такую стоимость делят на тонны' },
             ]}
-            onPick={(v) => (set({ weight: v === 't' || undefined }), close())}
+            onPick={(v) => (set({ weight: v === 't' || undefined, weighed: v === 'w' || undefined }), close())}
           />
         )}
       </Setting>

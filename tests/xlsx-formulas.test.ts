@@ -10,7 +10,7 @@ const val = (dim: Val['dim'], rows: Record<string, number[]>, fill = 0, labels =
   items: Object.keys(rows).map((id) => ({ id, label: id })),
   y: Float64Array.from(Object.values(rows).flat()),
   unit: { k: 'num' },
-  fill,
+  rest: dim === 'total' ? Float64Array.from(Object.values(rows).flat()) : new Float64Array(labels.length).fill(fill),
 });
 const env: Env = {
   A: val('partner', { CHN: [20, 30, 60], DEU: [30, 30, 20], KAZ: [0, 20, 20] }),
@@ -61,6 +61,12 @@ describe('формулы Excel: свёртка строк', () => {
     expect(xl('СРЕДНЕЕ(H)', 'total')).toEqual(plain('AVERAGE(H!E$5:E$8)'));
     expect(xl('НОРМ(B)')).toEqual(plain('(B!E5-AVERAGE(B!E$5:E$8))/STDEV(B!E$5:E$8)'));
     expect(xl('МИНМАКС(B)')).toEqual(plain('(B!E5-MIN(B!E$5:E$8))/(MAX(B!E$5:E$8)-MIN(B!E$5:E$8))'));
+  });
+  test('строки без торговли не входят в среднее и медиану', () => {
+    // В 2021 году у KAZ ноль
+    expect(xl('СРЕДНЕЕ(A)', 'total', 0)).toEqual(array(`AVERAGE(IF('Данные A'!C$5:C$8<>0,'Данные A'!C$5:C$8,""))`));
+    expect(xl('СРЕДНЕЕ(A)', 'total', 2)).toEqual(plain("AVERAGE('Данные A'!E$5:E$8)"));
+    expect(xl('СУММА(A+1)', 'total', 0)).toEqual(array(`SUM(IF('Данные A'!C$5:C$8<>0,'Данные A'!C$5:C$8+1,""))`));
   });
   test('деление по строкам: нули в знаменателе пропускаются, формула массива', () => {
     expect(xl('СРЕДНЕЕ(B/S)', 'total')).toEqual(array('AVERAGE(IF(S!E$5:E$8<>0,B!E$5:E$8/S!E$5:E$8,""))'));

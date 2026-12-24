@@ -6,7 +6,7 @@ import { NotAvailable, type Store } from './data/store';
 import { capital, count, fmt, NBSP } from './format';
 import { explain, symbolic, type Explained } from './lang/explain';
 import { runModel } from './model';
-import { sheetNotes } from './notes';
+import { cutOff, sheetNotes } from './notes';
 import type { ColumnsResult, Method, Note, Outcome, StepInfo, TableResult } from './outcome';
 import type { Params, Recipe, Sheet, TradeBlock } from './recipe';
 import { sheetCountries, runSheet } from './sheet';
@@ -93,7 +93,7 @@ async function fromSheet(store: Store, sheet: Sheet, about: { title: string; ind
         limits: [],
         refs: [],
       };
-  const said = ind?.say?.({ table }, p!) ?? sayTable(table);
+  const said = ind?.say?.({ table }, p!) ?? sayTable(table, await cutOff(store, run));
   return {
     sheet,
     run,

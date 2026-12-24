@@ -1,9 +1,9 @@
-import { width, type Gap, type Val } from './data/grid';
+import { width, type Gap, type Grid, type Val } from './data/grid';
 import { readMacroIndex } from './data/macro';
 import type { Store } from './data/store';
 import { loadTrade, readMeta, readReporting, type OneFlow, type Reporting } from './data/trade';
 import { and, count, NBSP, years as spans } from './format';
-import type { Node } from './lang';
+import { refs, type Node } from './lang';
 import type { Note } from './outcome';
 import type { Sheet, TradeBlock } from './recipe';
 import { BY_CODE, BY_ISO, country, countryLabel, expandCountries, FOCUS } from './refs';
@@ -35,7 +35,7 @@ interface Input {
   nodes: Node[];
 }
 
-const NOTES: ((x: Input) => Note[] | Promise<Note[]>)[] = [empty, missing, mirrored, holes, incomplete, versions, smallBase, reexport, macroHoles, few, mixedPrices, unitPrices, unions, sides, lastIsPreliminary];
+const NOTES: ((x: Input) => Note[] | Promise<Note[]>)[] = [empty, missing, mirrored, holes, incomplete, versions, smallBase, reexport, macroHoles, few, mixedPrices, unitPrices, halfWeighed, weightCover, unions, sides, lastIsPreliminary];
 
 export async function sheetNotes(store: Store, sheet: Sheet, run: SheetRun): Promise<Note[]> {
   const [meta, reporting] = await Promise.all([readMeta(store), readReporting(store)]);
@@ -153,15 +153,32 @@ async function incomplete(x: Input): Promise<Note[]> {
 
 /** Сколько приходилось на выпавших партнёров в последний год, когда о них ещё было известно. */
 async function before(x: Input, b: TradeBlock, list: Gap[]): Promise<string | null> {
+  const got = await lost(x.store, b, x.run.runs[0]?.id, list);
+  if (!got || got.share < 0.001) return null;
+  return ` В ${got.year} году на ${list.length > 1 ? 'них' : /[ая]$|ь$/.test(countryLabel(list[0].partner)) ? 'неё' : 'него'} приходилось ${show(got.share, { k: 'share' })} ${b.flow === 'x' ? 'экспорта' : 'импорта'}.`;
+}
+
+async function lost(store: Store, b: TradeBlock, me: string | undefined, list: Gap[]): Promise<{ year: number; share: number } | null> {
   const year = Math.min(...list.flatMap((g) => g.years)) - 1;
-  const meta = await readMeta(x.store);
-  const me = x.run.runs[0]?.id;
+  const meta = await readMeta(store);
   if (!me || year < meta.years[0] || b.products.length || b.exceptProducts.length || b.weight || (b.flow !== 'x' && b.flow !== 'm')) return null;
-  const g = await loadTrade(x.store, { ...b, by: 'partner', partners: [], exceptPartners: [] }, { me, years: [year, year] });
+  const g = await loadTrade(store, { ...b, by: 'partner', partners: [], exceptPartners: [], weighed: undefined }, { me, years: [year, year] });
   const all = g.y.reduce((s, v) => s + (v || 0), 0);
   const gone = g.items.reduce((s, i, n) => s + (list.some((h) => h.partner === i.id) ? g.y[n] || 0 : 0), 0);
-  if (!(all > 0) || gone / all < 0.001) return null;
-  return ` В ${year} году на ${list.length > 1 ? 'них' : /[ая]$|ь$/.test(countryLabel(list[0].partner)) ? 'неё' : 'него'} приходилось ${show(gone / all, { k: 'share' })} ${b.flow === 'x' ? 'экспорта' : 'импорта'}.`;
+  return all > 0 ? { year, share: gone / all } : null;
+}
+
+/** Страны, у которых пропал крупный партнёр: их последние годы нельзя сравнивать с прежними и называть это снижением. */
+export async function cutOff(store: Store, run: SheetRun): Promise<Set<string>> {
+  const b = run.blocks.find((t): t is TradeBlock => t.kind === 'trade' && t.who === 'this');
+  if (!b || run.runs.length < 2) return new Set();
+  const found = await Promise.all(
+    run.runs.map(async (r) => {
+      const list = run.gaps.filter((g) => g.hidden && g.who === r.id);
+      return list.length && ((await lost(store, b, r.id, list))?.share ?? 0) >= 0.1 ? [r.id] : [];
+    }),
+  );
+  return new Set(found.flat());
 }
 
 /** Одна и та же торговля в BACI по кодам 2012 и 2017 годов может отличаться в разы: CEPII сводит отчёты заново для каждой версии. */
@@ -273,6 +290,45 @@ function unitPrices(x: Input): Note[] {
   const index = calls(x, ['ФИШЕР', 'ЛАСПЕЙРЕС', 'ПААШЕ', 'ФИЗОБЪЁМ']).length > 0;
   if (!index && x.run.table.unit.k !== 'price' && !x.run.runs.some((r) => [...r.memo.values()].some((v: Val) => v.unit.k === 'price'))) return [];
   return [info('Цена здесь это средняя цена килограмма', 'Внутри одного кода лежат разные товары, поэтому она меняется и от смены ассортимента, а не только от подорожания.')];
+}
+
+/** Стоимость всех поставок делят на вес, который известен не у всех: цена выходит завышенной. */
+function halfWeighed(x: Input): Note[] {
+  const tons = new Set(x.trade.filter((b) => b.weight).map((b) => b.id.toUpperCase()));
+  const all = new Set(x.trade.filter((b) => !b.weight && !b.weighed).map((b) => b.id.toUpperCase()));
+  const bad = new Set<string>();
+  const take = (value: Node, weight: Node) => {
+    const [v, q] = [[...refs(value)], [...refs(weight)]];
+    if (q.length && q.every((i) => tons.has(i))) v.filter((i) => all.has(i)).forEach((i) => bad.add(i));
+  };
+  for (const n of x.nodes)
+    walk(n, (k) => {
+      if (k.t === 'bin' && k.op === '/') take(k.a, k.b);
+      if (k.t === 'call' && ['ФИШЕР', 'ЛАСПЕЙРЕС', 'ПААШЕ', 'ФИЗОБЪЁМ', 'СОПОСТ'].includes(k.f)) take(k.args[0], k.args[1]);
+    });
+  if (!bad.size) return [];
+  const names = and([...bad]);
+  return [warn('Цена может быть завышена', `В ${bad.size > 1 ? 'блоках' : 'блоке'} ${names} стоимость всех поставок, а вес известен только у части. Выберите там «В долларах, где известен вес».`)];
+}
+
+/** Какая часть стоимости попала в расчёт, если для него нужен вес. */
+function weightCover(x: Input): Note[] {
+  const list = x.run.runs.flatMap((r) =>
+    x.trade.flatMap((b) => {
+      const g = r.env[b.id.toUpperCase()] as Grid;
+      if (!g.cover) return [];
+      return g.axis.labels.flatMap((year, t) => (g.cover![1][t] > 0 ? [{ who: r.label, year, share: g.cover![0][t] / g.cover![1][t], tons: !!b.weight }] : []));
+    }),
+  );
+  if (!list.length) return [];
+  const worst = list.reduce((a, b) => (b.share < a.share ? b : a));
+  if (worst.share > 0.99) return [];
+  const last = list.filter((r) => r.who === worst.who).at(-1)!;
+  const pct = (n: number) => value(n * 100, { k: 'percent' });
+  const where = `${x.run.runs.length > 1 ? `${worst.who}, ` : ''}${worst.year}${NBSP}год`;
+  const rest = last.year === worst.year ? '' : ` В ${last.year} году доля ${pct(last.share)}.`;
+  const what = x.trade.some((b) => b.weighed) ? 'Цены посчитаны только по таким поставкам.' : 'Поэтому тонн здесь меньше, чем было на самом деле.';
+  return [(worst.share < 0.9 ? warn : info)('Вес известен не у всех поставок', `Хуже всего ${where}: вес есть у поставок на ${pct(worst.share)} стоимости.${rest} ${what}`)];
 }
 
 function mixedPrices(x: Input): Note[] {

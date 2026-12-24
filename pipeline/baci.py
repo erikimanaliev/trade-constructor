@@ -89,7 +89,7 @@ def load(con: duckdb.DuckDBPyConnection, src: str) -> None:
     con.execute(
         f"""create table b as
         select (t-{BASE_YEAR})::utinyint t, i::usmallint i, j::usmallint j, k::integer k,
-               (k::integer//10000)::utinyint h, v, coalesce(q,0) q
+               (k::integer//10000)::utinyint h, v, q
         from ({src}) where v is not null"""
     )
 
@@ -100,21 +100,32 @@ def put(con, sql: str, path: Path) -> None:
 
 
 def slices(con, out: Path, focus: dict[int, str], names: dict[int, str]) -> int:
-    """Режет торговлю выбранных стран. Стоимость в тысячах долларов, вес в тоннах."""
+    """Режет торговлю выбранных стран. Стоимость в тысячах долларов, вес в тоннах.
+
+    У части записей BACI веса нет. Цену килограмма считают только по записям с весом, поэтому их стоимость
+    лежит отдельно: w со стоимостью и q с весом относятся к одним и тем же записям, u это стоимость остальных.
+    Ничего не округляем и мелкие потоки не выбрасываем: иначе число товаров и цены зависели бы от того, из какого куска их взяли.
+    """
     count = 0
     for code, iso in focus.items():
         for flow, me, other in (("x", "i", "j"), ("m", "j", "i")):
             root = out / "f" / iso / flow
             con.execute(f"create or replace temp table s as select k,h,t,{other} p,v,q from b where {me}={code}")
-            put(con, "select k,t,round(sum(v))::integer v,round(sum(q))::integer q,count(*)::usmallint n from s group by all having sum(v)>=0.5 order by k,t", root / "products.parquet")
-            put(con, "select p,t,round(sum(v))::integer v,count(*)::integer n from s group by all having sum(v)>=0.5 order by p,t", root / "partners.parquet")
-            put(con, "select p,h,t,round(sum(v))::integer v,count(*)::usmallint n from s group by all having sum(v)>=0.5 order by h,p,t", root / "partners-hs2.parquet")
-            count += 3
+            put(con, "select k,t,sum(v)::float v,count(*)::usmallint n from s group by all order by k,t", root / "products.parquet")
+            put(
+                con,
+                """select k,t,coalesce(sum(v) filter(where q>0),0)::float w,coalesce(sum(q),0)::float q,coalesce(sum(v) filter(where q is null or q=0),0)::float u
+                from s group by all order by k,t""",
+                root / "weights.parquet",
+            )
+            put(con, "select p,t,sum(v)::float v,count(*)::integer n from s group by all order by p,t", root / "partners.parquet")
+            put(con, "select p,h,t,sum(v)::float v,count(*)::usmallint n from s group by all order by h,p,t", root / "partners-hs2.parquet")
+            count += 4
             for (h,) in con.execute("select distinct h from s order by 1").fetchall():
-                put(con, f"select k,p,t,round(v)::integer v from s where h={h} and v>=0.5 order by k,p,t", root / "h" / f"{h:02d}.parquet")
+                put(con, f"select k,p,t,v::float v from s where h={h} order by k,p,t", root / "h" / f"{h:02d}.parquet")
                 count += 1
             for (p,) in con.execute("select distinct p from s order by 1").fetchall():
-                put(con, f"select k,t,round(v)::integer v,round(q)::integer q from s where p={p} and v>=0.5 order by k,t", root / "p" / f"{names[p]}.parquet")
+                put(con, f"select k,t,v::float v,coalesce(q,0)::float q from s where p={p} order by k,t", root / "p" / f"{names[p]}.parquet")
                 count += 1
     return count
 
@@ -129,11 +140,10 @@ def broad_case(broad: list[dict]) -> str:
 
 
 def world(con, out: Path, years: list[int], broad: list[dict]) -> int:
-    put(con, "select k,t,round(sum(v))::bigint v from b group by all order by k,t", out / "w" / "products.parquet")
-    put(con, "select i,h,t,round(sum(v))::integer v from b group by all having sum(v)>=0.5 order by h,i,t", out / "w" / "exporters-hs2.parquet")
-    put(con, "select j,h,t,round(sum(v))::integer v from b group by all having sum(v)>=0.5 order by h,j,t", out / "w" / "importers-hs2.parquet")
+    put(con, "select k,t,sum(v)::float v from b group by all order by k,t", out / "w" / "products.parquet")
+    put(con, "select i,h,t,sum(v)::float v from b group by all order by h,i,t", out / "w" / "exporters-hs2.parquet")
+    put(con, "select j,h,t,sum(v)::float v from b group by all order by h,j,t", out / "w" / "importers-hs2.parquet")
     for y in years:
-        # Здесь не округляем: в логарифмах важны и потоки меньше тысячи долларов
         put(con, f"select i,j,{broad_case(broad)} g,sum(v)::float v from b where t={y - BASE_YEAR} group by all order by i,j,g", out / "w" / "matrix" / f"{y}.parquet")
     return 3 + len(years)
 

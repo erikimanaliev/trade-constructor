@@ -1,7 +1,7 @@
-import { width, type Val } from '../data/grid';
+import { alive, width, type Val } from '../data/grid';
 import { combine, NUM, type Unit } from '../unit';
 import { FormulaError } from './error';
-import { along, collapse, map, NO_ITEMS_HINT, overTime, present, zip } from './ops';
+import { along, collapse, map, NO_ITEMS_HINT, overTime, present, single, zip } from './ops';
 
 /** Функции языка формул. Отсюда же берутся подсказки, справка и шаблоны формул Excel. */
 export type Group = 'rows' | 'time' | 'conc' | 'price' | 'math';
@@ -76,6 +76,11 @@ const known = (f: (x: number[]) => number) => (col: number[]) => {
   const x = present(col);
   return x.length ? f(x) : NaN;
 };
+/** Сумма и число строк. Если торговли за период не было совсем, это ноль, а не пропуск. */
+const tally = (f: (x: number[]) => number) => (col: number[], _: number, rest: number) => {
+  const x = present(col);
+  return x.length ? f(x) : col.length ? NaN : 0 * rest;
+};
 /** Доли положительных строк в их сумме. */
 const shares = (f: (s: number[], n: number) => number) => (col: number[]) => {
   const x = col.filter((v) => v > 0);
@@ -87,9 +92,9 @@ export const herfindahl = (s: number[]) => sum(s.map((v) => v * v));
 export const entropy = (s: number[]) => -sum(s.map((v) => (v > 0 ? v * Math.log(v) : 0)));
 
 /** Один аргумент сворачивает строки, несколько аргументов сравниваются поэлементно, как в Excel. */
-const pooled = (f: string, how: (x: number[]) => number) => (a: Arg[]) => {
+const pooled = (f: string, how: (x: number[]) => number, fold: typeof tally = known) => (a: Arg[]) => {
   const v = a.map((x) => table(x, f));
-  return v.length > 1 ? zip(v, (...x) => (x.some(Number.isNaN) ? NaN : how(x)), v[0].unit) : v[0].dim === 'total' ? v[0] : collapse(v[0], known(how), v[0].unit);
+  return v.length > 1 ? zip(v, (...x) => (x.some(Number.isNaN) ? NaN : how(x)), v[0].unit) : v[0].dim === 'total' ? v[0] : collapse(v[0], fold(how), v[0].unit);
 };
 
 const lagOf = (v: Val) => (v.axis.kind === 'month' ? 12 : 1);
@@ -147,10 +152,10 @@ const priceIndex = (name: string, kind: 'L' | 'P' | 'F') => (a: Arg[]): Val => {
   const v = rows(a[0], name);
   const links = priceLinks(v, rows(a[1], name), kind, one(a[2], Infinity, name));
   let level = 100;
-  return { ...collapse(v, () => 0, { k: 'index' }), y: Float64Array.from(links, (l, t) => (t ? (level *= l.link) : 100)) };
+  return single(v.axis, Float64Array.from(links, (l, t) => (t ? (level *= l.link) : 100)), { k: 'index' });
 };
 
-const agg = (name: string, f: (col: number[]) => number, unit?: Unit) => (a: Arg[]) => {
+const agg = (name: string, f: ReturnType<typeof tally>, unit?: Unit) => (a: Arg[]) => {
   const v = rows(a[0], name);
   return collapse(v, f, unit ?? v.unit);
 };
@@ -175,21 +180,30 @@ const math = (name: string, f: (x: number) => number, unit: Unit | 'same') => (a
 };
 
 export const FUNCTIONS: Fn[] = [
-  { name: 'СУММА', alias: ['SUM'], group: 'rows', sign: 'СУММА(A)', what: 'Складывает строки: всех партнёров или все товары. Несколько блоков складывает поэлементно.', min: 1, max: 9, run: pooled('СУММА', sum) },
+  { name: 'СУММА', alias: ['SUM'], group: 'rows', sign: 'СУММА(A)', what: 'Складывает строки: всех партнёров или все товары. Несколько блоков складывает поэлементно.', min: 1, max: 9, run: pooled('СУММА', sum, tally) },
   { name: 'ДОЛЯ', alias: ['SHARE'], group: 'rows', sign: 'ДОЛЯ(A; [B])', what: 'Доля каждой строки в сумме строк. Со вторым блоком: доля A в B.', min: 1, max: 2, run: (a) => {
     const v = table(a[0], 'ДОЛЯ');
-    return zip([v, a[1] === undefined ? collapse(rows(v, 'ДОЛЯ'), known(sum), v.unit) : table(a[1], 'ДОЛЯ')], (x, y) => (y === 0 ? NaN : x / y), { k: 'share' });
+    return zip([v, a[1] === undefined ? collapse(rows(v, 'ДОЛЯ'), tally(sum), v.unit) : table(a[1], 'ДОЛЯ')], (x, y) => (y === 0 ? NaN : x / y), { k: 'share' });
   } },
-  { name: 'СРЕДНЕЕ', alias: ['AVERAGE', 'СРЗНАЧ', 'MEAN'], group: 'rows', sign: 'СРЕДНЕЕ(A)', what: 'Среднее по строкам, а для нескольких блоков среднее между ними.', min: 1, max: 9, run: pooled('СРЕДНЕЕ', mean) },
-  { name: 'МЕДИАНА', alias: ['MEDIAN'], group: 'rows', sign: 'МЕДИАНА(A)', what: 'Середина ряда: половина строк больше, половина меньше.', min: 1, max: 9, run: pooled('МЕДИАНА', median) },
-  { name: 'МИН', alias: ['MIN'], group: 'rows', sign: 'МИН(A; [B])', what: 'Наименьшая строка. С двумя блоками выбирает меньшее в каждой клетке.', min: 1, max: 9, run: pooled('МИН', (x) => Math.min(...x)) },
+  { name: 'СРЕДНЕЕ', alias: ['AVERAGE', 'СРЗНАЧ', 'MEAN'], group: 'rows', sign: 'СРЕДНЕЕ(A)', what: 'Среднее по строкам, где в этом году есть торговля. Для нескольких блоков среднее между ними.', min: 1, max: 9, run: pooled('СРЕДНЕЕ', mean) },
+  { name: 'МЕДИАНА', alias: ['MEDIAN'], group: 'rows', sign: 'МЕДИАНА(A)', what: 'Середина ряда: половина строк больше, половина меньше. Строки без торговли в этом году не считаются.', min: 1, max: 9, run: pooled('МЕДИАНА', median) },
+  { name: 'МИН', alias: ['MIN'], group: 'rows', sign: 'МИН(A; [B])', what: 'Наименьшая строка из тех, где торговля есть. С двумя блоками выбирает меньшее в каждой клетке.', min: 1, max: 9, run: pooled('МИН', (x) => Math.min(...x)) },
   { name: 'МАКС', alias: ['MAX'], group: 'rows', sign: 'МАКС(A; [B])', what: 'Наибольшая строка. С двумя блоками выбирает большее в каждой клетке.', min: 1, max: 9, run: pooled('МАКС', (x) => Math.max(...x)) },
-  { name: 'СТОТКЛ', alias: ['STDEV', 'STD'], group: 'rows', sign: 'СТОТКЛ(A)', what: 'Стандартное отклонение по строкам: насколько они разбросаны.', min: 1, max: 1, run: agg('СТОТКЛ', known(std)) },
-  { name: 'СЧЁТ', alias: ['COUNT', 'СЧЕТ'], group: 'rows', sign: 'СЧЁТ(A)', what: 'Сколько строк больше нуля: например, сколько товаров страна реально вывозит.', min: 1, max: 1, run: agg('СЧЁТ', known((c) => c.filter((x) => x > 0).length), { k: 'count' }) },
+  { name: 'СТОТКЛ', alias: ['STDEV', 'STD'], group: 'rows', sign: 'СТОТКЛ(A)', what: 'Стандартное отклонение по строкам, где есть торговля: насколько они разбросаны.', min: 1, max: 1, run: agg('СТОТКЛ', known(std)) },
+  { name: 'СЧЁТ', alias: ['COUNT', 'СЧЕТ'], group: 'rows', sign: 'СЧЁТ(A)', what: 'Сколько строк больше нуля: например, сколько товаров страна реально вывозит.', min: 1, max: 1, run: agg('СЧЁТ', tally((c) => c.filter((x) => x > 0).length), { k: 'count' }) },
   { name: 'РАНГ', alias: ['RANK'], group: 'rows', sign: 'РАНГ(A)', what: 'Место строки по убыванию: у самой большой ранг 1.', min: 1, max: 1, run: (a) => {
     const v = rows(a[0], 'РАНГ');
     const w = width(v);
-    return { ...v, unit: { k: 'count' }, fill: NaN, y: v.y.map((x, n) => (Number.isNaN(x) ? NaN : v.items.reduce((s, _, i) => s + (v.y[i * w + (n % w)] > x ? 1 : 0), 1))) };
+    // Место это число живых строк, которые больше, плюс один
+    const above = v.axis.labels.map((_, t) => {
+      const col = present(v.items.map((_, i) => (alive(v, i * w + t) ? v.y[i * w + t] : NaN))).sort((x, y) => y - x);
+      return (x: number) => {
+        let [lo, hi] = [0, col.length];
+        while (lo < hi) col[(lo + hi) >> 1] > x ? (lo = ((lo + hi) >> 1) + 1) : (hi = (lo + hi) >> 1);
+        return Number.isNaN(x) ? NaN : lo + 1;
+      };
+    });
+    return { ...v, unit: { k: 'count' }, y: v.y.map((x, k) => above[k % w](x)), rest: v.rest.map((x, t) => above[t](x)), on: Uint8Array.from(v.y, (_, k) => +alive(v, k)) };
   } },
   { name: 'НОРМ', alias: ['ZSCORE', 'ZОЦЕНКА'], group: 'rows', sign: 'НОРМ(A)', what: 'Сколько стандартных отклонений от среднего по строкам. Удобно складывать разные показатели в один индекс.', min: 1, max: 1, run: (a) => {
     const v = rows(a[0], 'НОРМ');
@@ -257,11 +271,9 @@ export const FUNCTIONS: Fn[] = [
     const X = zip([x, y], (p, q) => (Number.isNaN(q) ? NaN : p), NUM);
     const Y = zip([x, y], (p, q) => (Number.isNaN(p) ? NaN : q), NUM);
     const w = width(X);
-    let i = -1;
-    return overTime(X, (r) => {
-      i++;
+    return overTime(X, (r, i) => {
       const p = present(r);
-      const q = present(Y.y.subarray(i * w, (i + 1) * w));
+      const q = present(i < 0 ? Y.rest : Y.y.subarray(i * w, (i + 1) * w));
       if (p.length < 3) return NaN;
       const [mp, mq] = [mean(p), mean(q)];
       return sum(p.map((v, n) => (v - mp) * (q[n] - mq))) / Math.sqrt(sum(p.map((v) => (v - mp) ** 2)) * sum(q.map((v) => (v - mq) ** 2)));
@@ -273,10 +285,13 @@ export const FUNCTIONS: Fn[] = [
     const how = typeof a[1] === 'string' && /^ср/i.test(a[1]) ? mean : sum;
     const years = [...new Set(v.axis.labels.map((l) => l.slice(0, 4)))];
     const w = width(v);
-    return { ...v, axis: { kind: 'year', labels: years }, fill: v.fill, y: Float64Array.from(v.items.flatMap((_, i) => years.map((y) => {
-      const x = v.axis.labels.flatMap((l, t) => (l.startsWith(y) ? [v.y[i * w + t]] : []));
+    const axis = { kind: 'year' as const, labels: years };
+    const yearly = (r: Float64Array) => years.map((y) => {
+      const x = Array.from(r).filter((_, t) => v.axis.labels[t].startsWith(y));
       return x.length === 12 ? how(x) : NaN;
-    }))) };
+    });
+    const rest = Float64Array.from(yearly(v.rest));
+    return v.dim === 'total' ? single(axis, rest, v.unit) : { axis, dim: v.dim, items: v.items, unit: v.unit, rest, y: Float64Array.from(v.items.flatMap((_, i) => yearly(v.y.subarray(i * w, (i + 1) * w)))) };
   } },
 
   { name: 'HHI', alias: ['ХХИ'], group: 'conc', sign: 'HHI(A)', what: 'Индекс Херфиндаля-Хиршмана от 0 до 10 000: сумма квадратов долей в процентах.', min: 1, max: 1, run: agg('HHI', shares((s) => herfindahl(s) * 10000), { k: 'hhi' }) },
@@ -289,18 +304,18 @@ export const FUNCTIONS: Fn[] = [
   { name: 'ДЖИНИ', alias: ['GINI'], group: 'conc', sign: 'ДЖИНИ(A; [n])', what: 'Коэффициент Джини: 0 при равных долях, ближе к 1 при сильном неравенстве.', min: 1, max: 2, run: sized('ДЖИНИ', gini, NUM) },
   { name: 'ЭНТРОПИЯ', alias: ['ENTROPY', 'ШЕННОН'], group: 'conc', sign: 'ЭНТРОПИЯ(A)', what: 'Энтропия Шеннона: чем больше, тем разнообразнее торговля.', min: 1, max: 1, run: agg('ЭНТРОПИЯ', shares(entropy), NUM) },
 
-  { name: 'ФИШЕР', alias: ['FISHER'], group: 'price', sign: 'ФИШЕР(V; Q; [5])', what: 'Индекс цен Фишера: V это стоимость по товарам, Q это вес. Первый период равен 100. Третье число отсекает товары, чья цена скачет сильнее, чем в столько раз.', min: 2, max: 3, run: priceIndex('ФИШЕР', 'F') },
+  { name: 'ФИШЕР', alias: ['FISHER'], group: 'price', sign: 'ФИШЕР(V; Q; [5])', what: 'Индекс цен Фишера. V это стоимость по товарам в долларах, где известен вес, Q это вес в тоннах. Первый период равен 100. Третье число отсекает товары, чья цена скачет сильнее, чем в столько раз.', min: 2, max: 3, run: priceIndex('ФИШЕР', 'F') },
   { name: 'ЛАСПЕЙРЕС', alias: ['LASPEYRES'], group: 'price', sign: 'ЛАСПЕЙРЕС(V; Q; [5])', what: 'Индекс цен с весами прошлого периода.', min: 2, max: 3, run: priceIndex('ЛАСПЕЙРЕС', 'L') },
   { name: 'ПААШЕ', alias: ['PAASCHE'], group: 'price', sign: 'ПААШЕ(V; Q; [5])', what: 'Индекс цен с весами текущего периода.', min: 2, max: 3, run: priceIndex('ПААШЕ', 'P') },
-  { name: 'ФИЗОБЪЁМ', alias: ['VOLUME', 'ФИЗОБЪЕМ'], group: 'price', sign: 'ФИЗОБЪЁМ(V; Q; [5])', what: 'Индекс физического объёма: рост стоимости, очищенный от цен по Фишеру.', min: 2, max: 3, run: (a) => {
+  { name: 'ФИЗОБЪЁМ', alias: ['VOLUME', 'ФИЗОБЪЕМ'], group: 'price', sign: 'ФИЗОБЪЁМ(V; Q; [5])', what: 'Индекс физического объёма: рост стоимости V, очищенный от цен по Фишеру.', min: 2, max: 3, run: (a) => {
     const v = rows(a[0], 'ФИЗОБЪЁМ');
-    const level = zip([collapse(v, known(sum), v.unit), priceIndex('ФИЗОБЪЁМ', 'F')(a)], (x, p) => x / p, { k: 'index' });
+    const level = zip([collapse(v, tally(sum), v.unit), priceIndex('ФИЗОБЪЁМ', 'F')(a)], (x, p) => x / p, { k: 'index' });
     return along(level, (r, t) => (r[t] / r[0]) * 100);
   } },
   { name: 'СОПОСТ', alias: ['COVERAGE'], group: 'price', sign: 'СОПОСТ(V; Q; [5])', what: 'Какая часть стоимости попала в индекс цен: товары с известным весом в обоих периодах.', min: 2, max: 3, run: (a) => {
     const v = rows(a[0], 'СОПОСТ');
     const links = priceLinks(v, rows(a[1], 'СОПОСТ'), 'F', one(a[2], Infinity, 'СОПОСТ'));
-    return { ...collapse(v, () => 0, { k: 'share' }), y: Float64Array.from(links, (l) => l.covered) };
+    return single(v.axis, Float64Array.from(links, (l) => l.covered), { k: 'share' });
   } },
 
   { name: 'LN', alias: [], group: 'math', sign: 'LN(A)', what: 'Натуральный логарифм. От нуля и отрицательных чисел не считается.', min: 1, max: 1, run: math('LN', (x) => (x > 0 ? Math.log(x) : NaN), NUM) },

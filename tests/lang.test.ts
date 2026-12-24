@@ -9,13 +9,14 @@ const usd: Unit = { k: 'money', cur: 'usd' };
 function val(dim: Dimension, rows: Record<string, number[]>, extra: Partial<Val> = {}): Val {
   const ids = Object.keys(rows);
   const first = rows[ids[0]];
+  const y = Float64Array.from(ids.flatMap((id) => rows[id]));
   return {
     axis: { kind: 'year', labels: YEARS.slice(0, first.length) },
     dim,
     items: ids.map((id) => ({ id, label: id })),
-    y: Float64Array.from(ids.flatMap((id) => rows[id])),
+    y,
     unit: usd,
-    fill: 0,
+    rest: dim === 'total' ? y : new Float64Array(first.length),
     ...extra,
   };
 }
@@ -95,8 +96,9 @@ describe('действия с таблицами', () => {
 
 describe('функции по строкам', () => {
   test('итоги', () => {
-    expect(line('СРЕДНЕЕ(A)')).toEqual([16.666667, 16.666667, 26.666667, 26.666667]);
-    expect(line('МЕДИАНА(A)')).toEqual([10, 20, 30, 20]);
+    // В 2020 году нет торговли с KAZ, в 2022 с DEU: среднее по двум оставшимся
+    expect(line('СРЕДНЕЕ(A)')).toEqual([16.666667, 25, 26.666667, 40]);
+    expect(line('МЕДИАНА(A)')).toEqual([10, 25, 30, 40]);
     expect(line('МАКС(A)')).toEqual([30, 30, 30, 60]);
     expect(line('МИН(A; 15)', 'CHN')).toEqual([10, 15, 15, 15]);
     expect(line('СЧЁТ(A)')).toEqual([3, 2, 3, 2]);
@@ -115,6 +117,38 @@ describe('функции по строкам', () => {
     // Упорядочено 10, 10, 30: G = 2*(1*10+2*10+3*30)/(3*50) - 4/3
     expect(line('ДЖИНИ(A)')[0]).toBeCloseTo(240 / 150 - 4 / 3, 6);
     expect(line('РАНГ(A)', 'CHN')).toEqual([2, 2, 1, 1]);
+  });
+});
+
+describe('строки, которых в блоке нет, и пустые клетки', () => {
+  test('партнёр без торговли входит с нулевой долей, а не пропуском', () => {
+    // В A нет США: доля 0, и вся разница долей равна доле в B
+    expect(line('A/СУММА(A)', 'CHN')).toEqual([0.2, 0.4, 0.375, 0.75]);
+    expect(line('A/СУММА(A) - B/СУММА(B)', 'USA')).toEqual([-0.5, -0.5, -0.333333, -0.25]);
+    expect(line('(A/СУММА(A))/(B/СУММА(B))', 'USA')).toEqual([0, 0, 0, 0]);
+    expect(line('ДОЛЯ(A) - ДОЛЯ(B)', 'USA')).toEqual([-0.5, -0.5, -0.333333, -0.25]);
+    expect(line('СУММА(МОДУЛЬ(ДОЛЯ(A) - ДОЛЯ(B)))')[0]).toBeCloseTo(0.3 + 0.6 + 0.2 + 0.5, 6);
+  });
+  test('лаг и разность тоже знают про отсутствующие строки', () => {
+    expect(line('B - ЛАГ(A)', 'USA')).toEqual([null, 100, 100, 100]);
+    expect(line('МИН(МОДУЛЬ(РАЗНОСТЬ(A)); МОДУЛЬ(РАЗНОСТЬ(B)))', 'KAZ')).toEqual([null, 0, 0, 0]);
+    expect(line('РАНГ(A) + 0*B', 'USA')).toEqual([4, 3, 4, 3]);
+  });
+  test('ответ за год не зависит от того, какие ещё годы выбраны', () => {
+    // Те же данные за один 2022 год: DEU в них просто нет
+    const one = { A: val('partner', { CHN: [60], KAZ: [20] }), B: val('partner', { CHN: [300], USA: [100] }) };
+    for (const f of ['СРЕДНЕЕ(A)', 'МЕДИАНА(A)', 'МИН(A)', 'СТОТКЛ(A)', 'СЧЁТ(A)', 'СРЕДНЕЕ(ЕСЛИ(A>30; 1; 0))', 'СУММА(A+1)', 'МАКС(-A)', 'СУММА(МОДУЛЬ(ДОЛЯ(A)-ДОЛЯ(B)))']) {
+      const short = evaluate(parse(f), one).y[0];
+      expect([f, line(f)[3]]).toEqual([f, Math.round(short * 1e6) / 1e6]);
+    }
+  });
+  test('год совсем без торговли это ноль, а год без данных пропуск', () => {
+    const none = { A: val('product', { '27': [5, 0, NaN] }), Z: { ...val('product', { '27': [0, 0, 0] }), items: [], y: new Float64Array(0), rest: Float64Array.of(0, 0, NaN) } };
+    const of = (f: string) => Array.from(evaluate(parse(f), none).y, (x) => (Number.isNaN(x) ? null : x));
+    expect(of('СУММА(A)')).toEqual([5, 0, null]);
+    expect(of('СУММА(Z)')).toEqual([0, 0, null]);
+    expect(of('СЧЁТ(Z)')).toEqual([0, 0, null]);
+    expect(of('СРЕДНЕЕ(A)')).toEqual([5, null, null]);
   });
 });
 

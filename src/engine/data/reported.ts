@@ -2,7 +2,8 @@ import { and } from '../format';
 import { makeProductFilter } from '../products';
 import type { ReportedBlock } from '../recipe';
 import { BY_ISO, countryLabel, expandCountries, productLabel } from '../refs';
-import { TOTAL, TRADE, yearAxis, type Grid } from './grid';
+import { TOTAL, yearAxis, zeros, type Grid } from './grid';
+import { USD } from '../unit';
 import { monthGrid, monthIndex } from './series';
 import { LoadError, NotAvailable, type Store } from './store';
 import type { Ctx } from './trade';
@@ -89,14 +90,14 @@ export async function loadReported(store: Store, b: ReportedBlock, ctx: Ctx): Pr
   const lines = b.by === 'product' ? chapters.map((h) => line(goods[h])) : [detail || !goods.TOTAL ? sum(chapters) : line(goods.TOTAL)];
 
   if (b.freq === 'month') {
-    const grids = lines.map((v) => monthGrid({ from: axis[0], v }, ctx.years, TRADE.unit, 'Месячная отчётность'));
+    const grids = lines.map((v) => monthGrid({ from: axis[0], v }, ctx.years, USD, 'Месячная отчётность'));
     const w = grids[0]?.y.length ?? 0;
     const y = new Float64Array(w * lines.length);
     grids.forEach((g, i) => y.set(g.y, i * w));
-    return { axis: grids[0].axis, dim: b.by, items, y, ...TRADE, gaps: [], rows: y.length };
+    return { axis: grids[0].axis, dim: b.by, items, y, unit: USD, rest: b.by === 'total' ? y : zeros(y, w), gaps: [], rows: y.length };
   }
   const at = new Map(axis.map((l, t) => [Number(l), t]));
   const w = to - from + 1;
   const y = Float64Array.from({ length: lines.length * w }, (_, n) => lines[Math.floor(n / w)][at.get(from + (n % w)) ?? -1] ?? NaN);
-  return { axis: yearAxis(from, to), dim: b.by, items, y, ...TRADE, gaps: [], rows: y.length };
+  return { axis: yearAxis(from, to), dim: b.by, items, y, unit: USD, rest: b.by === 'total' ? y : zeros(y, w), gaps: [], rows: y.length };
 }

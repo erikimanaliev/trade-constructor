@@ -31,9 +31,9 @@ export interface Explained {
 /** Число в клетке (строка, период). NaN, если такой строки нет; null, если в таблице много строк, а нужна одна. */
 export function pick(v: Val, item: string, label: string): number | null {
   const r = v.dim === 'total' ? 0 : v.items.findIndex((i) => i.id === item);
-  if (r < 0) return item === 'total' ? null : v.fill;
   const c = v.axis.kind === 'none' ? 0 : v.axis.labels.indexOf(label);
-  return c < 0 ? NaN : v.y[r * width(v) + c];
+  if (r < 0 && item === 'total') return null;
+  return c < 0 ? NaN : r < 0 ? v.rest[c] : v.y[r * width(v) + c];
 }
 
 const LAGGED = new Set(['РОСТ', 'РАЗНОСТЬ', 'ЛАГ']);

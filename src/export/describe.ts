@@ -43,6 +43,7 @@ function trade(b: TradeBlock, me?: string): string {
   if (b.exceptProducts.length) parts.push(`без товаров: ${some(b.exceptProducts, goods, 5)}`);
   if (b.by === 'partner') parts.push('по партнёрам');
   if (b.by === 'product') parts.push(`по товарам, ${b.level} ${b.level === 6 ? 'знаков' : 'знака'} кода`);
+  if (b.weighed) parts.push('только поставки с известным весом');
   return parts.join('; ');
 }
 

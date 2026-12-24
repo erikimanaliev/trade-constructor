@@ -12,7 +12,7 @@ const val = (dim: Val['dim'], rows: Record<string, number[]>): Val => ({
   items: Object.keys(rows).map((id) => ({ id, label: `имя ${id}` })),
   y: Float64Array.from(Object.values(rows).flat()),
   unit: { k: 'money', cur: 'usd' },
-  fill: 0,
+  rest: dim === 'total' ? Float64Array.from(Object.values(rows).flat()) : new Float64Array(3),
 });
 const env: Env = {
   A: val('partner', { CHN: [20e6, 30e6, 60e6], DEU: [30e6, 30e6, 20e6], KAZ: [0, 20e6, 20e6] }),

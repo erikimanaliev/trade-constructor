@@ -138,7 +138,7 @@ function dataSheets(run: SheetRun, paper: Paper, used: Set<string>, cap: number)
         s.set(row, lead.length, { v: codeText(name.id), s: CODE });
         const r = at.get(x.id);
         for (let t = 0; t < w; t++) {
-          const y = r === undefined ? v.fill : v.y[r * w + t];
+          const y = r === undefined ? v.rest[t] : v.y[r * w + t];
           const c = lead.length + 1 + t;
           if (Number.isNaN(y)) {
             s.set(row, c, { v: r === undefined ? null : HOLE, s: EMPTY });
@@ -166,7 +166,7 @@ function dataSheets(run: SheetRun, paper: Paper, used: Set<string>, cap: number)
     Object.assign(s.opt, { filter: `A${TOP}:${addr(s.rows.length, last)}`, texts: textCells(lead.length, last, TOP, s.rows.length) });
     const hints = [
       calc ? (plain ? `${n(plain, 'клетка записана готовым числом', 'клетки записаны готовыми числами', 'клеток записаны готовыми числами')} (синие): в Excel нет подходящей функции или пересчёт занял бы слишком много времени.` : 'Числа считаются формулами по листам с данными.') : 'Синие числа это исходные данные: их можно менять, ответ пересчитается.',
-      !calc && v0.fill === 0 && !total ? 'Пустая клетка: торговли не было.' : '',
+      !calc && !total && v0.rest.includes(0) ? 'Пустая клетка: торговли не было.' : '',
       grey ? 'Серая клетка: данных нет.' : '',
     ];
     s.set(3, 1, { v: hints.filter(Boolean).join(' '), s: SUB });

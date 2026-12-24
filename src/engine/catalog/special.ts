@@ -1,4 +1,4 @@
-import { eq, frac, num, op, paren } from '../formula';
+import { eq, frac, num, op, paren, text } from '../formula';
 import type { Params, Sheet } from '../recipe';
 import { countryLabel } from '../refs';
 import { ALL, about, calc, COUNTRIES, goods, LEVEL, minus, ONE_SHEET, plus, PRODUCTS, r, span, times, total, trade, v, who, whose, YEARS } from './build';
@@ -78,7 +78,7 @@ export const SPECIAL_INDICATORS: Indicator[] = [
     when: 'Когда нужно складывать и сравнивать преимущества между странами, товарами и годами: у NRCA сумма по всем товарам и по всем странам равна нулю.',
     limits: ['Величина зависит от размера страны: у большой экономики отклонения крупнее.', ...COMMON],
     refs: ['yu2009'],
-    formula: eq(v('NRCA', 'ik'), paren(frac(v('X', 'ik'), v('X', 'w')), minus, frac(r(v('X', 'wk'), times, v('X', 'i')), r(v('X', 'w'), times, v('X', 'w')))), r(num('10 000'))),
+    formula: r(v('NRCA', 'ik'), op('='), paren(frac(v('X', 'ik'), v('X', 'w')), minus, frac(r(v('X', 'wk'), times, v('X', 'i')), r(v('X', 'w'), times, v('X', 'w')))), times, num('10 000')),
     where: WHERE,
     controls,
     defaults,
@@ -98,7 +98,7 @@ export const SPECIAL_INDICATORS: Indicator[] = [
     when: 'Когда важен вес товара: ARCA не раздувается у редких мелочей, в отличие от обычного RCA.',
     limits: ['Крупные товары почти всегда наверху: преимущество в нише здесь незаметно.', ...COMMON],
     refs: ['hoen2006'],
-    formula: eq(v('ARCA', 'ik'), paren(frac(v('X', 'ik'), v('X', 'i')), minus, frac(v('X', 'wk'), v('X', 'w'))), r(num('100'))),
+    formula: r(v('ARCA', 'ik'), op('='), paren(frac(v('X', 'ik'), v('X', 'i')), minus, frac(v('X', 'wk'), v('X', 'w'))), times, num('100')),
     where: WHERE,
     controls,
     defaults,
@@ -193,8 +193,8 @@ export const SPECIAL_INDICATORS: Indicator[] = [
     when: 'Когда специализацию страны нужно выразить одним числом и проследить во времени.',
     limits: ['Чем подробнее коды товаров, тем выше индекс. Сравнивайте только расчёты на одном уровне.', 'Показывает силу отличий, но не говорит, хороши они или плохи.', DETAIL],
     refs: ['krugman1991', 'unctaddiv'],
-    formula: r(v('K', 'i'), op('='), total('k', op('|'), frac(v('X', 'ik'), v('X', 'i')), minus, frac(v('X', 'wk'), v('X', 'w')), op('|'))),
-    where: [...WHERE, ['K_i', 'от 0 до 2. Индекс ЮНКТАД это половина K, от 0 до 1']],
+    formula: r(v('K', 'i'), op('='), total('k', op('|'), frac(v('X', 'ik'), v('X', 'i')), minus, frac(v('X', 'wk'), v('X', 'w')), op('|')), op(','), text('  '), v('S', 'i'), op('='), frac(v('K', 'i'), num('2'))),
+    where: [...WHERE, ['K_i', 'индекс Кругмана, от 0 до 2'], ['S_i', 'индекс ЮНКТАД, от 0 до 1']],
     controls: [COUNTRIES('Страны', 12), LEVEL(2, 4, 6), YEARS, { k: 'variant', step: 'calc', label: 'Какой индекс', options: [{ id: 'unctad', label: 'ЮНКТАД, от 0 до 1', what: 'Половина суммы различий' }, { id: 'krugman', label: 'Кругмана, от 0 до 2', what: 'Сумма различий' }] }],
     defaults: { countries: ['RUS', 'KAZ', 'BLR', 'UZB', 'KGZ', 'ARM', 'CHN'], years: ALL, level: 4, variant: 'unctad' },
     chart: 'line',

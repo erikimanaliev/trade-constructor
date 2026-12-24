@@ -1,7 +1,7 @@
 import type { Columns, Store } from '@/engine/data/store';
 import { BROADS, COUNTRIES } from '@/engine/refs';
 
-/** Крошечная торговля для проверок: ответы можно посчитать на бумаге. [экспортёр, импортёр, товар, год, тыс. $, тонны] */
+/** Крошечная торговля для проверок: ответы можно посчитать на бумаге. [экспортёр, импортёр, товар, год, тыс. $, тонны; 0 тонн значит, что вес неизвестен] */
 export type Row = [string, string, number, number, number, number];
 
 export const CODES: Record<string, number> = { RUS: 643, CHN: 156, KGZ: 417, KAZ: 398, BLR: 112, DEU: 276, USA: 842, ARM: 51 };
@@ -24,23 +24,24 @@ export const ROWS: Row[] = [
   ['BLR', 'RUS', 40610, 2012, 500, 100],
 ];
 
-type Agg = Map<string, { key: number[]; v: number; q: number; n: number }>;
+type Agg = Map<string, { key: number[]; v: number; q: number; n: number; w: number; u: number }>;
 
 function sum(rows: Row[], key: (r: Row) => number[]): Agg {
   const m: Agg = new Map();
   for (const r of rows) {
     const k = key(r);
     const id = k.join('|');
-    const c = m.get(id) ?? { key: k, v: 0, q: 0, n: 0 };
+    const c = m.get(id) ?? { key: k, v: 0, q: 0, n: 0, w: 0, u: 0 };
     c.v += r[4];
     c.q += r[5];
+    c[r[5] ? 'w' : 'u'] += r[4];
     c.n += 1;
     m.set(id, c);
   }
   return m;
 }
 
-function columns(agg: Agg, names: string[], extra: ('q' | 'n')[] = []): Columns {
+function columns(agg: Agg, names: string[], extra: ('q' | 'n' | 'w' | 'u')[] = []): Columns {
   const list = [...agg.values()];
   const out: Columns = {};
   names.forEach((n, i) => (out[n] = Int32Array.from(list, (c) => c.key[i])));
@@ -76,7 +77,8 @@ export function miniFiles(rows: Row[] = ROWS): Map<string, Columns | object> {
       const mine = rows.filter((r) => (flow === 'x' ? r[0] : r[1]) === iso);
       const other = (r: Row) => (flow === 'x' ? r[1] : r[0]);
       const dir = `baci/f/${iso}/${flow}`;
-      f.set(`${dir}/products.parquet`, columns(sum(mine, (r) => [r[2], t(r[3])]), ['k', 't'], ['q', 'n']));
+      f.set(`${dir}/products.parquet`, columns(sum(mine, (r) => [r[2], t(r[3])]), ['k', 't'], ['n']));
+      f.set(`${dir}/weights.parquet`, columns(sum(mine, (r) => [r[2], t(r[3])]), ['k', 't'], ['w', 'q', 'u']));
       f.set(`${dir}/partners.parquet`, columns(sum(mine, (r) => [CODES[other(r)], t(r[3])]), ['p', 't'], ['n']));
       f.set(`${dir}/partners-hs2.parquet`, columns(sum(mine, (r) => [CODES[other(r)], h(r[2]), t(r[3])]), ['p', 'h', 't']));
       for (const c of new Set(mine.map((r) => h(r[2]))))

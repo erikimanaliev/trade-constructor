@@ -1,4 +1,4 @@
-import { USD, type Unit } from '../unit';
+import type { Unit } from '../unit';
 
 /**
  * Таблица «строки × периоды», которой обмениваются все шаги.
@@ -35,8 +35,10 @@ export interface Val {
   /** items × axis, построчно */
   y: Float64Array;
   unit: Unit;
-  /** Чем считать строку, которой нет в этой таблице: ноль для торговли, NaN для остального */
-  fill: number;
+  /** Значения для любой строки, которой в таблице нет: ноль для торговли, пропуск для остального. У итога это он сам */
+  rest: Float64Array;
+  /** Есть ли в клетке торговля. Пустые клетки не входят в среднее, медиану и минимум: иначе ответ зависел бы от выбранных лет */
+  on?: Uint8Array;
 }
 
 export interface Grid extends Val {
@@ -46,6 +48,8 @@ export interface Grid extends Val {
   rows: number;
   /** false: сложены готовые суммы, и число исходных записей неизвестно */
   counted?: boolean;
+  /** Сколько стоили по годам поставки с известным весом и все отобранные поставки. Есть только у блоков, где нужен вес */
+  cover?: [Float64Array, Float64Array];
 }
 
 export const yearAxis = (from: number, to: number): Axis => ({
@@ -56,10 +60,17 @@ export const yearAxis = (from: number, to: number): Axis => ({
 export const NO_AXIS: Axis = { kind: 'none', labels: [''] };
 export const TOTAL: Item[] = [{ id: 'total', label: 'Всего' }];
 
-/** Общие поля торговой таблицы: деньги в тысячах долларов, отсутствие строки значит ноль. */
-export const TRADE = { unit: USD, fill: 0 } as const;
-
 export const width = (g: Val) => g.axis.labels.length;
+
+/** Строка для товара или партнёра без торговли: ноль, но пропуск в те периоды, о которых не известно ничего. */
+export const zeros = (y: Float64Array, w: number): Float64Array =>
+  Float64Array.from({ length: w }, (_, t) => {
+    for (let k = t; k < y.length; k += w) if (!Number.isNaN(y[k])) return 0;
+    return NaN;
+  });
+
+/** Считать ли клетку k: пустая ничем не отличается от строки, которой в таблице нет. */
+export const alive = (v: Val, k: number) => (v.on ? v.on[k] === 1 : v.y[k] !== v.rest[k % v.rest.length]);
 
 export function row(g: Val, id: string): Float64Array | null {
   const n = g.items.findIndex((i) => i.id === id);

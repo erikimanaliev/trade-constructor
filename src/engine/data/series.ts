@@ -109,7 +109,7 @@ export function monthGrid(r: MonthRow, years: [number, number], unit: Unit, what
   const b = Math.min(start + r.v.length - 1, years[1] * 12 + 11);
   if (b < a) throw new NotAvailable(`${what}: данные есть с ${monthLabel(start)} по ${monthLabel(start + r.v.length - 1)}, в выбранные годы они не попадают.`, 'Измените период.');
   const y = Float64Array.from({ length: b - a + 1 }, (_, t) => r.v[a - start + t] ?? NaN);
-  return { axis: { kind: 'month', labels: Array.from(y, (_, t) => monthLabel(a + t)) }, dim: 'total', items: TOTAL, y, unit, fill: NaN, gaps: [], rows: y.length };
+  return { axis: { kind: 'month', labels: Array.from(y, (_, t) => monthLabel(a + t)) }, dim: 'total', items: TOTAL, y, unit, rest: y, gaps: [], rows: y.length };
 }
 
 export async function loadSeries(store: Store, code: string, years: [number, number]): Promise<Grid> {

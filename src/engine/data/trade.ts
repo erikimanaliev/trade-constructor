@@ -1,7 +1,8 @@
 import { makeProductFilter, parentsOf, type Level, type ProductFilter } from '../products';
 import type { TradeBlock } from '../recipe';
 import { BROADS, BY_CODE, BY_ISO, country, countryLabel, expandCountries, FOCUS, productLabel } from '../refs';
-import { TRADE, width, yearAxis, type Dimension, type Gap, type Grid } from './grid';
+import { USD } from '../unit';
+import { width, yearAxis, type Dimension, type Gap, type Grid } from './grid';
 import { NotAvailable, type Columns, type Store } from './store';
 
 export type OneFlow = 'x' | 'm';
@@ -20,6 +21,8 @@ export interface TradeQuery {
   exceptProducts?: string[];
   /** Складывать вес в тоннах вместо стоимости (есть только у стран СНГ и Китая) */
   weight?: boolean;
+  /** Складывать стоимость только тех поставок, у которых известен вес: на неё и делят вес, чтобы получить цену */
+  weighed?: boolean;
   /** Сколько стран считаем разом: когда их много, общие файлы выгоднее, чем файл на каждую */
   many?: number;
 }
@@ -70,7 +73,7 @@ function listed(q: TradeQuery): string[] {
 
 interface Piece {
   path: string;
-  value: 'v' | 'q' | 'x' | 'm';
+  value: 'v' | 'q' | 'w' | 'x' | 'm';
   /** Партнёр: код, если он в файле один, или столбец */
   partner?: number | 'p' | 'i' | 'j' | 'c';
   /** В файле много стран, нужна одна */
@@ -110,7 +113,10 @@ function ways(q: TradeQuery, flow: OneFlow, filter: ProductFilter, span: number[
   const need = Math.max(filter.level, q.by === 'product' ? (q.level ?? 2) : 0);
   const needPartner = q.by === 'partner' || list.length > 0 || (q.exceptPartners ?? []).length > 0;
   const many = q.many ?? 1;
-  const v = q.weight ? 'q' : 'v';
+  const v = q.weight ? 'q' : q.weighed ? 'w' : 'v';
+  /** Вес есть только в подробных файлах стран СНГ и Китая */
+  const deep = v !== 'v';
+  const goods = deep ? { file: 'weights', kb: 500 } : { file: 'products', kb: 320 };
   const back = OTHER[flow];
   /** own: файлы только этой страны, при многих странах их будет столько же для каждой */
   const own = (kb: number, pieces: Piece[]) => out.push({ pieces, kb: kb * pieces.length * many });
@@ -120,13 +126,13 @@ function ways(q: TradeQuery, flow: OneFlow, filter: ProductFilter, span: number[
 
   if (q.reporter === 'world') {
     if (!needPartner) {
-      if (!q.weight) shared(240, [{ path: 'baci/w/products.parquet', value: 'v', product: 'k6' }]);
+      if (!deep) shared(240, [{ path: 'baci/w/products.parquet', value: 'v', product: 'k6' }]);
       return out;
     }
     // Мировой экспорт в страну это её импорт, и наоборот
-    if (home && !need && !q.weight) shared(12, list.map((i) => ({ path: `baci/f/${i}/${back}/partners.parquet`, value: 'v', partner: country(i).c })));
-    if (home) shared(390, list.map((i) => ({ path: `baci/f/${i}/${back}/products.parquet`, value: v, partner: country(i).c, product: 'k6' })));
-    if (q.weight || need > 4) return out;
+    if (home && !need && !deep) shared(12, list.map((i) => ({ path: `baci/f/${i}/${back}/partners.parquet`, value: 'v', partner: country(i).c })));
+    if (home) shared(goods.kb, list.map((i) => ({ path: `baci/f/${i}/${back}/${goods.file}.parquet`, value: v, partner: country(i).c, product: 'k6' })));
+    if (deep || need > 4) return out;
     if (list.length) shared(110, list.map((i) => ({ path: `baci/c/${i}/products.parquet`, value: back, partner: country(i).c, product: 'k4', maybe: true })));
     if (need <= 2) shared(700, [back === 'm' ? { path: 'baci/w/importers-hs2.parquet', value: 'v', partner: 'j', product: 'h' } : { path: 'baci/w/exporters-hs2.parquet', value: 'v', partner: 'i', product: 'h' }]);
     shared(1600, perYear((year) => ({ path: `baci/w/hs4/${year}.parquet`, value: back, partner: 'c', product: 'k4' })));
@@ -138,10 +144,10 @@ function ways(q: TradeQuery, flow: OneFlow, filter: ProductFilter, span: number[
   const chapters = filter.chapters ?? CHAPTERS;
   if (inFocus(who)) {
     const dir = `baci/f/${who}/${flow}`;
-    if (!need && !q.weight) own(12, [{ path: `${dir}/partners.parquet`, value: 'v', partner: 'p' }]);
-    if (!needPartner) own(390, [{ path: `${dir}/products.parquet`, value: v, product: 'k6' }]);
-    if (list.length) own(28, list.map((i) => ({ path: `${dir}/p/${i}.parquet`, value: v, partner: country(i).c, product: 'k6', maybe: true })));
-    if (needPartner && !q.weight)
+    if (!need && !deep) own(12, [{ path: `${dir}/partners.parquet`, value: 'v', partner: 'p' }]);
+    if (!needPartner) own(goods.kb, [{ path: `${dir}/${goods.file}.parquet`, value: v, product: 'k6' }]);
+    if (list.length) own(50, list.map((i) => ({ path: `${dir}/p/${i}.parquet`, value: v, partner: country(i).c, product: 'k6', maybe: true })));
+    if (needPartner && !deep)
       if (need <= 2) own(260, [{ path: `${dir}/partners-hs2.parquet`, value: 'v', partner: 'p', product: 'h' }]);
       else own(80, chapters.map((c) => ({ path: `${dir}/h/${pad(c)}.parquet`, value: 'v', partner: 'p', product: 'k6', maybe: true })));
   }
@@ -149,13 +155,13 @@ function ways(q: TradeQuery, flow: OneFlow, filter: ProductFilter, span: number[
     // Зеркало: экспорт Германии в Россию это импорт России из Германии, в BACI это одно и то же число
     const dir = (i: string) => `baci/f/${i}/${back}`;
     const one = (i: string) => ({ only: ['p', me] as Piece['only'], partner: country(i).c });
-    if (!q.weight)
+    if (!deep)
       if (!need) shared(12, list.map((i) => ({ path: `${dir(i)}/partners.parquet`, value: 'v', ...one(i) })));
       else if (need <= 2) shared(260, list.map((i) => ({ path: `${dir(i)}/partners-hs2.parquet`, value: 'v', product: 'h', ...one(i) })));
       else shared(80, list.flatMap((i) => chapters.map((c): Piece => ({ path: `${dir(i)}/h/${pad(c)}.parquet`, value: 'v', product: 'k6', maybe: true, ...one(i) }))));
-    own(28, list.map((i) => ({ path: `${dir(i)}/p/${who}.parquet`, value: v, partner: country(i).c, product: 'k6', maybe: true })));
+    own(50, list.map((i) => ({ path: `${dir(i)}/p/${who}.parquet`, value: v, partner: country(i).c, product: 'k6', maybe: true })));
   }
-  if (q.weight) return out;
+  if (deep) return out;
   if (!needPartner && need <= 4) {
     own(110 + BLIND, [{ path: `baci/c/${who}/products.parquet`, value: flow, product: 'k4' }]);
     if (need <= 2) shared(700 + BLIND, [flow === 'x' ? { path: 'baci/w/exporters-hs2.parquet', value: 'v', only: ['i', me], product: 'h' } : { path: 'baci/w/importers-hs2.parquet', value: 'v', only: ['j', me], product: 'h' }]);
@@ -182,7 +188,7 @@ function refuse(q: TradeQuery, filter: ProductFilter, list: string[]): NotAvaila
   const need = Math.max(filter.level, q.by === 'product' ? (q.level ?? 2) : 0);
   if (inFocus(q.reporter)) return new NotAvailable('Вес сразу по всем партнёрам сайт не загружает: это сотни файлов.', 'Назовите партнёров, которые нужны, или уберите разбивку по партнёрам.');
   const whose = countryLabel(q.reporter, 'g');
-  if (q.weight) return new NotAvailable(`Веса для ${whose} на сайте нет, есть только стоимость.`, deep);
+  if (q.weight || q.weighed) return new NotAvailable(`Веса для ${whose} на сайте нет, есть только стоимость.`, deep);
   if (need > 4) return new NotAvailable(`Для ${whose} на сайте есть четыре знака ТН ВЭД, шести нет.`, `Возьмите четыре знака. ${deep}`);
   const rest = list.filter((i) => !inFocus(i));
   return new NotAvailable(
@@ -215,6 +221,9 @@ function rowsOf(c: Columns, col: string, code: number): Int32Array {
   const span = ix.at.get(code);
   return span ? ix.order.subarray(span[0], span[1]) : new Int32Array(0);
 }
+
+/** Стоимость поставок с известным весом. В файлах по партнёрам строка это одна запись, и вес у неё или есть, или нет. */
+const weighed = (c: Columns) => (c.w ??= Float64Array.from(c.v, (v, r) => (c.q[r] > 0 ? v : 0)));
 
 export async function read(store: Store, p: Piece): Promise<Columns | null> {
   try {
@@ -262,6 +271,7 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
   const span = Array.from({ length: size }, (_, t) => from + t).filter((y) => y >= meta.years[0] && y <= meta.years[1]);
   const broads = wholeBroads(filter);
   const cells = new Map<string, Float64Array>();
+  const cover: Grid['cover'] = q.weight || q.weighed ? [new Float64Array(size), new Float64Array(size)] : undefined;
   let rows = 0;
   let counted = true;
 
@@ -273,7 +283,7 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
       got.forEach((c, n) => {
         if (!c) return;
         const src = pieces[n];
-        const value = c[src.value];
+        const value = src.value === 'w' ? weighed(c) : c[src.value];
         const own = src.only ? rowsOf(c, src.only[0], src.only[1]) : null;
         const partners = typeof src.partner === 'string' ? c[src.partner] : null;
         const goods = src.product === 'k6' || src.product === 'k4' ? c.k : src.product ? c[src.product] : null;
@@ -283,7 +293,7 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
         for (let s = 0; s < len; s++) {
           const r = own ? own[s] : s;
           const v = value[r];
-          if (!v) continue;
+          if (!v && !cover) continue;
           const t = (src.year ?? c.t[r] + meta.baseYear) - from;
           if (t < 0 || t >= size) continue;
           const p = partners ? partners[r] : ((src.partner as number | undefined) ?? 0);
@@ -298,6 +308,12 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
               if (!filter.test(k6)) continue;
               if (q.by === 'product') id = parentsOf(k6, level);
             }
+          }
+          if (cover) {
+            const w = weighed(c)[r];
+            cover[0][t] += w;
+            cover[1][t] += c.u ? w + c.u[r] : c.v[r];
+            if (!v) continue;
           }
           if (q.by === 'partner') id = BY_CODE.get(p)?.i ?? String(p);
           let a = cells.get(id);
@@ -334,10 +350,14 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
   const y = new Float64Array(ids.length * size);
   ids.forEach((id, n) => y.set(cells.get(id)!, n * size));
   // Годы, которых в BACI ещё или уже нет
-  for (let i = 0; i < y.length; i++) if (from + (i % size) < meta.years[0] || from + (i % size) > meta.years[1]) y[i] = NaN;
+  const outside = (t: number) => from + t < meta.years[0] || from + t > meta.years[1];
+  for (let i = 0; i < y.length; i++) if (outside(i % size)) y[i] = NaN;
+  // Товар или партнёр, которого в таблице нет, это нулевая торговля, если о самом потоке вообще что-то известно
+  const mute = (t: number) => q.by === 'product' && picked.length > 0 && q.reporter !== 'world' && picked.every((i) => silentPair(reporting, q.reporter, i, from + t));
+  const rest = q.by === 'total' ? y : Float64Array.from({ length: size }, (_, t) => (outside(t) || mute(t) ? NaN : 0));
   const label = (id: string) => (q.by === 'partner' ? (BY_ISO.get(id)?.n ?? id) : q.by === 'product' ? productLabel(id) : 'Всего');
-  const unit = q.weight ? { k: 'tons' as const } : TRADE.unit;
-  return { axis: yearAxis(from, to), dim: q.by, items: ids.map((id) => ({ id, label: label(id) })), y, unit, fill: 0, gaps, rows, counted };
+  const unit = q.weight ? { k: 'tons' as const } : USD;
+  return { axis: yearAxis(from, to), dim: q.by, items: ids.map((id) => ({ id, label: label(id) })), y, unit, rest, gaps, rows, counted, ...(cover ? { cover } : {}) };
 }
 
 /** Соседи по бывшему СССР: их торговля друг с другом выпадает из итогов чаще всего, поэтому о ней говорим отдельно. */
@@ -362,7 +382,9 @@ function addGrids(parts: Grid[]): Grid {
         if (!Number.isNaN(v)) y[c] = (Number.isNaN(y[c]) ? 0 : y[c]) + v;
       }
     });
-  return { ...first, items: [...items.values()], y, gaps: parts.flatMap((g) => g.gaps), rows: parts.reduce((s, g) => s + g.rows, 0), counted: parts.every((g) => g.counted) };
+  const rest = first.dim === 'total' ? y : first.rest.map((_, t) => (parts.some((g) => !Number.isNaN(g.rest[t])) ? 0 : NaN));
+  const cover = first.cover && ([0, 1] as const).map((k) => first.cover![k].map((_, t) => parts.reduce((s, g) => s + g.cover![k][t], 0))) as Grid['cover'];
+  return { ...first, items: [...items.values()], y, rest, ...(cover ? { cover } : {}), gaps: parts.flatMap((g) => g.gaps), rows: parts.reduce((s, g) => s + g.rows, 0), counted: parts.every((g) => g.counted) };
 }
 
 const named = (list: string[], me: string) => list.map((i) => (i === 'this' ? me : i));
@@ -383,6 +405,7 @@ export async function loadTrade(store: Store, b: TradeBlock, ctx: Ctx): Promise<
     products: b.products,
     exceptProducts: b.exceptProducts,
     weight: b.weight,
+    weighed: b.weighed,
     many: ctx.many,
   });
   return b.by === 'partner' ? mergeUnions(g, picked) : g;

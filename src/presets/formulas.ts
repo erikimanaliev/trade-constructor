@@ -58,8 +58,12 @@ export const EXAMPLES: Example[] = [
     'real-import',
     'Импорт России в ценах 2012 года',
     'Стоимость, очищенная от цен индексом Фишера по шести знакам',
-    'СУММА(A) / ФИШЕР(A; B) * 100',
-    [trade('A', { who: 'RUS', flow: 'm', by: 'product', level: 6 }), trade('B', { who: 'RUS', flow: 'm', by: 'product', level: 6, weight: true })],
+    'A / ФИШЕР(B; C; 5) * 100',
+    [
+      trade('A', { who: 'RUS', flow: 'm' }),
+      trade('B', { who: 'RUS', flow: 'm', by: 'product', level: 6, weighed: true }),
+      trade('C', { who: 'RUS', flow: 'm', by: 'product', level: 6, weight: true }),
+    ],
     { countries: [], unit: { k: 'money', cur: 'usd' } },
   ),
   example(

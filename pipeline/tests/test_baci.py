@@ -84,6 +84,24 @@ class Raw(unittest.TestCase):
         self.stops("нет экспорта стран: KAZ")
 
 
+class Slices(unittest.TestCase):
+    """slices: вес есть не у всех записей BACI, и цену нельзя считать по чужой стоимости."""
+
+    def test_weights(self):
+        con = duckdb.connect()
+        con.execute("create table b (t utinyint, i usmallint, j usmallint, k integer, h utinyint, v decimal(18,3), q decimal(18,3))")
+        rows = [(0, 643, 276, 100119, 10, 1000, None), (0, 643, 398, 100119, 10, 350.5, 1000.25), (1, 643, 398, 100119, 10, 0.2, 0.001), (1, 643, 276, 710812, 71, 60, None)]
+        con.executemany("insert into b values (?,?,?,?,?,?,?)", rows)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            baci.slices(con, out, {643: "RUS"}, NAMES)
+            read = lambda f: [tuple(round(x, 4) for x in r) for r in con.execute(f"select * from '{out}/f/RUS/x/{f}.parquet'").fetchall()]
+            self.assertEqual(read("products"), [(100119, 0, 1350.5, 2), (100119, 1, 0.2, 1), (710812, 1, 60, 1)])
+            self.assertEqual(read("weights"), [(100119, 0, 350.5, 1000.25, 1000), (100119, 1, 0.2, 0.001, 0), (710812, 1, 0, 0, 60)])
+            self.assertEqual(read("p/DEU"), [(100119, 0, 1000, 0), (710812, 1, 60, 0)])
+            self.assertEqual(read("p/KAZ"), [(100119, 0, 350.5, 1000.25), (100119, 1, 0.2, 0.001)])
+
+
 class Versions(unittest.TestCase):
     """compare: новая версия против той, что на сайте. Закрытые годы: 2012 и 2013."""
 

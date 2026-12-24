@@ -74,6 +74,7 @@ export function change(was: number, now: number, u: Unit): string | null {
 interface Line {
   label: string;
   y: Float64Array;
+  broken?: boolean;
 }
 
 const lastOf = (y: ArrayLike<number>) => {
@@ -86,9 +87,10 @@ const lastOf = (y: ArrayLike<number>) => {
 const TURN = '2021';
 
 /** Общее чтение любой таблицы. Одно-три предложения. */
-export function sayTable(t: TableResult): string[] {
+/** broken: страны, чей ряд обрывается из-за молчащего партнёра. Об их росте и снижении не говорим. */
+export function sayTable(t: TableResult, broken: Set<string> = new Set()): string[] {
   const w = t.axis.labels.length;
-  const lines: Line[] = t.rows.map((r, i) => ({ label: r.label, y: t.y.subarray(i * w, (i + 1) * w) }));
+  const lines: Line[] = t.rows.map((r, i) => ({ label: r.label, y: t.y.subarray(i * w, (i + 1) * w), broken: broken.has(r.country ?? '') }));
   const last = Math.max(-1, ...lines.map((l) => lastOf(l.y)));
   if (last < 0) return [t.axis.kind === 'none' ? 'Данных для расчёта нет.' : `За выбранные ${t.axis.kind === 'year' ? 'годы' : 'месяцы'} данных нет.`];
   if (lines.length === 1) return one(lines[0].y, t.axis, t.unit);
@@ -136,7 +138,7 @@ function brief(l: Line, axis: Axis, u: Unit): string[] {
   const last = lastOf(l.y);
   if (last < 0) return [`${l.label}: данных нет.`];
   const from = axis.kind === 'month' ? last - 12 : l.y.findIndex((v) => !Number.isNaN(v));
-  const c = from >= 0 && from < last ? change(l.y[from], l.y[last], u) : null;
+  const c = from >= 0 && from < last && !l.broken ? change(l.y[from], l.y[last], u) : null;
   return [end(`${l.label}: ${value(l.y[last], u)} ${inPeriod(axis.labels[last])}${c ? `, ${sincePeriod(axis.labels[from])} ${c}` : ''}`)];
 }
 
@@ -160,7 +162,7 @@ function leaders(lines: Line[], last: number, t: TableResult): string[] {
   const turn = t.axis.labels.indexOf(TURN);
   const from = turn >= 0 && turn < last ? turn : 0;
   if (from >= last) return out;
-  const moved = lines.map((l) => ({ l, d: l.y[last] - l.y[from] })).filter((x) => Number.isFinite(x.d));
+  const moved = lines.filter((l) => !l.broken).map((l) => ({ l, d: l.y[last] - l.y[from] })).filter((x) => Number.isFinite(x.d));
   const text = (list: typeof moved) => and(list.map((x) => `${short(x.l.label)} (${gap(x.l.y[from], x.l.y[last], t.unit)})`));
   const up = moved.filter((x) => x.d > 0).sort((a, b) => b.d - a.d).slice(0, 2);
   const down = moved.filter((x) => x.d < 0).sort((a, b) => a.d - b.d).slice(0, 2);
@@ -234,6 +236,7 @@ function trade(b: TradeBlock, me?: string): string {
   if (b.by === 'partner') parts.push('по партнёрам');
   if (b.by === 'product') parts.push(b.level === 2 ? 'по группам товаров' : b.level === 4 ? 'по товарам' : 'по товарам, 6 знаков');
   if (b.weight) parts.push('в тоннах');
+  if (b.weighed) parts.push('только поставки с известным весом');
   return parts.join(', ');
 }
 

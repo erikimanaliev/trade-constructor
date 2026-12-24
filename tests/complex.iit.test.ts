@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rounded, twoWay } from '@/engine/calc/iit';
+import { twoWay } from '@/engine/calc/iit';
 import { iit as ind } from '@/engine/catalog/complex/iit';
 import type { ColumnsResult, TableResult } from '@/engine/outcome';
 import type { Params } from '@/engine/recipe';
@@ -43,16 +43,12 @@ describe('внутриотраслевая торговля', () => {
     expect([line(t, 'same')[1], line(t, 'high')[1], line(t, 'low')[1]]).toEqual([0.4, 0.2, 0.04]);
   });
 
-  it('вес округлён до тонны: если это меняет ответ, цену не сравниваем', () => {
-    const two = (qx: number, qm: number) => twoWay([{ x: 5000, qx, m: 5000, qm }], 0.15, rounded);
-    // 2 т это от 1,5 до 2,5: цены могут отличаться в 1,7 раза, а могут и совпасть
-    expect(two(2, 2)).toMatchObject({ unknown: 1, same: 0 });
-    expect(two(1000, 1000)).toMatchObject({ unknown: 0, same: 1 });
-    // Втрое дороже при любом округлении
-    expect(two(10, 40)).toMatchObject({ high: 1 });
-    // Вес 0 это меньше полутонны
-    expect(two(0, 10)).toMatchObject({ unknown: 1 });
-    expect(twoWay([{ x: 5000, qx: 2, m: 5000, qm: 2 }], 0.15)).toMatchObject({ same: 1 });
+  it('цена считается по поставкам с известным весом, а сам индекс по всей стоимости', () => {
+    // Вывезли на 5000, но вес есть у поставок на 1000: цена 1000 / 10 = 100, у ввоза 5000 / 50 = 100
+    const half = { x: 5000, wx: 1000, qx: 10, m: 5000, wm: 5000, qm: 50 };
+    expect(twoWay([half], 0.15)).toMatchObject({ total: 10000, oneWay: 0, same: 1 });
+    expect(twoWay([{ ...half, qx: 5 }], 0.15)).toMatchObject({ high: 1 });
+    expect(twoWay([{ ...half, wx: 0, qx: 0 }], 0.15)).toMatchObject({ unknown: 1 });
   });
 
   it('по группам товаров: индекс, встречная торговля и её части', async () => {

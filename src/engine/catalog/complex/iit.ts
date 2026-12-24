@@ -1,9 +1,9 @@
-import { rounded, twoWay, type TwoFlows, type TwoWay } from '../../calc/iit';
+import { twoWay, type TwoFlows, type TwoWay } from '../../calc/iit';
 import { width, yearAxis, type Grid } from '../../data/grid';
 import { NotAvailable, type Store } from '../../data/store';
 import { loadGrid, readMeta, readReporting, silentPair } from '../../data/trade';
 import { count, fmt, NBSP, years as yearList } from '../../format';
-import { eq, frac, id, num, op, row, sub, sup, sum, text } from '../../formula';
+import { eq, frac, id, num, op, paren, row, sub, sup, sum, text } from '../../formula';
 import type { Params } from '../../recipe';
 import { countryLabel, expandCountries, productLabel } from '../../refs';
 import { value } from '../../say';
@@ -38,15 +38,12 @@ async function pair(store: Store, iso: string, p: Params): Promise<Pair> {
   const [meta, reporting, ...grids] = await Promise.all([
     readMeta(store),
     readReporting(store),
-    loadGrid(store, { ...q, flow: 'x' }),
-    loadGrid(store, { ...q, flow: 'x', weight: true }),
-    loadGrid(store, { ...q, flow: 'm' }),
-    loadGrid(store, { ...q, flow: 'm', weight: true }),
+    ...(['x', 'm'] as const).flatMap((flow) => [{}, { weighed: true }, { weight: true }].map((what) => loadGrid(store, { ...q, flow, ...what }))),
   ]);
-  const KEYS = ['x', 'qx', 'm', 'qm'] as const;
+  const KEYS = ['x', 'wx', 'qx', 'm', 'wm', 'qm'] as const;
   return {
     iso,
-    records: grids[0].rows + grids[2].rows,
+    records: grids[0].rows + grids[3].rows,
     at(t) {
       const year = p.years[0] + t;
       if (year < meta.years[0] || year > meta.years[1] || (partner && silentPair(reporting, iso, partner, year))) return null;
@@ -56,7 +53,7 @@ async function pair(store: Store, iso: string, p: Params): Promise<Pair> {
           const v = g.y[i * width(g) + t];
           if (!v) return;
           let f = out.get(it.id);
-          if (!f) out.set(it.id, (f = { x: 0, qx: 0, m: 0, qm: 0 }));
+          if (!f) out.set(it.id, (f = { x: 0, wx: 0, qx: 0, m: 0, wm: 0, qm: 0 }));
           f[KEYS[n]] = v;
         }),
       );
@@ -81,11 +78,11 @@ export const iit: Indicator = {
     'Со всем миром индекс завышен. Если страна ввозит товар из Китая, а вывозит в Россию, он посчитает это встречной торговлей, хотя с каждой из двух стран она идёт в одну сторону.',
     'Реэкспорт тоже попадает в расчёт. Если страна перепродаёт чужой товар, индекс растёт, хотя своего производства за ним нет.',
     `Порог условный. Кроме 15${NBSP}% в статьях берут 25${NBSP}%: проверьте вывод и с ним.`,
-    'Вес на сайте округлён до тонны. Если из-за округления нельзя сказать, чья цена выше, товар попадает в часть «Цену не сравнить». Так бывает с золотом, алмазами и мелкими партиями.',
+    'Цена считается только по поставкам, у которых известен вес. Если веса нет у всех поставок товара в одну из сторон, товар попадает в часть «Цену не сравнить».',
   ],
   refs: ['grubel1975', 'greenaway1994', 'greenaway1995', 'fontagne2006'],
   formula: row(
-    eq(id('GL'), row(num('1'), op('−'), frac(sum(id('k'), row(op('|'), sub(id('X'), id('k')), op('−'), sub(id('M'), id('k')), op('|'))), sum(id('k'), row(sub(id('X'), id('k')), op('+'), sub(id('M'), id('k'))))))),
+    eq(id('GL'), row(num('1'), op('−'), frac(sum(id('k'), row(op('|'), sub(id('X'), id('k')), op('−'), sub(id('M'), id('k')), op('|'))), sum(id('k'), paren(sub(id('X'), id('k')), op('+'), sub(id('M'), id('k'))))))),
     op(','),
     text(' горизонтальная, если '),
     row(num('1'), op('−'), id('α'), op('≤'), frac(uv('X'), uv('M')), op('≤'), num('1'), op('+'), id('α')),
@@ -124,7 +121,7 @@ export const iit: Indicator = {
     const size = to - from + 1;
     const pairs = await Promise.all(chosen.map((iso) => pair(store, iso, p)));
     const alpha = alphaOf(p);
-    const count2 = (goods: Iterable<TwoFlows>) => twoWay([...goods], alpha, rounded);
+    const count2 = (goods: Iterable<TwoFlows>) => twoWay([...goods], alpha);
     const all = pairs.map((x) => ({ ...x, r: Array.from({ length: size }, (_, t) => x.at(t)).map((g) => g && count2(g.values())) }));
     const seen = all.filter((x) => x.r.some((r) => r && r.total));
     const several = seen.length > 1;
@@ -143,7 +140,7 @@ export const iit: Indicator = {
       notes: [
         ...(silent.length ? [warn('Есть годы без данных', `О торговле ${whom(p)} не сообщила ни одна сторона: ${silent.join(', ')}. Это пропуск, а не ноль.`)] : []),
         ...(p.partner === 'world' ? [info('Со всем миром индекс завышен', 'Потоки по всем странам сложены вместе. Товар, который купили в одной стране и продали в другую, выглядит встречной торговлей. Для выводов об отношениях двух стран выберите партнёром страну.')] : []),
-        ...(vague.length ? [info('Цену сравнить можно не везде', `Вес части товаров не указан или так мал, что округление до тонны меняет цену. ${several ? `Доля таких товаров во встречной торговле последнего года: ${vague.join(', ')}` : `В последнем году на них пришлось ${vague[0]} встречной торговли`}.`)] : []),
+        ...(vague.length ? [info('Цену сравнить можно не везде', `Вес части товаров не указан. ${several ? `Доля таких товаров во встречной торговле последнего года: ${vague.join(', ')}` : `В последнем году на них пришлось ${vague[0]} встречной торговли`}.`)] : []),
         ...(await mirrored(store, [...seen.map((x) => x.iso), ...(p.partner && p.partner !== 'world' ? [p.partner] : [])], p.years)),
         ...(await preliminary(store, to)),
       ],

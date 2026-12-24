@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { loadGrid, loadTrade, type TradeQuery } from '@/engine/data/trade';
 import { NotAvailable } from '@/engine/data/store';
 import type { TradeBlock } from '@/engine/recipe';
-import { miniStore } from './helpers/mini';
+import { miniFiles, miniStore, type Row } from './helpers/mini';
 
 const get = (g: Awaited<ReturnType<typeof loadGrid>>, id: string) => {
   const n = g.items.findIndex((i) => i.id === id);
@@ -78,6 +78,19 @@ describe('страны без подробных данных', () => {
     const g = await loadGrid(s, { reporter: 'DEU', flow: 'x', years: YEARS, by: 'product', level: 6, partners: ['RUS'], weight: true });
     expect(table(g)).toEqual({ 870323: [80, 70, 30] });
     expect(files(s)).toEqual(['baci/f/RUS/m/p/DEU.parquet']);
+  });
+  test('цену делят на вес только тех поставок, у которых он известен', async () => {
+    const rows: Row[] = [['RUS', 'KAZ', 100119, 2012, 1000, 0], ['RUS', 'KGZ', 100119, 2012, 300, 1], ['RUS', 'KGZ', 100119, 2013, 400, 2], ['RUS', 'KGZ', 270900, 2013, 100, 0]];
+    const ask = (q: Partial<TradeQuery>) => loadGrid(miniStore(miniFiles(rows)), { reporter: 'RUS', flow: 'x', years: [2012, 2013], by: 'product', level: 6, ...q });
+    expect(table(await ask({}))).toEqual({ 100119: [1300, 400], 270900: [0, 100] });
+    expect(table(await ask({ weight: true }))).toEqual({ 100119: [1, 2] });
+    const g = await ask({ weighed: true });
+    expect(table(g)).toEqual({ 100119: [300, 400] });
+    expect(g.cover!.map((x) => Array.from(x))).toEqual([[300, 400], [1300, 500]]);
+    // То же по одному партнёру, где вес записан прямо в строке поставки
+    const k = await ask({ weighed: true, partners: ['KGZ'] });
+    expect(table(k)).toEqual({ 100119: [300, 400] });
+    expect(k.cover!.map((x) => Array.from(x))).toEqual([[300, 400], [300, 500]]);
   });
   test('чего нет, о том сказано прямо', async () => {
     const ask = (q: Partial<TradeQuery>) => loadGrid(miniStore(), { reporter: 'DEU', flow: 'x', years: YEARS, by: 'total', ...q });
