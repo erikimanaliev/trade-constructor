@@ -34,11 +34,24 @@ export function equation(f: Frame, m: Fitted): F {
   const idx = single ? 'ij' : INDEX[f.kind];
   const plus = (a: F[]) => a.flatMap((x, k) => (k ? [op('+'), x] : [x]));
   const xs = m.col.x.filter((t) => t.v !== 'season' && !dropped(m, t));
+  const { method } = m.col;
+  if (method === 'be' || method === 'fd') {
+    // Уравнение для средних по стране или для изменений к прошлому году
+    const over = (x: F): F => (method === 'fd' ? row(id('Δ'), x) : row(text('сред'), paren(x)));
+    const parts = [
+      ...(method === 'be' ? [sub(id('β'), num('0'))] : []),
+      ...xs.map((t, k) => row(sub(id('β'), num(String(k + 1))), op('·'), over(symbol(f.kind, t, single)))),
+      ...m.fe.map((k) => sub(id(EFFECT[k][0]), id(EFFECT[k][1]))),
+      over(sub(id('ε'), id(idx))),
+    ];
+    return eq(over(symbol(f.kind, m.col.y, single)), row(...plus(parts)));
+  }
   const right: F[] = [];
-  if (!m.fe.length) right.push(sub(id('β'), num('0')));
+  if (!m.fe.length || method === 're') right.push(sub(id('β'), num('0')));
   xs.forEach((t, k) => right.push(row(sub(id('β'), num(String(k + 1))), symbol(f.kind, t, single))));
   if (m.col.x.some((t) => t.v === 'season')) right.push(sub(id('γ'), id('m')));
   for (const k of m.fe) right.push(sub(id(EFFECT[k][0]), id(EFFECT[k][1])));
+  if (method === 're') right.push(sub(id('u'), id(f.kind === 'pairs' ? 'ij' : 'i')));
   const y = symbol(f.kind, m.col.y, single);
   if (m.col.method === 'ppml') return eq(y, row(op('exp'), paren(...plus(right)), op('·'), sub(id('ε'), id(idx))));
   return eq(y, row(...plus([...right, sub(id('ε'), id(idx))])));
@@ -87,7 +100,9 @@ export function describe(f: Frame, spec: ModelSpec, fits: Fitted[], names: Recor
   if (f.kind === 'pairs') where.set(single ? 'i, j' : 'i, j, t', single ? 'экспортёр и импортёр' : 'экспортёр, импортёр и год');
   else if (f.kind === 'panel') where.set('i, t', 'страна и год');
   else where.set('t', 'месяц');
-  if (fits.some((m) => m.col.x.some((t) => t.d) || m.col.y.d)) where.set('Δ', f.kind === 'series' ? 'изменение к прошлому месяцу' : 'изменение к прошлому году');
+  if (fits.some((m) => m.col.method === 're')) where.set(f.kind === 'pairs' ? 'u_ij' : 'u_i', `случайный эффект: постоянное отличие ${f.kind === 'pairs' ? 'пары' : 'страны'}, не связанное с переменными`);
+  if (fits.some((m) => m.col.method === 'be')) where.set('сред', `среднее ${f.kind === 'pairs' ? 'пары' : 'страны'} за все годы`);
+  if (fits.some((m) => m.col.method === 'fd' || m.col.x.some((t) => t.d) || m.col.y.d)) where.set('Δ', f.kind === 'series' ? 'изменение к прошлому месяцу' : 'изменение к прошлому году');
   where.set('ε', 'случайная ошибка');
   if (fits.some((m) => m.col.method === 'iv')) where.set('u', 'случайная ошибка первого шага');
   return { formulas, where: [...where], text: steps(f, spec, fits, names), limits: [], refs: literature(f, fits) };
@@ -105,6 +120,8 @@ function literature(f: Frame, fits: Fitted[]): string[] {
     ...(f.kind === 'pairs' ? ['anderson2003', 'head2014', 'yotov2016'] : []),
     ...(some((m) => m.col.method === 'ppml') ? ['silva2006', 'correia2020'] : []),
     ...(some((m) => m.col.method === 'iv') ? ['staiger1997', 'hausman1978'] : []),
+    ...(some((m) => m.col.method === 're') ? ['swamy1972', 'hausman1978', 'mundlak1978'] : []),
+    ...(some((m) => !!m.panel) ? ['wooldridge2010'] : []),
     ...(some((m) => m.col.se === 'hac') ? ['newey1987'] : []),
     ...(some((m) => m.col.se === 'dk') ? ['driscoll1998'] : []),
     ...(some((m) => m.cluster.length > 1) ? ['cameron2011'] : []),
@@ -115,9 +132,9 @@ const HOW: Record<string, string> = {
   ols: 'Метод наименьших квадратов подбирает коэффициенты так, чтобы сумма квадратов отклонений была наименьшей.',
   ppml: 'PPML (псевдомаксимальное правдоподобие Пуассона) оценивает модель в исходных долларах, поэтому нулевая торговля остаётся в расчёте, а разный разброс у крупных и мелких наблюдений не смещает коэффициенты.',
   iv: 'Двухшаговый МНК: сначала переменную, которая сама зависит от результата, предсказывают инструментами, потом в модель ставят предсказание.',
-  re: 'Модель со случайными эффектами считает постоянные отличия стран случайными и не связанными с переменными.',
-  be: 'Модель «между странами» сравнивает средние за все годы, а изменения во времени не использует.',
-  fd: 'Первые разности: вместо уровней берутся изменения к прошлому году, поэтому всё постоянное у страны исчезает.',
+  re: 'Модель со случайными эффектами считает постоянные отличия стран или пар случайными и не связанными с переменными. Из каждого числа вычитается доля θ среднего по стране, поэтому работают и изменения во времени, и различия между странами. θ получена по методу Свами и Ароры.',
+  be: 'Модель «между странами» сравнивает средние за все годы, а изменения во времени не использует. Каждая страна или пара это одно наблюдение с одинаковым весом.',
+  fd: 'Первые разности: вместо уровней берутся изменения к прошлому году, поэтому всё постоянное у страны исчезает. Константы нет. Если соседнего года нет, изменение не считается.',
 };
 
 function steps(f: Frame, spec: ModelSpec, fits: Fitted[], names: Record<string, string>): string[] {
@@ -143,6 +160,8 @@ function steps(f: Frame, spec: ModelSpec, fits: Fitted[], names: Record<string, 
     out.push(
       `Фиксированные эффекты (${and(effects.map((k) => FE_NAME[f.kind][k]!))}) убирают всё, что у этой группы постоянно, даже если мы этого не измеряем. Они вычитаются из переменных перед оценкой, результат такой же, как с отдельной переменной на каждую группу.`,
     );
+  if (fits.some((m) => m.col.method === 're'))
+    out.push('Тест Хаусмана сравнивает случайные эффекты с фиксированными. Обычный вариант верен при независимых ошибках с одним разбросом. Устойчивый добавляет в модель средние переменных по стране или паре и проверяет, что они лишние, с ошибками, сгруппированными по стране или паре.');
   for (const s of new Set(fits.map((m) => m.col.se))) {
     const m = fits.find((x) => x.col.se === s)!;
     if (s === 'cluster') out.push(`Стандартные ошибки сгруппированы (${and(m.cluster.map((k) => FE_NAME[f.kind][k]!))}): внутри группы ошибки могут быть связаны между собой как угодно. Поправка на малое число групп как в fixest и pyfixest.`);

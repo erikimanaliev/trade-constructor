@@ -1,8 +1,9 @@
 import { fmt } from '../format';
 import type { Coef, FitColumn } from '../outcome';
-import type { FeKey, Method, ModelColumn, SeKind } from '../recipe';
+import type { FeKey, Method, ModelColumn, SeKind, Term } from '../recipe';
 import type { Cov, FitOut } from '../stats/api';
 import { fit } from '../stats/fit';
+import { panel, vif, type PanelOut } from '../stats/panel';
 import { design, groupIds, type Design } from './design';
 import type { Frame } from './frame';
 import { pText, sayCoef, sig, type SayContext } from './say';
@@ -19,7 +20,15 @@ export interface Fitted {
   cluster: FeKey[];
   /** Точка поворота для переменных с квадратом: имя столбца квадрата -> значение переменной */
   turns: Map<string, Turn>;
+  /** Случайные эффекты, «между» и первые разности: свои показатели этих методов */
+  panel?: PanelOut;
 }
+
+/** Методы, которым нужна панель: одни и те же страны или пары в разные годы */
+export type PanelMethod = 're' | 'be' | 'fd';
+export const isPanel = (m: Method): m is PanelMethod => m === 're' || m === 'be' || m === 'fd';
+/** Какие фиксированные эффекты можно добавить к этим методам. Постоянные отличия стран они учитывают сами */
+export const PANEL_FE: Record<PanelMethod, FeKey[]> = { re: ['t'], be: [], fd: ['t', 'it', 'jt'] };
 
 export interface Turn {
   linear: string;
@@ -74,6 +83,19 @@ export const SE_NAME: Record<SeKind, string> = {
 export function estimate(f: Frame, col: ModelColumn, names: Record<string, string>, title: string): Fitted {
   const d = design(f, col, names);
   const fe = [...new Set(col.fe)];
+  if (isPanel(col.method)) {
+    const out = panel({
+      y: d.y,
+      x: d.x,
+      unit: at(f.unit, d.rows),
+      time: at(f.time, d.rows),
+      method: col.method,
+      years: fe.includes('t'),
+      fe: fe.filter((k) => k !== 't').map((k) => ({ name: k, id: groupIds(f, d, k) })),
+      cov: covOf(f, d, col),
+    });
+    return { d, out, title, col, fe, cluster: clusterOf(f, col), turns: turns(d, out), panel: out };
+  }
   const endog = new Set(col.endogenous ?? []);
   const out = fit({
     y: d.y,
@@ -84,6 +106,21 @@ export function estimate(f: Frame, col: ModelColumn, names: Record<string, strin
     ...(col.method === 'iv' ? { endog: d.x.filter((x) => endog.has(x.name) || endog.has(d.terms.get(x.name)!.v)).map((x) => x.name), z: d.z } : {}),
   });
   return { d, out, title, col, fe, cluster: clusterOf(f, col), turns: turns(d, out) };
+}
+
+const at = (v: Int32Array, rows: Int32Array) => Int32Array.from(rows, (r) => v[r]);
+
+/** VIF переменных столбца. Квадраты, произведения и их основы связаны по построению, поэтому о них не говорим. */
+export function vifOf(f: Frame, m: Fitted): { label: string; v: number }[] {
+  const built = new Set([...m.d.terms.values()].flatMap((t) => (t.sq || t.by ? [t.v, ...(t.by ? [t.by.v] : [])] : [])));
+  const plain = (name: string) => {
+    const t = m.d.terms.get(name);
+    return !!t && !t.sq && !t.by && !built.has(t.v) && !t.v.startsWith('season.');
+  };
+  const X = (m.panel?.X ?? m.d.x.map((c) => ({ name: c.name, v: Float64Array.from(m.out.used, (r) => c.v[r]) }))).filter((c) => m.out.names.includes(c.name));
+  if (X.filter((c) => plain(c.name)).length < 2) return [];
+  const fe = m.panel ? [] : m.fe.map((k) => ((id) => Int32Array.from(m.out.used, (r) => id[r]))(groupIds(f, m.d, k)));
+  return vif(X, fe).filter((x) => plain(x.name)).map((x) => ({ label: m.d.labels.get(x.name)!, v: x.v }));
 }
 
 /** Квадрат без первой степени не читается, а вместе они дают точку, где кривая поворачивает. */
@@ -112,16 +149,18 @@ function turns(d: Design, out: FitOut): Map<string, Turn> {
 
 export function toColumn(f: Frame, m: Fitted, names: Record<string, string>): FitColumn {
   const { d, out, col } = m;
-  const ctx: SayContext = { data: f.kind, method: col.method, y: col.y, names };
+  // Первые разности читаются как изменения, даже если переменные выбраны в уровнях
+  const step = (t: Term): Term => (col.method === 'fd' ? { ...t, d: true } : t);
+  const ctx: SayContext = { data: f.kind, method: col.method, y: step(col.y), names };
   const linear = new Set([...m.turns.values()].map((t) => t.linear));
   const coefs: Coef[] = out.names.flatMap((name, k): Coef[] => {
     const t = d.terms.get(name);
-    if (t?.v.startsWith('season.')) return [];
+    if (t?.v.startsWith('season.') || (!t && name !== 'const')) return [];
     const base = { name, beta: out.beta[k], se: out.se[k], stat: out.stat[k], p: out.p[k], ci: out.ci[k] };
     if (!t) return [{ ...base, label: 'Константа' }];
     const turn = m.turns.get(name);
     const squared = turn ? { linear: false, turn: turnText(turn, out.p[k], f, t.v) } : linear.has(name) ? { linear: true } : undefined;
-    return [{ ...base, label: d.labels.get(name)!, say: sayCoef(ctx, t, { beta: out.beta[k], p: out.p[k] }, squared) || undefined }];
+    return [{ ...base, label: d.labels.get(name)!, say: sayCoef(ctx, step(t), { beta: out.beta[k], p: out.p[k] }, squared) || undefined }];
   });
   const stats: { label: string; value: string }[] = [{ label: 'Наблюдений', value: fmt(out.n, 0) }];
   const add = (label: string, value: string | undefined) => value !== undefined && stats.push({ label, value });
@@ -132,6 +171,13 @@ export function toColumn(f: Frame, m: Fitted, names: Record<string, string>): Fi
     add('R²', r2(out.r2));
     if (!m.fe.length) add('Скорректированный R²', r2(out.r2adj));
   }
+  if (m.panel?.r2s) {
+    add('R² внутри, между, в целом', [m.panel.r2s.within, m.panel.r2s.between, m.panel.r2s.overall].map(r2).join('; '));
+    const { rho, theta } = m.panel.re!;
+    add('Доля эффектов в разбросе ошибки', fmt(rho, 2, true));
+    add('θ', theta[1] - theta[0] < 5e-4 ? r2(theta[0]) : `от ${r2(theta[0])} до ${r2(theta[1])}`);
+  }
+  if (col.method === 'be' || col.method === 'fd') add(col.method === 'fd' ? 'R² для изменений' : 'R²', r2(out.r2));
   if (m.fe.length && col.method === 'ols') add('R² внутри эффектов', r2(out.r2within));
   if (f.kind !== 'series') add('Фиксированные эффекты', m.fe.length ? m.fe.map((k) => FE_NAME[f.kind][k] ?? k).join(', ') : 'нет');
   if (d.season) add('Сезонные переменные', 'да');
