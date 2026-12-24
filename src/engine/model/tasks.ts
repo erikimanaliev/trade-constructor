@@ -406,14 +406,16 @@ function breaks(f: Frame, s: Lines, spec: ModelSpec): TaskOut {
   const dates = at.length ? breakDates(y.v, x, at, { fixed, lags: robust ? lags : 0 }) : [];
   const month = (k: number) => f.period(s.rows[Math.max(0, Math.min(n - 1, k))]);
   const sure = one.p < 0.05;
+  // Тест на устойчивых ошибках легко находит перелом в коротком ряду с памятью, поэтому спрашиваем и критерии
+  const doubt = sure && !bp.count.bic && !bp.count.lwz;
   const say = [
-    sure ? `Перелом есть: сильнее всего ${xs.length ? 'связь меняется' : 'уровень меняется'} с ${monthGen(month(one.at))}.` : `Перелом не доказан: то, что ${xs.length ? 'связь' : 'уровень ряда'} на всём отрезке ${xs.length ? 'одна и та же' : 'один и тот же'}, не отвергается (${pText(one.p)}).`,
+    doubt ? `Перелом под вопросом: тест указывает на ${period(month(one.at), true)}${NBSP}года (${pText(one.p)}), но оба критерия, Шварца и Лю, Ву и Зидека, выбирают модель без перелома.` : sure ? `Перелом есть: сильнее всего ${xs.length ? 'связь меняется' : 'уровень меняется'} с ${monthGen(month(one.at))}.` : `Перелом не доказан: то, что ${xs.length ? 'связь' : 'уровень ряда'} на всём отрезке ${xs.length ? 'одна и та же' : 'один и тот же'}, не отвергается (${pText(one.p)}).`,
     ...(sure && dates.length ? [`Если переломов может быть несколько, их ${dates.length}: ${and(dates.map((d) => `с ${monthGen(month(d.at))} (95 %: от ${monthGen(month(d.lo))} до ${monthGen(month(d.hi))})`))}.`] : []),
   ];
   const crit5 = bp.ud.crit?.[1];
   const tests: TestResult[] = [
     { id: 'sup', name: 'Один перелом в неизвестную дату', h0: 'коэффициенты одинаковы на всём отрезке', stat: one.f, statName: 'sup F', p: one.p, say: sure ? `Отвергается, самый вероятный месяц: ${period(month(one.at), true)}${NBSP}года.` : 'Не отвергается.', ok: !sure },
-    { id: 'ud', name: 'Любое число переломов (UDmax)', h0: 'переломов нет', stat: bp.ud.stat, statName: 'UDmax', p: null, crit: bp.ud.crit?.map((value, k) => ({ level: [0.1, 0.05, 0.01][k], value })), say: crit5 === undefined ? 'Таблицы для стольких переменных нет.' : bp.ud.stat > crit5 ? 'Хотя бы один перелом есть.' : 'Ни один перелом не доказан.', ok: crit5 === undefined ? null : bp.ud.stat <= crit5 },
+    { id: 'ud', name: 'Любое число переломов (UDmax)', h0: 'переломов нет', stat: bp.ud.stat, statName: 'UDmax', p: null, crit: bp.ud.crit?.map((value, k) => ({ level: [0.1, 0.05, 0.01][k], value })), say: crit5 === undefined ? 'Таблицы для стольких переменных нет.' : bp.ud.stat > crit5 ? (doubt ? 'Отвергается на уровне 5 %, но критерии с этим не согласны.' : 'Хотя бы один перелом есть.') : 'Ни один перелом не доказан.', ok: crit5 === undefined ? null : bp.ud.stat <= crit5 },
   ];
   const X = xs.map((l) => symbol('series', l.t, false));
   const Y = symbol('series', y.t, false);
@@ -438,7 +440,7 @@ function breaks(f: Frame, s: Lines, spec: ModelSpec): TaskOut {
       ...(s.season ? ['Сезонность учтена и одинакова на всех отрезках.'] : []),
     ],
     refs: ['andrews1993', 'bai2003'],
-    calc: sure ? `Найдено переломов: ${Math.max(1, dates.length)}` : 'Перелом не доказан',
+    calc: doubt ? 'Перелом под вопросом' : sure ? `Найдено переломов: ${Math.max(1, dates.length)}` : 'Перелом не доказан',
   };
 }
 

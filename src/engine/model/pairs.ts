@@ -6,6 +6,7 @@ import type { FeKey, ModelSpec } from '../recipe';
 import { years } from '../format';
 import { BROADS, BY_CODE, expandCountries, FOCUS } from '../refs';
 import type { Frame, Lost } from './frame';
+import { readTariffs, TARIFF_YEARS } from '../data/tariffs';
 import { inClub, type Club, type Members } from './members';
 
 interface Wb {
@@ -29,6 +30,7 @@ const TIES = new Set(['lang', 'lang9', 'comcol']);
 
 /** Последний год, за который CEPII сообщает о соглашениях */
 export const FTA_LAST = 2021;
+const FTA_FIRST = 1995;
 
 /**
  * Пары стран по годам. Строка есть, если хотя бы одна из двух стран отчиталась за этот год:
@@ -46,10 +48,11 @@ export async function loadPairs(store: Store, spec: ModelSpec, need: Set<string>
 
   const codes = new Set([...need].map(macroOf).filter(Boolean));
   if (s.minPop) codes.add(MACRO.pop);
-  const [P, reporting, blocs, flows, macro] = await Promise.all([
+  const [P, reporting, blocs, duties, flows, macro] = await Promise.all([
     store.parquet('gravity/pairs.parquet'),
     readReporting(store),
     need.has('wto') || need.has('eu') ? store.json<Members>('gravity/members.json') : undefined,
+    need.has('tariff') ? readTariffs(store) : undefined,
     Promise.all(Array.from({ length: T }, (_, t) => store.parquet(`baci/w/matrix/${lo + t}.parquet`))),
     Promise.all([...codes].map(async (c) => [c, await store.json<Wb>(`wb/${c}.json`)] as const)).then((x) => new Map(x)),
   ]);
@@ -135,7 +138,7 @@ export async function loadPairs(store: Store, spec: ModelSpec, need: Set<string>
         if (sample) tiny++;
         continue;
       }
-      if (!v && !reported[t][i] && !reported[t][j]) {
+      if (!v && ((!reported[t][i] && !reported[t][j]) || reporting.within?.(isos[i], lo + t) || reporting.within?.(isos[j], lo + t))) {
         if (sample) unknown++;
         continue;
       }
@@ -185,8 +188,19 @@ export async function loadPairs(store: Store, spec: ModelSpec, need: Set<string>
     return each((r) => top[side[r] * T + Y[r] - lo] / all[side[r] * T + Y[r] - lo]);
   };
   const fta = () => {
-    const bits = P.ftab as ArrayLike<number> | undefined;
-    return bits ? each((r) => (bits[U[r]] >> (Math.min(Y[r], FTA_LAST) - meta.baseYear)) & 1) : pairCol('fta');
+    const bits = P.deals;
+    return each((r) => (bits[U[r]] >>> (Math.min(Y[r], FTA_LAST) - FTA_FIRST)) & 1);
+  };
+  const tariff = () => {
+    const T0 = duties!;
+    const out = new Float64Array(n).fill(NaN);
+    const rate = new Map<number, number>();
+    for (let k = 0; k < T0.t.length; k++) {
+      const p = at[T0.i[k]] < 0 || at[T0.j[k]] < 0 ? -1 : pairAt[at[T0.i[k]] * C + at[T0.j[k]]];
+      if (p >= 0 && T0.y[k] >= lo && T0.y[k] <= last) rate.set(p * T + T0.y[k] - lo, 1 + T0.t[k] / 100);
+    }
+    for (let r = 0; r < n; r++) out[r] = rate.get(U[r] * T + Y[r] - lo) ?? NaN;
+    return out;
   };
   const ef = isoSet(spec.event?.from);
   const et = isoSet(spec.event?.to);
@@ -210,6 +224,8 @@ export async function loadPairs(store: Store, spec: ModelSpec, need: Set<string>
         return remote(J);
       case 'fta':
         return fta();
+      case 'tariff':
+        return tariff();
       case 'eaeu':
       case 'cis':
       case 'exussr':
@@ -266,11 +282,12 @@ export async function loadPairs(store: Store, spec: ModelSpec, need: Set<string>
     treated: spec.event ? Uint8Array.from({ length: n }, (_, r) => treatedPair(r)) : undefined,
     lost,
     gaps: [],
-    sources: ['baci', 'gravity', ...(codes.size ? (['wb'] as const) : [])],
+    sources: ['baci', 'gravity', ...(duties ? (['macmap'] as const) : []), ...(codes.size ? (['wb'] as const) : [])],
     records,
     silent: silent.map((x) => ({ iso: x.iso, years: years(x.list) })),
     late: oldCodes(reporting, key, [first, last]),
     carried: need.has('fta') && last > FTA_LAST ? FTA_LAST : undefined,
+    tariffs: duties && TARIFF_YEARS.filter((y) => y >= first && y <= last),
     span: [first, last],
   };
 }

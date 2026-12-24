@@ -3,13 +3,14 @@ import { CATALOG_GROUPS, INDICATORS } from '@/engine/catalog';
 import type { Flow } from '@/engine/data/trade';
 import { date as day, period, plural } from '@/engine/format';
 import { en } from '@/i18n/t';
+import { MAIN_FROM, withYears } from '@/engine/long';
 import type { Recipe } from '@/engine/recipe';
 import { PRESET_GROUPS, PRESETS, type Preset } from '@/presets';
 import type { Point } from '@/ui/charts/common';
 import { CAT } from '@/ui/charts/palette';
 import { Spark } from '@/ui/charts/Spark';
 import { TimeChart } from '@/ui/charts/Time';
-import { useBaci, usePreviews, useReporting, useSources, type Preview } from '@/ui/data';
+import { useBaciYears, usePreviews, useReporting, useSources, type Preview } from '@/ui/data';
 import { useExplain, useOutcome } from '@/ui/engine';
 import { Icon } from '@/ui/icons';
 import { Formula } from '@/ui/Math';
@@ -46,10 +47,10 @@ function Live() {
   const [only, setOnly] = useState<string[]>([]);
   const [except, setExcept] = useState<string[]>([]);
   const [years, setYears] = useState<[number, number]>([2012, 2024]);
-  const range = useBaci()?.years ?? [2012, 2024];
-  const reporting = useReporting();
+  const range = useBaciYears();
+  const reporting = useReporting(years[0] < MAIN_FROM);
 
-  const recipe = useMemo<Recipe>(() => ({ v: 1, mode: 'indicator', id: 'share', p: { countries: [who], years, flow, partner, products: only, exceptProducts: except }, view: { chart: 'line' } }), [who, years, flow, partner, only, except]);
+  const recipe = useMemo<Recipe>(() => ({ v: 1, mode: 'indicator', id: 'share', p: withYears({ countries: [who], years, flow, partner, products: only, exceptProducts: except }, years), view: { chart: 'line' } }), [who, years, flow, partner, only, except]);
   const { out, of, busy, error, retry } = useOutcome(recipe);
   const [at, setAt] = useState<Point | null>(null);
 
@@ -83,12 +84,12 @@ function Live() {
   );
   const goodsWord = (
     <Word label="Товары" value={productsWord(only, except)} width={440}>
-      {(close) => <Products only={only} except={except} onChange={(a, b) => (setOnly(a), setExcept(b))} onDone={close} />}
+      {(close) => <Products long={years[0] < MAIN_FROM} only={only} except={except} onChange={(a, b) => (setOnly(a), setExcept(b))} onDone={close} />}
     </Word>
   );
   const yearsPick = (
     <Word label="Годы" value={yearsWord(years)} width={380}>
-      {() => <Years value={years} range={range as [number, number]} mirror={mirror} onChange={setYears} min={2} />}
+      {() => <Years value={years} range={range} mirror={mirror} onChange={setYears} min={2} />}
     </Word>
   );
 
@@ -116,6 +117,11 @@ function Live() {
                 <b>{error.title}</b>
               </p>
               <p>{error.text}</p>
+              {error.swap?.map((s) => (
+                <button key={s.label} type="button" className="btn btn-main" onClick={() => setYears(s.years)}>
+                  {s.label}
+                </button>
+              ))}
               <button type="button" className="btn btn-soft" onClick={retry}>
                 Повторить
               </button>

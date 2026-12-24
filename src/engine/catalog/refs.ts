@@ -45,6 +45,8 @@ const document = (id: RefId, owner: string, year: number, title: string, where: 
 
 const LIST: Ref[] = [
   // ---------- Сравнительные преимущества ----------
+  article('guimbard2012', ['Guimbard H.', 'Jean S.', 'Mimouni M.', 'Pichot X.'], 2012, 'MAcMap-HS6 2007, an exhaustive and consistent measure of applied protection in 2007', 'International Economics', '130', '', '99–122', { url: 'https://ideas.repec.org/a/cii/cepiie/2012-q2-130-5.html' }),
+  article('fontagne2022', ['Fontagné L.', 'Guimbard H.', 'Orefice G.'], 2022, 'Tariff-based product-level trade elasticities', 'Journal of International Economics', '137', '', '103593', { doi: '10.1016/j.jinteco.2022.103593' }),
   article('balassa1965', ['Balassa B.'], 1965, 'Trade Liberalisation and “Revealed” Comparative Advantage', 'The Manchester School', '33', '2', '99–123', { doi: '10.1111/j.1467-9957.1965.tb00050.x' }),
   article('laursen2015', ['Laursen K.'], 2015, 'Revealed comparative advantage and the alternatives as measures of international specialization', 'Eurasian Business Review', '5', '1', '99–115', { doi: '10.1007/s40821-015-0017-1' }),
   article('yu2009', ['Yu R.', 'Cai J.', 'Leung P.'], 2009, 'The normalized revealed comparative advantage index', 'The Annals of Regional Science', '43', '1', '267–282', { doi: '10.1007/s00168-008-0213-3' }),
@@ -135,6 +137,9 @@ const LIST: Ref[] = [
   article('feenstra2004', ['Feenstra R.C.', 'Hanson G.H.'], 2004, 'Intermediaries in Entrepôt Trade: Hong Kong Re-Exports of Chinese Goods', 'Journal of Economics & Management Strategy', '13', '1', '3–35', { doi: '10.1111/j.1430-9134.2004.00002.x' }),
   document('eec2018', 'Евразийская экономическая комиссия', 2018, 'Методология ведения статистики взаимной торговли товарами государств – членов Евразийского экономического союза', 'Решение Коллегии ЕЭК от 25 декабря 2018 г. № 210 (в редакции решения от 28 декабря 2021 г. № 185)', { url: 'https://eec.eaeunion.org/comission/department/dep_stat/union_stat/metadata/metodology/intra.php' }),
 
+  // ---------- Пошлины ----------
+  book('anderson2005', ['Anderson J.E.', 'Neary J.P.'], 2005, 'Measuring the Restrictiveness of International Trade Policy', 'Cambridge, MA', 'MIT Press', { url: 'https://ideas.repec.org/b/mtp/titles/0262012200.html' }),
+
   // ---------- Гравитация ----------
   article('anderson2003', ['Anderson J.E.', 'van Wincoop E.'], 2003, 'Gravity with Gravitas: A Solution to the Border Puzzle', 'American Economic Review', '93', '1', '170–192', { doi: '10.1257/000282803321455214' }),
   article('silva2006', ['Santos Silva J.M.C.', 'Tenreyro S.'], 2006, 'The Log of Gravity', 'Review of Economics and Statistics', '88', '4', '641–658', { doi: '10.1162/rest.88.4.641' }),
@@ -183,9 +188,11 @@ const LIST: Ref[] = [
   article('hyndman2008', ['Hyndman R.J.', 'Khandakar Y.'], 2008, 'Automatic Time Series Forecasting: The forecast Package for R', 'Journal of Statistical Software', '27', '3', '1–22', { doi: '10.18637/jss.v027.i03' }),
   article('toda1995', ['Toda H.Y.', 'Yamamoto T.'], 1995, 'Statistical inference in vector autoregressions with possibly integrated processes', 'Journal of Econometrics', '66', '1–2', '225–250', { doi: '10.1016/0304-4076(94)01616-8' }),
   article('pesaran1998', ['Pesaran H.H.', 'Shin Y.'], 1998, 'Generalized impulse response analysis in linear multivariate models', 'Economics Letters', '58', '1', '17–29', { doi: '10.1016/S0165-1765(97)00214-0' }),
+  article('lind2010', ['Lind J.T.', 'Mehlum H.'], 2010, 'With or Without U? The Appropriate Test for a U-Shaped Relationship', 'Oxford Bulletin of Economics and Statistics', '72', '1', '109–118', { doi: '10.1111/j.1468-0084.2009.00569.x' }),
   article('bai2003', ['Bai J.', 'Perron P.'], 2003, 'Computation and analysis of multiple structural change models', 'Journal of Applied Econometrics', '18', '1', '1–22', { doi: '10.1002/jae.659' }),
 
   // ---------- Данные ----------
+  document('wdi', 'World Bank', 2026, 'World Development Indicators: Tariff rate, applied and most favored nation, simple and weighted mean, all products', 'Based on WITS, UNCTAD TRAINS and WTO', { url: 'https://data.worldbank.org/indicator/TM.TAX.MRCH.WM.AR.ZS' }),
   paper('gaulier2010', ['Gaulier G.', 'Zignago S.'], 2010, 'BACI: International Trade Database at the Product-Level. The 1994–2007 Version', 'CEPII', 'Working Paper 2010-23', { url: 'https://www.cepii.fr/CEPII/en/publications/wp/abstract.asp?NoDoc=2726' }),
   paper('conte2022', ['Conte M.', 'Cotterlaz P.', 'Mayer T.'], 2022, 'The CEPII Gravity Database', 'CEPII', 'Working Paper 2022-05', { url: 'https://ideas.repec.org/p/cii/cepidt/2022-05.html' }),
   paper('marini2018', ['Marini M.', 'Dippelsman R.', 'Stanger M.'], 2018, 'New Estimates for Direction of Trade Statistics', 'International Monetary Fund', 'Working Paper WP/18/16', { url: 'https://www.imf.org/en/publications/wp/issues/2018/01/24/new-estimates-for-direction-of-trade-statistics-45582' }),

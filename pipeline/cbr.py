@@ -36,6 +36,14 @@ RU_MONTHS = {m: i + 1 for i, m in enumerate(
     "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split())}
 # Дольше всего новых значений не бывает в январские праздники: 13 дней
 PAUSE = 16
+# До 2010 года большинство курсов СНГ, а до мая 2006 года и юань, Банк России устанавливал раз в месяц
+MONTHLY_UNTIL, MONTHLY_PAUSE = "2010-01-01", 33
+# Месяцы с 1997 года: раньше этого торговля у Банка России идёт только по кварталам
+FIRST = "1997-01"
+# В 1998 году рубль стал в тысячу раз дороже: прежние курсы переводим в нынешние рубли
+NEW_RUBLE = "1998-01-01"
+# Сомони заменил таджикский рубль в конце октября 2000 года, код валюты у Банка России остался прежним
+SINCE = {"TJS": "2000-11-01"}
 
 
 def excel(name: str) -> bytes:
@@ -77,7 +85,8 @@ def daily(code: str, start: str, end: str) -> Points:
     for r in root.iter("Record"):
         d, m, y = r.get("Date").split(".")
         nominal = float(r.findtext("Nominal").replace(",", "."))
-        out.append((f"{y}-{m}-{d}", float(r.findtext("Value").replace(",", ".").replace("\xa0", "")) / nominal))
+        day, value = f"{y}-{m}-{d}", float(r.findtext("Value").replace(",", ".").replace("\xa0", "")) / nominal
+        out.append((day, value / 1000 if day < NEW_RUBLE else value))
     return out
 
 
@@ -117,7 +126,8 @@ def solid(what: str, points: Points, end: dt.date) -> None:
     dates = [d for d, _ in points]
     ensure(dates == sorted(set(dates)), f"{what}: даты идут не по порядку или повторяются")
     for a, b in zip(dates, dates[1:] + [end.isoformat()]):
-        ensure((dt.date.fromisoformat(b) - dt.date.fromisoformat(a)).days <= PAUSE, f"{what}: между {a} и {b} нет ни одного значения")
+        pause = MONTHLY_PAUSE if a < MONTHLY_UNTIL else PAUSE
+        ensure((dt.date.fromisoformat(b) - dt.date.fromisoformat(a)).days <= pause, f"{what}: между {a} и {b} нет ни одного значения")
 
 
 def monthly(points: Points, months: list[str], digits: int) -> list[float | None]:
@@ -126,18 +136,18 @@ def monthly(points: Points, months: list[str], digits: int) -> list[float | None
 
 def fx_doc(points: dict[str, Points], last: str, old: dict | None) -> dict:
     """Средние курсы по месяцам и годам. last: последний полный месяц."""
-    months, end = month_range("2012-01", last), last_day(last)
+    months, end = month_range(FIRST, last), last_day(last)
     cur = {}
     for code, (_, name) in CURRENCIES.items():
         pts = points[code]
         ensure(len(pts) > 500, f"курс {code}: пришло только {len(pts)} значений")
         solid(f"курс {code}", pts, end)
         by_month = monthly(pts, months, 7)
-        years = {str(y): sig(average(pts, dt.date(y, 1, 1), dt.date(y, 12, 31))) for y in range(2012, end.year + (end.month == 12))}
+        years = {str(y): sig(average(pts, dt.date(y, 1, 1), dt.date(y, 12, 31))) for y in range(int(FIRST[:4]), end.year + (end.month == 12))}
         cur[code] = {"name": name, "m": by_month, "y": {k: v for k, v in years.items() if v}}
         ensure(by_month[-1] is not None, f"курс {code}: нет данных за последний полный месяц")
         if old and code in old["cur"]:
-            bad = moved(dict(zip(months, old["cur"][code]["m"])), dict(zip(months, by_month)), 0.001)
+            bad = moved(dict(zip(month_range(old["from"], old["to"]), old["cur"][code]["m"])), dict(zip(months, by_month)), 0.001)
             ensure(not bad, f"курс {code} пересмотрен задним числом: {', '.join(bad[:5])}")
     if old:
         ensure(set(old["cur"]) <= set(cur) and last >= old["to"], "курсы: пропали валюты или месяцы")
@@ -169,7 +179,7 @@ def rates() -> bool:
     now = dt.date.fromisoformat(today())
     end = now.replace(day=1) - dt.timedelta(days=1)
     last = f"{end:%Y-%m}"
-    points = {cur: daily(code, "2011-12-01", end.isoformat()) for cur, (code, _) in CURRENCIES.items()}
+    points = {cur: daily(code, SINCE.get(cur, "1996-12-01"), end.isoformat()) for cur, (code, _) in CURRENCIES.items()}
     html = fetch(f"{HOST}/hd_base/KeyRate/?UniDbQuery.Posted=True&UniDbQuery.From=13.09.2013&UniDbQuery.To={now:%d.%m.%Y}").decode("utf-8")
     fx = fx_doc(points, last, previous(DIR / "fx.json"))
     key = keyrate_doc(keyrate_points(html), last, previous(DIR / "keyrate.json"))
@@ -256,16 +266,16 @@ def trade_doc(book, old: dict | None) -> tuple[dict, str]:
         row = month.row_values(r)
         if isinstance(row[0], float) and str(row[1]).strip()[:3].lower() in MONTHS:
             label = f"{int(row[0])}-{MONTHS[str(row[1]).strip()[:3].lower()]:02d}"
-            if label >= "2012-01":
+            if label >= FIRST:
                 x[label], m[label] = row[2], row[8]
         elif "обновлени" in str(row[0]):
             released = ru_date(str(row[0]))
-    ensure(bool(x) and list(x) == month_range("2012-01", max(x)), "trade.xls: месяцы идут с пропуском")
+    ensure(bool(x) and list(x) == month_range(FIRST, max(x)), "trade.xls: месяцы идут с пропуском")
     ensure(all(isinstance(v, float) and v > 0 for v in [*x.values(), *m.values()]), "trade.xls: в таблице есть пустые или отрицательные месяцы")
     years = {}
     for r in range(7, year.nrows):
         row = year.row_values(r)
-        if isinstance(row[0], float) and row[0] >= 2012:
+        if isinstance(row[0], float) and row[0] >= int(FIRST[:4]):
             ensure(abs(row[1] - row[7] - row[13]) <= 2, f"trade.xls: за {int(row[0])} сальдо не равно экспорт минус импорт")
             years[str(int(row[0]))] = [row[1], row[7]]
     for y, (ex, im) in years.items():
@@ -277,7 +287,7 @@ def trade_doc(book, old: dict | None) -> tuple[dict, str]:
             # Платёжный баланс пересматривают каждый квартал, но не на пятую часть
             bad = moved(dict(list(zip(month_range(old["from"], old["to"]), was))[:-6]), now, 0.2)
             ensure(not bad, f"trade.xls: {name} за старые месяцы сильно изменился: {', '.join(bad[:5])}")
-    return {"from": "2012-01", "to": max(x), "unit": "млн долларов США", "basis": "методология платёжного баланса, экспорт и импорт ФОБ",
+    return {"from": FIRST, "to": max(x), "unit": "млн долларов США", "basis": "методология платёжного баланса, экспорт и импорт ФОБ",
             "x": list(x.values()), "m": list(m.values()), "y": years}, released
 
 

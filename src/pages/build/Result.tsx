@@ -2,10 +2,11 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { SITE } from '@/config';
 import type { Outcome, TableResult } from '@/engine/outcome';
 import type { Recipe, View } from '@/engine/recipe';
+import type { Swap } from '@/engine/swap';
 import { seriesCodes, sourceLines } from '@/export/sources';
 import { PRESET } from '@/presets';
 import type { Point } from '@/ui/charts/common';
-import { useBaci, useReporting, useSources } from '@/ui/data';
+import { useBaci, usePossible, useReporting, useSources } from '@/ui/data';
 import { indicator, type Fault, type Live } from '@/ui/engine';
 import { Explain } from '@/ui/Explain';
 import { Icon } from '@/ui/icons';
@@ -26,6 +27,10 @@ interface Props {
   onAt(p: Point): void;
   onView(v: Partial<View>, tag?: string): void;
   onBack?(): void;
+  /** Поставить замену, которую предложил сайт */
+  onSwap(s: Swap): void;
+  /** Замена, которую только что поставили: что было до неё */
+  swapped?: { label: string; before?: string };
   /** Что ещё можно сделать с ответом: открыть как формулу */
   more?: ReactNode;
 }
@@ -42,9 +47,9 @@ export function firstPoint(out: Outcome, recipe: Recipe): Point | null {
 
 const has = (t: TableResult | undefined, p: Point | null) => !!p && !!t && t.axis.labels.includes(p.period) && t.rows.some((r) => r.id === p.row);
 
-export function Result({ recipe, live, at, onAt, onView, onBack, more }: Props) {
+export function Result({ recipe, live, at, onAt, onView, onBack, onSwap, swapped, more }: Props) {
   const { out, of, busy, progress, error } = live;
-  const reporting = useReporting();
+  const reporting = useReporting(out?.long);
   const [tab, setTab] = useState('');
   const wish = wishOf(recipe);
 
@@ -56,7 +61,7 @@ export function Result({ recipe, live, at, onAt, onView, onBack, more }: Props) 
     return mirrorMarks(mirrorYears(who, reporting, Number(l[0]), Number(l[l.length - 1])), who.length).filter((m) => !(m.from === l[0] && m.to === l[l.length - 1]));
   }, [out, of, reporting]);
 
-  if (error && !busy) return <Trouble error={error} onBack={onBack} onRetry={live.retry} />;
+  if (error && !busy) return <Trouble error={error} onBack={onBack} onSwap={onSwap} onRetry={live.retry} />;
   if (!out) return <Wait text={progress} />;
 
   const kinds = kindsOf(out).filter((k) => k !== 'table');
@@ -112,6 +117,19 @@ export function Result({ recipe, live, at, onAt, onView, onBack, more }: Props) 
         )}
       </header>
 
+      {swapped && !busy && (
+        <div className="swapped" role="status">
+          <p>
+            <b>{swapped.label}.</b> {swapped.before && <>До замены было так: {swapped.before}</>}
+          </p>
+          {onBack && (
+            <button type="button" className="btn btn-soft btn-small" onClick={onBack}>
+              Вернуть
+            </button>
+          )}
+        </div>
+      )}
+
       {kinds.length > 0 && kind !== 'table' && (
         <section className="result-chart" aria-label="График">
           {kinds.length > 1 && (
@@ -138,7 +156,7 @@ export function Result({ recipe, live, at, onAt, onView, onBack, more }: Props) 
         </section>
       )}
 
-      <Notes notes={notes} />
+      <Notes notes={notes} onSwap={onSwap} />
 
       <section className="deep">
         <Segmented size="s" label="Подробности расчёта" value={now.id} onChange={setTab} options={tabs.map(({ id, label }) => ({ id, label }))} />
@@ -155,7 +173,7 @@ export function Result({ recipe, live, at, onAt, onView, onBack, more }: Props) 
 function Sources({ out, recipe }: { out: Outcome; recipe: Recipe }) {
   const sources = useSources();
   const baci = useBaci();
-  const lines = sourceLines(out.sources, { sources: sources ?? {}, baci: baci ? { hs: 'HS2012', ...baci } : undefined }, seriesCodes(recipe));
+  const lines = sourceLines(out.sources, { sources: sources ?? {}, baci: baci ? { hs: 'HS2012', ...baci } : undefined }, seriesCodes(recipe), out.long);
   return (
     <section>
       <h3 className="part">Источники</h3>
@@ -175,15 +193,21 @@ function Sources({ out, recipe }: { out: Outcome; recipe: Recipe }) {
   );
 }
 
-function Trouble({ error, onBack, onRetry }: { error: Fault; onBack?(): void; onRetry(): void }) {
+function Trouble({ error, onBack, onSwap, onRetry }: { error: Fault; onBack?(): void; onSwap(s: Swap): void; onRetry(): void }) {
+  const swaps = usePossible()(error.swap);
   return (
     <div className="trouble" role="alert">
       <Icon name="warn" size={28} />
       <h1>{error.title}</h1>
       <p>{error.text}</p>
       <div>
+        {swaps.map((s) => (
+          <button key={s.label} type="button" className="btn btn-main" onClick={() => onSwap(s)}>
+            {s.label}
+          </button>
+        ))}
         {onBack && (
-          <button type="button" className="btn btn-main" onClick={onBack}>
+          <button type="button" className={swaps.length ? 'btn btn-soft' : 'btn btn-main'} onClick={onBack}>
             Вернуть как было
           </button>
         )}

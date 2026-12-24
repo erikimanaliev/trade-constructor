@@ -20,6 +20,7 @@ import brent
 import cbr
 import comtrade
 import gravity
+import macmap
 import worldbank
 from common import DATA, MANUAL, REFS, CheckError, SourceError, gh, read_json, today
 from schedule import next_check
@@ -32,6 +33,7 @@ LOADERS = {
     "cbr-trade": cbr.trade,
     "comtrade": comtrade.update,
     "gravity": gravity.update,
+    "macmap": macmap.update,
     "brent": brent.update,
 }
 MONTHS = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()

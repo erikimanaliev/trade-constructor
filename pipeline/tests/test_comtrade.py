@@ -120,7 +120,7 @@ class Reporting(unittest.TestCase):
 
         with mock.patch.object(comtrade, "call", call), mock.patch.object(comtrade, "previous", lambda p: None), mock.patch.object(comtrade, "today", lambda: "2014-05-01"):
             got = comtrade.reporting()
-        self.assertEqual(set(got["years"]), {"2012", "2013"})
+        self.assertEqual(set(got["years"]), {str(y) for y in range(1995, 2014)})
         self.assertIn(417, got["years"]["2012"])  # отчиталась, и это видно
         self.assertEqual(got["old"], {"2012": [417]})  # но в старых кодах; у 762 есть и новые
 

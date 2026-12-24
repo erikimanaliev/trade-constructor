@@ -12,7 +12,7 @@ const title = (name: string) => (p: Params) => `${name} ${en() ? 'of ' : ''}${fl
 const controls: Indicator['controls'] = [COUNTRIES('Страны', 12), FLOWS(), BY('Концентрация чего', 'partner', 'product'), LEVEL(), YEARS, PRODUCTS];
 const defaults: Params = { countries: ['RUS', 'KAZ', 'BLR', 'UZB', 'KGZ', 'ARM'], years: ALL, flow: 'm', by: 'partner', level: 4 };
 /** Для товаров n общее у всех стран: сколько позиций в справочнике. Иначе страна с коротким списком товаров выглядит разнообразнее, чем она есть. */
-const lines = (p: Params) => (p.by === 'product' ? `; ${countLines((p.level ?? 4) as Level, p.products, p.exceptProducts)}` : '');
+const lines = (p: Params) => (p.by === 'product' ? `; ${countLines((p.level ?? 4) as Level, p.products, p.exceptProducts, p.long)}` : '');
 const NUMBER: [string, string] = ['n', 'для товаров: сколько позиций в справочнике, вместе с теми, которых нет в торговле; для партнёров: сколько партнёров, с которыми торговля есть'];
 const S: [string, string] = ['s_k', 'доля партнёра или товара k: от 0 до 1'];
 const GAP = 'Партнёры, о торговле с которыми не отчиталась ни одна сторона, в расчёт не входят. Для России и Беларуси с 2022 года это значит, что настоящая концентрация немного другая.';
@@ -39,7 +39,7 @@ export const CONCENTRATION_INDICATORS: Indicator[] = [
     title: (p) => title(p.variant === 'eff' ? 'Эффективное число участников' : p.variant === 'norm' ? 'Нормированный HHI' : p.variant === 'unctad' ? 'Индекс концентрации ЮНКТАД' : 'Концентрация (HHI)')(p),
     sheet: (p) => {
       if (p.variant !== 'unctad') return sheet(() => (p.variant === 'norm' ? 'HHIН(A)' : p.variant === 'eff' ? '10000/HHI(A)' : 'HHI(A)'), p.variant === 'eff' ? { k: 'num', digits: 1 } : { k: 'hhi' })(p);
-      const n = p.by === 'product' ? countLines((p.level ?? 4) as Level, p.products, p.exceptProducts) : 'СЧЁТ(A)';
+      const n = p.by === 'product' ? countLines((p.level ?? 4) as Level, p.products, p.exceptProducts, p.long) : 'СЧЁТ(A)';
       return sheet(() => `(КОРЕНЬ(HHI(A)/10000) - КОРЕНЬ(1/${n}))/(1 - КОРЕНЬ(1/${n}))`, { k: 'num', digits: 3 })(p);
     },
   },

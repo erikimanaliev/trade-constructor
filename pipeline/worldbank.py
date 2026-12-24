@@ -45,6 +45,8 @@ INDICATORS: dict[str, tuple[str, str, str, int]] = {
     "TX.VAL.TECH.MF.ZS": ("Высокие технологии в экспорте", "% экспорта обработанной продукции", TRADE, 150),
     "TM.TAX.MRCH.WM.AR.ZS": ("Импортный тариф, средневзвешенный", "%", TRADE, 150),
     "TM.TAX.MRCH.SM.AR.ZS": ("Импортный тариф, простое среднее", "%", TRADE, 150),
+    "TM.TAX.MRCH.WM.FN.ZS": ("Импортный тариф для членов ВТО (РНБ), средневзвешенный", "%", TRADE, 150),
+    "TM.TAX.MRCH.SM.FN.ZS": ("Импортный тариф для членов ВТО (РНБ), простое среднее", "%", TRADE, 150),
     "TT.PRI.MRCH.XD.WD": ("Условия торговли: цены экспорта к ценам импорта", "2015 год = 100", TRADE, 170),
     "FP.CPI.TOTL": ("Индекс потребительских цен", "2010 год = 100", PRICE, 165),
     "FP.CPI.TOTL.ZG": ("Инфляция потребительских цен", "% за год", PRICE, 165),
@@ -62,6 +64,21 @@ INDICATORS: dict[str, tuple[str, str, str, int]] = {
     "GOV_WGI_PV.EST": ("Политическая стабильность", "оценка от −2,5 до 2,5", INST, 185),
 }
 
+# Значения, которые в самом источнике сломаны: на сайте вместо них пропуск.
+# 2019 год: пошлины на продукты питания, заданные в деньгах за штуку или литр, пересчитаны в проценты с ошибкой.
+# По WITS у России продукты питания 59,9 % в 2019 году против 9,4 % в 2020, у Киргизии 153 %. Из-за этого у трети стран
+# средний тариф за 2019 год выбивается из соседних лет, у США он 13,8 % вместо 1,6 % в WITS.
+# Молдавия, 2013 год: 8,8 % при 4,5 % в 2012 и 4,6 % в 2014, скачок на один год у всех видов среднего.
+TARIFFS = "TM.TAX.MRCH."
+BROKEN_YEARS = {2019}
+BROKEN = {("MDA", 2013)}
+# Фактическая пошлина России за два года не сходится с самим WITS: 5,2 вместо 7,3 % в 2010, 3,1 вместо 4,5 % в 2015.
+APPLIED = ("TM.TAX.MRCH.WM.AR.ZS", "TM.TAX.MRCH.SM.AR.ZS")
+# У Узбекистана в 2015 ставка прыгнула до 8,7 % между 6,8 и 2,6, льготы почти исчезли.
+BROKEN_APPLIED = {("RUS", 2010), ("RUS", 2015), ("UZB", 2015)}
+# Бывшие республики СССР, кроме Балтии: с начала 1990-х торгуют между собой без пошлин, поэтому льготы у них есть всегда
+FREE_TRADE = "RUS KAZ BLR KGZ ARM TJK UZB MDA UKR AZE GEO TKM".split()
+
 # Как Всемирный банк называет страны, у которых в ответе нет кода ISO3
 NAMES = {"Taiwan, China": "TWN", "Cook Islands": "COK", "Anguilla": "AIA", "Niue": "NIU", "Kosovo": "XKX"}
 
@@ -78,6 +95,35 @@ def parse(body: list[dict], known: set[str], names: dict[str, str]) -> dict[str,
         iso = r["countryiso3code"] or names.get(r["country"]["value"], "")
         if r["value"] is not None and iso in known and int(r["date"]) >= FROM:
             out.setdefault(iso, {})[int(r["date"])] = sig(r["value"])
+    return out
+
+
+def drop_broken(ind: str, got: dict[str, dict[int, float]]) -> dict[str, dict[int, float]]:
+    """Пошлины без лет, в которых ошибся источник."""
+    if not ind.startswith(TARIFFS):
+        return got
+    kept = {iso: {y: v for y, v in row.items() if y not in BROKEN_YEARS and (iso, y) not in BROKEN and not (ind in APPLIED and (iso, y) in BROKEN_APPLIED)} for iso, row in got.items()}
+    return {iso: row for iso, row in kept.items() if row}
+
+
+def lost_preferences(mfn: dict, applied: dict) -> set[tuple[str, int]]:
+    """Годы, в которых источник забыл льготы: фактическая пошлина вдруг почти равна ставке без льгот.
+
+    Так у Казахстана в 2015 году: в расчёт не попал ввоз из России и Беларуси. Льгота в этот год меньше 45 % от
+    меньшей из соседних, а соседние не дальше четырёх лет друг от друга и обе больше одного пункта. Аргументы это
+    {страна: {год: ставка}}, средние с весами. У бывших республик СССР, кроме Балтии, льготы ровно ноль это тоже ошибка.
+    """
+    out = set()
+    for iso, row in applied.items():
+        gap = {y: mfn[iso][y] - v for y, v in row.items() if y in mfn.get(iso, {})}
+        if iso in FREE_TRADE:
+            out |= {(iso, y) for y, g in gap.items() if g < 0.005}
+            gap = {y: g for y, g in gap.items() if g >= 0.005}
+        years = sorted(gap)
+        for a, y, b in zip(years, years[1:], years[2:]):
+            low = min(gap[a], gap[b])
+            if b - a <= 4 and low > 1 and gap[y] < 0.45 * low:
+                out.add((iso, y))
     return out
 
 
@@ -149,7 +195,7 @@ def update() -> bool:
         body, updated = answers[ind]
         ensure(bool(body), f"{ind}: пустой ответ")
         same_base(ind, body[0]["indicator"]["value"], unit)
-        got = parse(body, known, names)
+        got = drop_broken(ind, parse(body, known, names))
         check(ind, need, got, previous(DATA / "wb" / f"{ind}.json"), focus)
         years = [y for v in got.values() for y in v]
         start, end = min(years), max(years)
@@ -157,6 +203,14 @@ def update() -> bool:
         index[ind] = {"name": name, "unit": unit, "group": group, "from": start, "to": end, "countries": len(got)} | ({"money": True} if unit == USD else {})
         if not ind.startswith("GOV_WGI"):
             released = max(released, updated)
+
+    rate = {ind: {iso: {files[ind]["from"] + k: v for k, v in enumerate(row) if v is not None} for iso, row in files[ind]["v"].items()} for ind in ("TM.TAX.MRCH.WM.FN.ZS", APPLIED[0])}
+    lost = lost_preferences(*rate.values())
+    for ind in APPLIED:
+        doc = files[ind]
+        for iso, y in lost:
+            if iso in doc["v"] and doc["from"] <= y <= doc["to"]:
+                doc["v"][iso][y - doc["from"]] = None
 
     changed = [write_json(DATA / "wb" / f"{ind}.json", doc) for ind, doc in files.items()]
     changed.append(write_json(DATA / "wb" / "index.json", index, compact=False))

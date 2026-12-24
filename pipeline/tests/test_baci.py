@@ -84,6 +84,44 @@ class Raw(unittest.TestCase):
         self.stops("нет экспорта стран: KAZ")
 
 
+class Long(unittest.TestCase):
+    """Длинный ряд: прежние территории и слабые годы."""
+
+    def setUp(self):
+        self.con = duckdb.connect()
+        self.con.execute("create table b (t utinyint, i usmallint, j usmallint, k integer, h utinyint, v decimal(18,3), q decimal(18,3))")
+
+    def rows(self, *rows):
+        self.con.executemany("insert into b values (?,?,?,100119,10,?,1)", rows)
+
+    def test_heirs(self):
+        """Бельгию с Люксембургом продолжает Бельгия, прочие территории без страны выпадают."""
+        self.rows((0, 58, 643, 5000), (4, 56, 643, 7000), (4, 442, 643, 1000), (0, 643, 891, 3000), (0, 643, 849, 1))
+        baci.succeed(self.con)
+        self.assertEqual(self.con.execute("select t,i,j,v::integer from b order by t,i").fetchall(), [(0, 56, 643, 5000), (0, 643, 688, 3000), (4, 56, 643, 7000), (4, 442, 643, 1000)])
+
+    def test_both_codes(self):
+        self.rows((0, 58, 643, 5000), (0, 56, 643, 7000))
+        with self.assertRaisesRegex(CheckError, "встретились в одном году"):
+            baci.succeed(self.con)
+
+    def test_nowhere_is_big(self):
+        self.rows((0, 643, 398, 5000), (0, 643, 849, 100))
+        with self.assertRaisesRegex(CheckError, "слишком много торговли с территориями"):
+            baci.succeed(self.con)
+
+    def test_heirs_known(self):
+        self.assertTrue(set(baci.HEIRS.values()) <= set(NAMES))
+        self.assertFalse(set(baci.HEIRS) & set(NAMES))
+
+    def test_thin(self):
+        """Казахстан за 1995 год: 1,3 млрд долларов экспорта в BACI против 5 млрд у ВТО."""
+        self.con.execute("create table panel as select 398::usmallint c, 0::utinyint t, 1.3e6::double x, 4e6::double m union all select 276, 0, 1, 1")
+        wto = {"from": 1994, "v": {"KAZ": [None, 5e9], "DEU": [None, 5e11]}}
+        with mock.patch.object(baci, "read_json", return_value=wto):
+            self.assertEqual(baci.thin(self.con, FOCUS, 1995), {"KAZ": {"x": {"1995": 0.26}}})
+
+
 class Slices(unittest.TestCase):
     """slices: вес есть не у всех записей BACI, и цену нельзя считать по чужой стоимости."""
 

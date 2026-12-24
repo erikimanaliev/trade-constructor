@@ -4,6 +4,7 @@ import { runModel } from '@/engine/model';
 import { estimate, toColumn } from '@/engine/model/estimate';
 import type { Frame } from '@/engine/model/frame';
 import { hinge, main } from '@/engine/model/robust';
+import { sayCoef } from '@/engine/model/say';
 import type { ModelColumn, ModelSpec } from '@/engine/recipe';
 import { fit } from '@/engine/stats/fit';
 
@@ -140,6 +141,61 @@ describe('держится ли вывод на одной паре стран',
   });
   test('у всех пар одинаковый эффект: вывод устойчив', () => {
     expect(look(pairs(Math.log(1.5), Math.log(1.5))).h.breaks).toBe(false);
+  });
+});
+
+describe('самый влиятельный месяц', () => {
+  test('находится точно и тогда, когда у месяца большой рычаг по другой переменной', async () => {
+    // Два ряда, которые резко двигаются в одном и том же месяце: формула без рычага второй переменной выбирает не тот месяц
+    const [a, b, e] = [noise(4), noise(4 + 100), noise(4 + 200)];
+    const n = 60;
+    const z = Array.from({ length: n }, (_, t) => (t === 20 ? 9 : b()));
+    const x = z.map((v, t) => (t === 20 ? 5.5 : 0.5 * v + a()));
+    const y = x.map((v, t) => 0.3 * v + (t === 20 ? 2 : 0) + e());
+    const col: Record<string, Float64Array> = { y: Float64Array.from(y), x: Float64Array.from(x), z: Float64Array.from(z) };
+    const beta = (skip: number) => {
+      const keep = (v: Float64Array) => v.filter((_, t) => t !== skip);
+      return fit({ y: keep(col.y), x: [{ name: 'x', v: keep(col.x) }, { name: 'z', v: keep(col.z) }], method: 'ols', cov: { kind: 'classic' } }).beta[1];
+    };
+    const full = beta(-1);
+    const shift = Array.from({ length: n }, (_, t) => Math.abs(beta(t) - full));
+    const top = shift.indexOf(Math.max(...shift));
+    const f = { kind: 'series', n, time: Int32Array.from(y, (_, t) => t), unit: new Int32Array(n), inside: new Uint8Array(n).fill(1), raw: (v: string) => col[{ 'cbr.m': 'y', 'fx.USD': 'x', brent: 'z' }[v]!], ids: () => new Int32Array(n), label: String, period: (t: number) => `${2015 + Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`, keys: [], lost: [], gaps: [], sources: [], records: n, span: [2015, 2019] } as unknown as Frame;
+    const m = estimate(f, { y: { v: 'cbr.m' }, x: [{ v: 'fx.USD' }, { v: 'brent' }], method: 'ols', fe: [], se: 'classic' }, {}, '(1)');
+    const h = hinge(f, m, toColumn(f, m, {}).coefs.find((c) => c.name.includes('usd'))!)!;
+    expect(h.full.beta).toBeCloseTo(full, 10);
+    expect(h.cut.beta).toBeCloseTo(beta(top), 8);
+  });
+});
+
+describe('кривая с квадратом', () => {
+  const curve = (at: number, up = 1) => {
+    const e = noise(3);
+    const n = 200;
+    const x = Float64Array.from({ length: n }, (_, t) => 1 + (4 * t) / n);
+    const y = x.map((v) => up * (v - at) ** 2 + 0.2 * e());
+    const f = { kind: 'panel', n, time: new Int32Array(n).fill(2015), unit: Int32Array.from(x, (_, t) => t), inside: new Uint8Array(n).fill(1), raw: (v: string) => (v === 'txk' ? y : x), ids: () => new Int32Array(n), label: String, period: String, keys: [], lost: [], gaps: [], sources: [], records: n, span: [2015, 2015] } as unknown as Frame;
+    const m = estimate(f, { y: { v: 'txk' }, x: [{ v: 'NE.TRD.GNFS.ZS' }, { v: 'NE.TRD.GNFS.ZS', sq: true }], method: 'ols', fe: [], se: 'classic' }, {}, '(1)');
+    return { ends: [...m.turns.values()][0].ends, say: plain(toColumn(f, m, {}).coefs[2].say!) };
+  };
+  test('поворот посередине данных: обе ветви видны', () => {
+    expect(Math.max(...curve(3).ends)).toBeLessThan(0.001);
+    expect(curve(3).say).toMatch(/^Кривая изогнута как U: сначала снижение, потом рост\. Поворот/);
+    expect(curve(3, -1).say).toMatch(/^Кривая изогнута как перевёрнутая U/);
+  });
+  test('поворот у края: рост виден, а снижение не доказано, и U сайт не объявляет', () => {
+    const { ends, say } = curve(0.9);
+    expect(ends[0]).toBeGreaterThan(0.1);
+    expect(ends[1]).toBeLessThan(0.001);
+    expect(say).toMatch(/^При больших значениях рост виден, а снижение при малых не доказано \(p = .*форма U под вопросом/);
+    expect(curve(5.1, -1).say).toMatch(/^При малых значениях рост виден, а снижение при больших не доказано/);
+  });
+  test('ветвь на уровне 10 %: названа именно слабая', () => {
+    const say = (beta: number, ends: [number, number]) => plain(sayCoef({ data: 'panel', method: 'ols', y: { v: 'txk' }, names: {} }, { v: 'NE.TRD.GNFS.ZS', sq: true }, { beta, p: 0.001 }, { linear: false, ends }));
+    expect(say(1, [0.08, 0.01])).toMatch(/Снижение при этом видно только на уровне 10 %/);
+    expect(say(1, [0.01, 0.08])).toMatch(/Рост при этом виден только/);
+    expect(say(-1, [0.08, 0.01])).toMatch(/Рост при этом виден только/);
+    expect(say(-1, [0.01, 0.08])).toMatch(/Снижение при этом видно только/);
   });
 });
 

@@ -14,6 +14,7 @@ FILES = {
     "cbr-settlement": ["cbr/settlement.json"],
     "cbr-trade": ["cbr/trade.json"],
     "gravity": ["gravity/pairs.parquet", "gravity/members.json"],
+    "macmap": ["macmap/tariffs.parquet"],
     "brent": ["oil/brent.json"],
 }
 

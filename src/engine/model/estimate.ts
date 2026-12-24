@@ -2,6 +2,7 @@ import { fmt } from '../format';
 import type { Coef, FitColumn } from '../outcome';
 import type { FeKey, Method, ModelColumn, SeKind, Term } from '../recipe';
 import type { Cov, FitOut } from '../stats/api';
+import { tTwoSided } from '../stats/dist';
 import { fit } from '../stats/fit';
 import { panel, vif, type PanelOut } from '../stats/panel';
 import { quantile, type QuantileOut } from '../stats/quantile';
@@ -45,6 +46,8 @@ export interface Turn {
   hi: number;
   /** Доля наблюдений ниже точки поворота */
   below: number;
+  /** Тест Линда и Мелума: односторонние p-value наклона у нижнего и у верхнего края данных */
+  ends: [number, number];
 }
 
 export const METHOD: Record<Method, string> = {
@@ -168,8 +171,21 @@ function turns(d: Design, out: FitOut): Map<string, Turn> {
     const back = (v: number) => (t.ln ? Math.exp(v) : v);
     const v = d.x.find((c) => c.name === linear)!.v;
     let below = 0;
-    for (const r of out.used) if (v[r] < x) below++;
-    res.set(name, { linear: linear!, at: back(x), lo: back(x - 1.959963984540054 * se), hi: back(x + 1.959963984540054 * se), below: below / out.used.length });
+    let low = Infinity;
+    let high = -Infinity;
+    for (const r of out.used) {
+      if (v[r] < x) below++;
+      low = Math.min(low, v[r]);
+      high = Math.max(high, v[r]);
+    }
+    // наклон у края данных; у U он должен быть ниже нуля слева и выше нуля справа, у перевёрнутой наоборот
+    const end = (at: number, sign: number) => {
+      const slope = b1 + 2 * b2 * at;
+      const s = Math.sqrt(out.vcov[a][a] + 4 * at * out.vcov[a][b] + 4 * at * at * out.vcov[b][b]);
+      const p = tTwoSided(slope / s, out.df) / 2;
+      return slope * sign > 0 ? p : 1 - p;
+    };
+    res.set(name, { linear: linear!, at: back(x), lo: back(x - 1.959963984540054 * se), hi: back(x + 1.959963984540054 * se), below: below / out.used.length, ends: [end(low, -Math.sign(b2)), end(high, Math.sign(b2))] });
   });
   return res;
 }
@@ -186,7 +202,7 @@ export function toColumn(f: Frame, m: Fitted, names: Record<string, string>): Fi
     const base = { name, beta: out.beta[k], se: out.se[k], stat: out.stat[k], p: out.p[k], ci: out.ci[k] };
     if (!t) return [{ ...base, label: 'Константа' }];
     const turn = m.turns.get(name);
-    const squared = turn ? { linear: false, turn: turnText(turn, out.p[k], f, t.v) } : linear.has(name) ? { linear: true } : undefined;
+    const squared = turn ? { linear: false, turn: turnText(turn, out.p[k], f, t.v), ends: turn.ends } : linear.has(name) ? { linear: true } : undefined;
     return [{ ...base, label: d.labels.get(name)!, say: (m.gmm?.past === name ? sayPast({ ...base, label: '' }) : m.quant ? sayQuantile(ctx, t, { beta: out.beta[k], p: out.p[k] }, m.quant.tau) : sayCoef(ctx, step(t), { beta: out.beta[k], p: out.p[k] }, squared)) || undefined }];
   });
   const stats: { label: string; value: string }[] = [{ label: 'Наблюдений', value: fmt(out.n, 0) }];

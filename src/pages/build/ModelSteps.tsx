@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
+import { SERIES_BY_ID } from '@/engine/data/series';
 import { capital, count, fmt } from '@/engine/format';
+import { settle, withYears } from '@/engine/long';
 import { DEPTH, pastOf } from '@/engine/model/dynamic';
 import { FE_NAME, isPanel, METHOD, PANEL_FE, QR_FE, QR_SE, SE_NAME, tauOf, usualCluster, type PanelMethod } from '@/engine/model/estimate';
 import { HOLD } from '@/engine/model/forecast';
@@ -10,7 +12,7 @@ import { oneMonth, variable, VARS } from '@/engine/model/vars';
 import type { FeKey, Method, ModelColumn, ModelSpec, Recipe, Sample, SeKind, Term, View } from '@/engine/recipe';
 import { BROADS, productLabel } from '@/engine/refs';
 import { PRESET } from '@/presets';
-import { useBaci } from '@/ui/data';
+import { useBaciYears } from '@/ui/data';
 import type { Live } from '@/ui/engine';
 import { Icon } from '@/ui/icons';
 import { Panel } from '@/ui/Panel';
@@ -32,7 +34,7 @@ type Event = NonNullable<ModelSpec['event']>;
 const KINDS: { id: DataKind; label: string; what: string; start: string }[] = [
   { id: 'pairs', label: 'Гравитационная модель', what: 'Пары стран по годам: кто с кем торгует и почему. ВВП, расстояния, соглашения, события', start: 'gravity' },
   { id: 'panel', label: 'Панельная регрессия', what: 'До 200 стран по годам: рост, открытость, структура торговли, институты', start: 'openness-growth' },
-  { id: 'series', label: 'Временные ряды', what: 'Россия по месяцам с 2012 года: экспорт, импорт, курсы, ставка, нефть и валюта расчётов', start: 'ruble-and-imports' },
+  { id: 'series', label: 'Временные ряды', what: 'Россия по месяцам с 1997 года: экспорт, импорт, курсы, ставка, нефть и валюта расчётов', start: 'ruble-and-imports' },
 ];
 
 const METHODS: Record<DataKind, Method[]> = { pairs: ['ols', 'ppml', 'iv', 're', 'fd', 'be', 'qr'], panel: ['ols', 'ppml', 'iv', 're', 'fd', 'be', 'qr', 'gmm'], series: ['ols', 'iv'] };
@@ -166,14 +168,14 @@ const EVENTS: Record<DataKind, Event> = {
 export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelRecipe; change: ReturnType<typeof useRecipe>['change']; live: Live; onView(v: Partial<View>, tag?: string): void }) {
   const { model } = recipe;
   const { data } = model;
-  const baci = useBaci()?.years ?? [2012, 2024];
+  const baci = useBaciYears();
   const [at, setAt] = useState(model.cols.length - 1);
   const k = Math.min(at, model.cols.length - 1);
   const col = model.cols[k];
   const now = new Date().getFullYear();
-  const range: [number, number] = data === 'pairs' ? [baci[0], baci[1]] : data === 'panel' ? [1991, now - 1] : [2012, now];
+  const range: [number, number] = data === 'pairs' ? [baci[0], baci[1]] : data === 'panel' ? [1991, now - 1] : [SERIES_BY_ID.get('cbr.x')!.since, now];
 
-  const set = (patch: Partial<ModelSpec>, tag?: string) => change((r) => (r.mode === 'model' ? { ...r, model: { ...r.model, ...patch } } : r), tag);
+  const set = (patch: Partial<ModelSpec>, tag?: string) => change((r) => (r.mode === 'model' ? { ...r, model: { ...r.model, ...patch, sample: settle(patch.sample ?? r.model.sample) } } : r), tag);
   const sample = (patch: Partial<Sample>, tag?: string) => set({ sample: { ...model.sample, ...patch } }, tag);
   const setCol = (patch: Partial<ModelColumn>, tag?: string) => {
     const next = tidy({ ...col, ...patch }, data);
@@ -226,8 +228,9 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
           )}
         </Setting>
         <Setting label="Годы" value={yearsWord(model.sample.years)} width={380}>
-          {() => <Years value={model.sample.years} range={range} onChange={(years) => sample({ years }, 'years')} />}
+          {() => <Years value={model.sample.years} range={range} onChange={(years) => set({ sample: withYears(model.sample, years) }, 'years')} />}
         </Setting>
+        {data === 'pairs' && model.sample.years[1] - model.sample.years[0] >= 15 && <p className="hint">Больше 15 лет сразу: расчёт может занять минуту или две, а на телефоне может не хватить памяти.</p>}
       </Step>
       {data !== 'series' && (
         <Step name="Отбор">
@@ -535,7 +538,7 @@ function TermRow({
           <div className="term">
             <p className="hint">{v.what}</p>
             {oneMonth(t.v) && (
-              <input className="field" type="month" min="2012-01" pattern="\d{4}-\d{2}" placeholder="2022-03" aria-label="Месяц, который учитываем отдельно" defaultValue={oneMonth(t.v)} onChange={(e) => oneMonth(`month.${e.target.value}`) && onChange({ v: `month.${e.target.value}` })} />
+              <input className="field" type="month" min="1997-01" pattern="\d{4}-\d{2}" placeholder="2022-03" aria-label="Месяц, который учитываем отдельно" defaultValue={oneMonth(t.v)} onChange={(e) => oneMonth(`month.${e.target.value}`) && onChange({ v: `month.${e.target.value}` })} />
             )}
             {list.length > 1 && (
               <button type="button" className="btn btn-soft btn-small" onClick={() => setSwap(true)}>

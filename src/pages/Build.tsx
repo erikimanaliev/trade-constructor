@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { RATE } from '@/engine/catalog/mirror';
 import type { Control, Indicator } from '@/engine/catalog/types';
+import { SERIES_BY_ID } from '@/engine/data/series';
 import { capital } from '@/engine/format';
+import { withYears } from '@/engine/long';
 import type { Params, Recipe, View } from '@/engine/recipe';
+import { applySwap, type Swap } from '@/engine/swap';
 import { PRESET } from '@/presets';
 import { EXAMPLES } from '@/presets/formulas';
 import type { Point } from '@/ui/charts/common';
-import { useBaci, useReporting } from '@/ui/data';
+import { useBaciYears, useReporting } from '@/ui/data';
 import { indicator, runKey, useOutcome } from '@/ui/engine';
 import { useMedia } from '@/ui/hooks';
 import { Icon } from '@/ui/icons';
@@ -32,9 +36,12 @@ type Mode = Recipe['mode'];
 const STACKED = '(max-width: 1019px)';
 
 /** За какие годы есть данные у показателя: BACI обновляется раз в год, месячные ряды чаще. */
-function yearsOf(ind: Indicator, baci?: [number, number]): [number, number] {
-  if (ind.id === 'sides' || ind.id === 'mirror-gap') return [2012, ind.defaults.years[1]];
-  if (ind.sources.includes('baci')) return baci ?? [2012, 2024];
+function yearsOf(ind: Indicator, p: Params, baci: [number, number]): [number, number] {
+  const last = ind.defaults.years[1];
+  if (ind.id === 'sides' || ind.id === 'mirror-gap') return [2012, last];
+  if (ind.sources.includes('baci')) return baci;
+  if (ind.id === 'ru-trade-month') return [SERIES_BY_ID.get('cbr.x')!.since, last];
+  if (ind.id === 'rates') return [SERIES_BY_ID.get((RATE[p.variant ?? 'usd'] ?? RATE.usd)[0])!.since, last];
   return ind.defaults.years;
 }
 
@@ -51,13 +58,21 @@ export function Build({ rest }: { rest: string }) {
   const left = useRef('');
 
   const onView = (v: Partial<View>, tag?: string) => change((r) => ({ ...r, view: { ...r.view, ...v } }), tag);
+  /** Замена, которую сайт предложил рядом с предупреждением: помним, что показывал расчёт до неё */
+  const [swap, setSwap] = useState<{ key: string; label: string; before?: string } | null>(null);
+  const onSwap = (s: Swap) => {
+    const next = applySwap(recipe, s);
+    setSwap({ key: runKey(next), label: s.label, before: live.error ? undefined : live.out?.say[0] });
+    change(next);
+  };
   const setMode = (mode: Mode) => {
     if (mode === recipe.mode) return;
     const old = kept.current[mode];
     if (mode === 'formula' && recipe.mode === 'indicator') {
       const key = runKey(recipe);
       const ind = indicator(recipe.id)!;
-      const sheet = ind.sheet?.({ ...ind.defaults, ...recipe.p });
+      const own = ind.sheet?.({ ...ind.defaults, ...recipe.p });
+      const sheet = own && recipe.p.long ? { ...own, long: true } : own;
       const same = old && left.current === key;
       left.current = key;
       if (!same && sheet) return change({ v: 1, mode, sheet, view: recipe.view });
@@ -110,7 +125,7 @@ export function Build({ rest }: { rest: string }) {
           {recipe.mode === 'model' && <ModelSteps recipe={recipe} change={change} live={live} onView={onView} />}
         </div>
         <div className="out" inert={stacked && tab !== 'result'}>
-          <Result recipe={recipe} live={live} at={at} onAt={setAt} onView={onView} onBack={canUndo ? undo : undefined} />
+          <Result recipe={recipe} live={live} at={at} onAt={setAt} onView={onView} onBack={canUndo ? undo : undefined} onSwap={onSwap} swapped={swap?.key === runKey(recipe) ? swap : undefined} />
         </div>
       </div>
       {stacked && (
@@ -151,12 +166,13 @@ type IndicatorRecipe = Extract<Recipe, { mode: 'indicator' }>;
 function IndicatorSteps({ recipe, change, live, onView }: { recipe: IndicatorRecipe; change: ReturnType<typeof useRecipe>['change']; live: ReturnType<typeof useOutcome>; onView(v: Partial<View>, tag?: string): void }) {
   const ind = indicator(recipe.id)!;
   const p: Params = { ...ind.defaults, ...recipe.p };
-  const baci = useBaci();
-  const reporting = useReporting();
-  const range = yearsOf(ind, baci?.years);
-  const mirror = useMemo(() => (ind.sources.includes('baci') ? mirrorYears(reporters(recipe), reporting, range[0], range[1]).map((m) => m.year) : []), [ind, recipe, reporting, range]);
+  const baci = useBaciYears();
+  const reporting = useReporting(p.long);
+  const range = yearsOf(ind, p, baci);
+  const [from, to] = range;
+  const mirror = useMemo(() => (ind.sources.includes('baci') ? mirrorYears(reporters(recipe), reporting, from, to).map((m) => m.year) : []), [ind, recipe, reporting, from, to]);
   const set = (patch: Partial<Params>, tag?: string) =>
-    change((r) => (r.mode === 'indicator' ? { ...r, title: undefined, p: { ...ind.defaults, ...r.p, ...patch }, view: 'countries' in patch || 'by' in patch ? { ...r.view, rows: undefined } : r.view } : r), tag);
+    change((r) => (r.mode === 'indicator' ? { ...r, title: undefined, p: patch.years ? withYears({ ...ind.defaults, ...r.p, ...patch }, patch.years) : { ...ind.defaults, ...r.p, ...patch }, view: 'countries' in patch || 'by' in patch ? { ...r.view, rows: undefined } : r.view } : r), tag);
   const pick = (id: string) => {
     const next = ofIndicator(id);
     if (!next || next.mode !== 'indicator') return;

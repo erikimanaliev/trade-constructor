@@ -85,7 +85,7 @@ export async function picture(recipe: Recipe, out: Outcome, meta: ExportMeta): P
     const sub = frame.querySelector('.chart-sub')?.textContent;
 
     const title = wrap(out.title, W - PAD * 2, 24, 600);
-    const lines = sourceLines(out.sources, meta.passports, seriesCodes(recipe)).map((s) => [s.name, s.period].filter(Boolean).join(', '));
+    const lines = sourceLines(out.sources, meta.passports, seriesCodes(recipe), out.long).map((s) => [s.name, s.period].filter(Boolean).join(', '));
     const foot = wrap(`Источник: ${lines.join('; ')}. Расчёт: ${meta.site.replace(/^https?:\/\//, '').replace(/\/$/, '')}, ${day(meta.date)}`, W - PAD * 2, 14);
     let y = PAD + 22;
     const parts: string[] = [];

@@ -60,7 +60,8 @@ const during: Record<DataKind, string> = { pairs: 'за год', panel: 'за г
 
 /** «расстояние», «нефть Brent (1 месяц назад)» */
 function subject(c: SayContext, t: Term): string {
-  const name = c.names?.[t.v] ?? variable(c.data, t.v).label;
+  const known = variable(c.data, t.v);
+  const name = c.names?.[t.v] ?? known.as ?? known.label;
   return `${low(name)}${t.lag ? ` (${t.lag}${NBSP}${t.lag === 1 ? AGO[c.data][0] : AGO[c.data][1]} назад)` : ''}`;
 }
 
@@ -69,13 +70,25 @@ export interface Estimate {
   p: number;
 }
 
-export function sayCoef(c: SayContext, t: Term, e: Estimate, squared?: { linear: boolean; turn?: string }): string {
+/** Форма кривой. Одного значимого квадрата мало: у обоих краёв данных должен быть виден свой наклон (Линд и Мелум, 2010). */
+function curve(up: boolean, [low, high]: [number, number] = [0, 0]): string {
+  const U = up ? 'Кривая изогнута как U: сначала снижение, потом рост.' : 'Кривая изогнута как перевёрнутая U: сначала рост, потом снижение.';
+  if (low < 0.1 && high < 0.1) {
+    if (Math.max(low, high) < 0.05) return U;
+    return `${U} ${low > high === up ? `Снижение при этом видно только на уровне 10${NBSP}%.` : `Рост при этом виден только на уровне 10${NBSP}%.`}`;
+  }
+  if (low >= 0.1 && high >= 0.1) return 'Связь изогнута, но ни рост, ни снижение по отдельности не доказаны.';
+  if (up) return low >= 0.1 ? `При больших значениях рост виден, а снижение при малых не доказано (${pText(low)}), поэтому форма U под вопросом.` : `При малых значениях снижение видно, а рост при больших не доказан (${pText(high)}), поэтому форма U под вопросом.`;
+  return low >= 0.1 ? `При больших значениях снижение видно, а рост при малых не доказан (${pText(low)}), поэтому перевёрнутая U под вопросом.` : `При малых значениях рост виден, а снижение при больших не доказано (${pText(high)}), поэтому перевёрнутая U под вопросом.`;
+}
+
+export function sayCoef(c: SayContext, t: Term, e: Estimate, squared?: { linear: boolean; turn?: string; ends?: [number, number] }): string {
   if (!Number.isFinite(e.beta) || !Number.isFinite(e.p)) return '';
   if (oneMonth(t.v)) return `${variable(c.data, t.v).label} учтён отдельно и на остальные коэффициенты не влияет.`;
   if (e.p >= 0.1) return `Связь не доказана: коэффициент при «${low(variable(c.data, t.v).label)}» нельзя отличить от нуля (${pText(e.p)}).`;
   const weak = e.p >= 0.05 ? ' Значимо только на уровне 10 %.' : '';
   if (squared?.linear) return `Читается вместе с квадратом этой же переменной.${weak}`;
-  if (squared) return `${e.beta > 0 ? 'Кривая изогнута как U: сначала снижение, потом рост' : 'Кривая изогнута как перевёрнутая U: сначала рост, потом снижение'}.${squared.turn ? ` ${squared.turn}` : ''}${weak}`;
+  if (squared) return `${curve(e.beta > 0, squared.ends)}${squared.turn ? ` ${squared.turn}` : ''}${weak}`;
 
   const y = c.y;
   const Y = low(c.names?.[y.v] ?? variable(c.data, y.v).label);
