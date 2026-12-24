@@ -2945,7 +2945,6 @@
  "Все источники и версии": "All sources and versions",
  "Расчёты сверены с исходными файлами и чужими публикациями.": "The calculations are checked against the source files and other publications.",
  "Таблица сверки": "Checks table",
- "Таблица и данные, формулы внутри живые": "Table and data with live formulas inside",
  "Методика для статьи: формулы, источники, график": "Methodology for a paper: formulas, sources, chart",
  "Картинка PNG": "PNG image",
  "График с подписью и источником": "Chart with a caption and source",
@@ -3585,5 +3584,6 @@
  "Модель со случайными эффектами считает постоянные отличия стран или пар случайными и не связанными с переменными. Из каждого числа вычитается доля θ среднего по стране, поэтому работают и изменения во времени, и различия между странами. θ получена по методу Свами и Ароры. Если у стран разное число лет, пакет plm в R берёт другую формулу для разброса, поэтому его числа немного отличаются. Сайт считает как xtreg в Stata и linearmodels в Python.": "The random effects model treats permanent differences between countries or pairs as random and unrelated to the variables. A share θ of the country mean is subtracted from each number, so both changes over time and differences between countries are used. θ is obtained by the Swamy–Arora method. If countries have different numbers of years, the plm package in R uses another formula for the variance, so its numbers differ slightly. The site calculates it like xtreg in Stata and linearmodels in Python.",
  "* Для эффектов нужны пакеты: ssc install reghdfe, ssc install ftools, ssc install ppmlhdfe, ssc install ivreghdfe, ssc install ivreg2, ssc install ranktest, ssc install xtscc": "* Packages needed for the effects: ssc install reghdfe, ssc install ftools, ssc install ppmlhdfe, ssc install ivreghdfe, ssc install ivreg2, ssc install ranktest, ssc install xtscc",
  "* У ivreg2 другая поправка на малую выборку, ошибки могут немного отличаться": "* ivreg2 uses another small-sample correction, the errors may differ slightly",
- "* Из каждого числа вычитается доля theta среднего по единице, дальше обычный МНК: так считает сайт, и вид ошибок можно выбрать любой": "* A share theta of the unit mean is subtracted from each number, then OLS is run: this is how the site does it, and any type of errors can be chosen"
+ "* Из каждого числа вычитается доля theta среднего по единице, дальше обычный МНК: так считает сайт, и вид ошибок можно выбрать любой": "* A share theta of the unit mean is subtracted from each number, then OLS is run: this is how the site does it, and any type of errors can be chosen",
+ "Таблица, данные и живые формулы там, где они есть": "Table, data and live formulas where there are any"
 }
