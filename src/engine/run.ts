@@ -6,12 +6,13 @@ import { LoadError, NotAvailable, type Store } from './data/store';
 import { capital, count, fmt, NBSP } from './format';
 import { explain, symbolic, type Explained } from './lang/explain';
 import { runModel } from './model';
-import { cutOff, EMPTY, sheetNotes } from './notes';
+import { EMPTY, sheetNotes } from './notes';
 import type { ColumnsResult, Method, Note, Outcome, StepInfo, TableResult } from './outcome';
 import type { Params, Recipe, Sheet, TradeBlock } from './recipe';
 import { sheetCountries, runSheet } from './sheet';
 import type { SheetRun } from './sheetrun';
 import { countriesPhrase, describeBlock, end, sayTable } from './say';
+import { damageOf, evenOut } from './unseen';
 
 /** Готовый ответ и лист, из которого он получен: по листу объясняются числа и собираются живые формулы Excel. */
 export interface Done {
@@ -114,7 +115,8 @@ async function fromSheet(store: Store, sheet: Sheet, about: { title: string; ind
         limits: [],
         refs: [],
       };
-  const said = ind?.say?.({ table }, p!) ?? sayTable(table, await cutOff(store, run));
+  const damage = await damageOf(store, run, sheet.years);
+  const said = ind?.say?.({ table, broken: damage.broken }, p!) ?? [...sayTable(table, damage.broken, damage.absent), ...(await evenOut(store, sheet, table, damage))];
   return {
     sheet,
     run,

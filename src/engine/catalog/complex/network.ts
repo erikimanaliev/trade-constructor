@@ -6,6 +6,8 @@ import { eq, frac, id, num as n0, op, row, sub, sum, text } from '../../formula'
 import { makeProductFilter } from '../../products';
 import type { Params } from '../../recipe';
 import { BY_CODE, country, countryLabel, expandCountries, productLabel } from '../../refs';
+import { notSameFor, sameFor } from '../../say';
+import { unevenYears } from '../../unseen';
 import type { Indicator } from '../types';
 import { cell, columnsOf, COUNT, info, listed, LOST, lostPart, num, pct, preliminary, unseen, warn } from './common';
 
@@ -153,6 +155,7 @@ export const network: Indicator = {
         ],
         'pr',
       ),
+      broken: was ? await unevenYears(store, list.filter((x) => !Number.isNaN(x.was) && !Number.isNaN(x.pr)).map((x) => x.iso), p.years, { flow: selling(p) ? 'x' : 'm', products: p.products, exceptProducts: p.exceptProducts ?? [] }) : undefined,
       notes: [
         ...(blind.length ? [warn('О части стран судить нельзя', `За ${to} год не отчитались ни сами эти страны, ни партнёры, на которых раньше приходилось больше ${pct(LOST)} их ${r.own}: ${lostOf(blind)}. Их место посчитать не по чему.`)] : []),
         ...(dim.length
@@ -169,7 +172,7 @@ export const network: Indicator = {
       },
     };
   },
-  say({ columns: c }, p) {
+  say({ columns: c, broken }, p) {
     if (!c) return [];
     const r = role(p);
     const at = (i: number, col: string) => cell(c, i, col);
@@ -178,7 +181,7 @@ export const network: Indicator = {
     const nth = (v: number) => `${fmt(v, 0)}-е`;
     const moved = (i: number) => {
       const w = at(i, 'was');
-      return Number.isNaN(w) ? '' : w === at(i, 'place') ? `, как и в ${p.years[0]}${NBSP}году` : ` (в ${p.years[0]}${NBSP}году ${nth(w)})`;
+      return Number.isNaN(w) || !sameFor(broken, c.rows[i].id, ...p.years) ? '' : w === at(i, 'place') ? `, как и в ${p.years[0]}${NBSP}году` : ` (в ${p.years[0]}${NBSP}году ${nth(w)})`;
     };
     const tell = (i: number) => `${c.rows[i].label}: ${nth(at(i, 'place'))}${moved(i)}`;
     const [first] = known;
@@ -187,6 +190,7 @@ export const network: Indicator = {
       `Место по весу ${r.whose} среди ${all} стран в ${p.years[1]}${NBSP}году. ${known.slice(0, 5).map(tell).join('; ')}.`,
       `${c.rows[first].label}: вес ${pct(at(first, 'pr'), 2)}, доля в ${r.of} ${pct(at(first, 'part'), 2)}.`,
       ...(known.length > 1 ? [`${r.links} больше всего у ${countryLabel(c.rows[widest].id, 'g')}: ${fmt(at(widest, 'links'), 0)}.`] : []),
+      ...notSameFor(broken),
     ];
   },
 };
