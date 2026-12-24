@@ -47,11 +47,12 @@ export const FE_NAME: Record<DataKind, Partial<Record<FeKey, string>>> = {
 };
 
 /** По чему группируются ошибки, если человек не выбрал сам: в панели по объекту, на одном годе по обеим странам. */
+export const usualCluster = (kind: DataKind, [from, to]: [number, number]): FeKey[] => (kind === 'panel' ? ['c'] : from === to ? ['i', 'j'] : ['ij']);
+
 export function clusterOf(f: Frame, col: ModelColumn): FeKey[] {
   if (col.se !== 'cluster') return [];
   if (col.cluster?.length) return col.cluster;
-  if (f.kind === 'panel') return ['c'];
-  return f.span[0] === f.span[1] ? ['i', 'j'] : ['ij'];
+  return usualCluster(f.kind, f.span);
 }
 
 export function covOf(f: Frame, d: Design, col: ModelColumn): Cov {
