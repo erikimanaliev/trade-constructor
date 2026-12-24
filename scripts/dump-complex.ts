@@ -12,6 +12,13 @@ import { diskStore, resolveData } from './node-store';
 
 /** Что проверяем кроме настроек по умолчанию. */
 const EXTRA: Record<string, Partial<Params>[]> = {
+  cms: [
+    { countries: ['RUS', 'KAZ', 'UZB', 'KGZ', 'ARM', 'AZE', 'CHN'] },
+    { countries: ['CHN'], by: 'partner', variant: 'rivals' },
+    { countries: ['RUS'], by: 'product', years: [2012, 2021] },
+    { countries: ['TUR', 'VNM', 'CHN'], years: [2012, 2024] },
+    { countries: ['KAZ'], exceptProducts: ['27'], years: [2012, 2024] },
+  ],
   eci: [{ countries: ['all'], years: [2023, 2023] }, { countries: ['all'], years: [2012, 2012] }],
   corridor: [{ countries: ['g:cis'], variant: 'countries' }, { countries: ['KAZ'], level: 6, years: [2017, 2024], base: 2019 }],
   iit: [{ by: 'product' }, { countries: ['BLR', 'KAZ', 'ARM', 'KGZ', 'UZB'], variant: 'gl' }, { countries: ['CHN'], partner: 'world', n: 25 }],
