@@ -185,6 +185,7 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
         <Setting label="Годы" value={yearsWord(model.sample.years)} width={380}>
           {() => <Years value={model.sample.years} range={range} onChange={(years) => set({ sample: withYears(model.sample, years) }, 'years')} />}
         </Setting>
+        {data === 'pairs' && model.sample.years[1] - model.sample.years[0] >= 15 && <p className="hint">Больше 15 лет сразу: расчёт может занять минуту или две, а на телефоне может не хватить памяти.</p>}
       </Step>
       {data !== 'series' && (
         <Step name="Отбор">

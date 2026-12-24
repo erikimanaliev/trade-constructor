@@ -133,7 +133,7 @@ function holes(x: Input): Note[] {
   const sorted = [...byPartner].map(([p, y]) => ({ p, y: [...y], w: weightOf(x, p) })).sort((a, b) => b.w - a.w);
   const names = sorted.slice(0, 4).map((g) => `${countryLabel(g.p)} (${spans(g.y)})`);
   const rest = more(sorted.length - 4, 'партнёр', 'партнёра', 'партнёров');
-  return [warn('Пропуски вместо чисел', `Ни одна сторона не отчиталась: ${rest ? names.join(', ') : and(names)}${rest}. Это не нули: о торговле просто ничего не известно, и в суммы и доли она не вошла.`, better(x.sheet.years, list.flatMap((g) => g.years)))];
+  return [warn('Пропуски вместо чисел', `Ни одна сторона не отчиталась: ${rest ? names.join(', ') : and(names)}${rest}. Это не нули: о торговле просто ничего не известно, и в суммы и доли она не вошла.`, better(x.sheet.years, sorted.filter((g) => g.w >= sorted[0].w / 10).flatMap((g) => g.y)))];
 }
 
 /** Сумма по всем партнёрам, в которую не попала торговля молчащих соседей. */

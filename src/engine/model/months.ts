@@ -1,6 +1,7 @@
 import { period } from '../format';
 import { monthIndex, monthLabel, readSeries } from '../data/series';
 import { NotAvailable, type Store } from '../data/store';
+import { MAIN_FROM } from '../long';
 import type { SourceId } from '../outcome';
 import type { FeKey, ModelSpec } from '../recipe';
 import type { Frame } from './frame';
@@ -23,6 +24,10 @@ export async function loadMonths(store: Store, spec: ModelSpec, need: Set<string
   let first = spec.sample.months ? monthIndex(spec.sample.months[0]) : spec.sample.years[0] * 12;
   let last = spec.sample.months ? monthIndex(spec.sample.months[1]) : spec.sample.years[1] * 12 + 11;
   let lo = first - back;
+  // Раньше ряды Банка России начинались с января 2012 года. Модели, которые начинаются тогда же или позже, более ранних
+  // месяцев для сдвигов и разностей не берут: старые ссылки и готовые расчёты дают прежние числа
+  const start = MAIN_FROM * 12;
+  if (first >= start && ids.some((v) => variable('series', v).source === 'cbr')) lo = Math.max(lo, start);
   for (const s of got.values()) {
     const a = s.from + s.v.findIndex((v) => v !== null);
     const b = s.from + s.v.length - 1 - [...s.v].reverse().findIndex((v) => v !== null);
