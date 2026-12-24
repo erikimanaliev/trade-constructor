@@ -3,7 +3,7 @@ import copy
 import unittest
 
 from common import CheckError
-from worldbank import INDICATORS, check, parse, same_base
+from worldbank import INDICATORS, check, drop_broken, parse, same_base
 
 FOCUS = ["KAZ", "RUS"]
 YEARS = range(2010, 2025)
@@ -91,6 +91,11 @@ class Parse(unittest.TestCase):
         got = parse([row("KAZ", "Kazakhstan", 2020, 1.123456789), row("KAZ", "Kazakhstan", 2021, None), row("KAZ", "Kazakhstan", 1985, 5),
                      row("WLD", "World", 2020, 9), row("", "Taiwan, China", 2020, 3)], {"KAZ", "TWN"}, {"Taiwan, China": "TWN"})
         self.assertEqual(got, {"KAZ": {2020: 1.123457}, "TWN": {2020: 3}})
+
+    def test_broken_tariffs(self):
+        rows = {"MDA": {2012: 4.5, 2013: 8.8, 2019: 7}, "USA": {2018: 1.6, 2019: 13.8, 2020: 1.5}, "TKM": {2019: 3}}
+        self.assertEqual(drop_broken("TM.TAX.MRCH.WM.AR.ZS", rows), {"MDA": {2012: 4.5}, "USA": {2018: 1.6, 2020: 1.5}})
+        self.assertIs(drop_broken("SP.POP.TOTL", rows), rows)
 
 
 if __name__ == "__main__":

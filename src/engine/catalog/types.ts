@@ -4,7 +4,7 @@ import type { F } from '../formula';
 import type { Band, ColumnsResult, Note, RefId, SourceId, StepInfo, TableResult } from '../outcome';
 import type { ChartKind, Params, Sheet } from '../recipe';
 
-export type CatalogGroup = 'flows' | 'structure' | 'special' | 'concentration' | 'similarity' | 'intra' | 'prices' | 'complexity' | 'mirror' | 'money';
+export type CatalogGroup = 'flows' | 'structure' | 'special' | 'concentration' | 'similarity' | 'intra' | 'prices' | 'tariffs' | 'complexity' | 'mirror' | 'money';
 
 /** Какие настройки показывать. step говорит, к какому шагу конструктора относится настройка. */
 export type Control =

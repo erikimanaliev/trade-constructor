@@ -45,6 +45,8 @@ INDICATORS: dict[str, tuple[str, str, str, int]] = {
     "TX.VAL.TECH.MF.ZS": ("Высокие технологии в экспорте", "% экспорта обработанной продукции", TRADE, 150),
     "TM.TAX.MRCH.WM.AR.ZS": ("Импортный тариф, средневзвешенный", "%", TRADE, 150),
     "TM.TAX.MRCH.SM.AR.ZS": ("Импортный тариф, простое среднее", "%", TRADE, 150),
+    "TM.TAX.MRCH.WM.FN.ZS": ("Импортный тариф для членов ВТО (РНБ), средневзвешенный", "%", TRADE, 150),
+    "TM.TAX.MRCH.SM.FN.ZS": ("Импортный тариф для членов ВТО (РНБ), простое среднее", "%", TRADE, 150),
     "TT.PRI.MRCH.XD.WD": ("Условия торговли: цены экспорта к ценам импорта", "2015 год = 100", TRADE, 170),
     "FP.CPI.TOTL": ("Индекс потребительских цен", "2010 год = 100", PRICE, 165),
     "FP.CPI.TOTL.ZG": ("Инфляция потребительских цен", "% за год", PRICE, 165),
@@ -61,6 +63,15 @@ INDICATORS: dict[str, tuple[str, str, str, int]] = {
     "GOV_WGI_GE.EST": ("Эффективность государственного управления", "оценка от −2,5 до 2,5", INST, 185),
     "GOV_WGI_PV.EST": ("Политическая стабильность", "оценка от −2,5 до 2,5", INST, 185),
 }
+
+# Значения, которые в самом источнике сломаны: на сайте вместо них пропуск.
+# 2019 год: пошлины на продукты питания, заданные в деньгах за штуку или литр, пересчитаны в проценты с ошибкой.
+# По WITS у России продукты питания 59,9 % в 2019 году против 9,4 % в 2020, у Киргизии 153 %. Из-за этого у трети стран
+# средний тариф за 2019 год выбивается из соседних лет, у США он 13,8 % вместо 1,6 % в WITS.
+# Молдавия, 2013 год: 8,8 % при 4,5 % в 2012 и 4,6 % в 2014, скачок на один год у всех видов среднего.
+TARIFFS = "TM.TAX.MRCH."
+BROKEN_YEARS = {2019}
+BROKEN = {("MDA", 2013)}
 
 # Как Всемирный банк называет страны, у которых в ответе нет кода ISO3
 NAMES = {"Taiwan, China": "TWN", "Cook Islands": "COK", "Anguilla": "AIA", "Niue": "NIU", "Kosovo": "XKX"}
@@ -79,6 +90,14 @@ def parse(body: list[dict], known: set[str], names: dict[str, str]) -> dict[str,
         if r["value"] is not None and iso in known and int(r["date"]) >= FROM:
             out.setdefault(iso, {})[int(r["date"])] = sig(r["value"])
     return out
+
+
+def drop_broken(ind: str, got: dict[str, dict[int, float]]) -> dict[str, dict[int, float]]:
+    """Пошлины без лет, в которых ошибся источник."""
+    if not ind.startswith(TARIFFS):
+        return got
+    kept = {iso: {y: v for y, v in row.items() if y not in BROKEN_YEARS and (iso, y) not in BROKEN} for iso, row in got.items()}
+    return {iso: row for iso, row in kept.items() if row}
 
 
 def ask(url: str) -> list:
@@ -149,7 +168,7 @@ def update() -> bool:
         body, updated = answers[ind]
         ensure(bool(body), f"{ind}: пустой ответ")
         same_base(ind, body[0]["indicator"]["value"], unit)
-        got = parse(body, known, names)
+        got = drop_broken(ind, parse(body, known, names))
         check(ind, need, got, previous(DATA / "wb" / f"{ind}.json"), focus)
         years = [y for v in got.values() for y in v]
         start, end = min(years), max(years)
