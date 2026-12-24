@@ -191,8 +191,43 @@
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
-.prose .last {
-  margin-top: 56px;
+/* Автор: имя крупно, контакты рядом, просьба о расчёте строкой ниже */
+.author {
+  margin-top: clamp(36px, 4vw, 52px);
+  padding: 26px 0;
+  border-block: 1px solid var(--line-2);
+}
+.prose .author h2 {
+  margin: 0;
+}
+.author dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 48px;
+  margin-top: 22px;
+}
+.author dt {
+  font-size: var(--t-14);
+  color: var(--ink-2);
+}
+.author dd {
+  margin: 2px 0 0;
+  font-size: var(--t-17);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.author-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+  margin-top: 26px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.prose .author-ask p {
+  margin: 0;
 }
 .bullets {
   display: grid;
