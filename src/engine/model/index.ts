@@ -5,7 +5,8 @@ import type { FitColumn, ModelResult, Note, Outcome, StepInfo, TestResult } from
 import type { ModelColumn, ModelSpec, Term } from '../recipe';
 import { codeFor } from './code';
 import { codeOf, spread } from './design';
-import { estimate, METHOD, toColumn, type Fitted } from './estimate';
+import { estimate, FE_NAME, isPanel, METHOD, PANEL_FE, toColumn, vifOf, type Fitted } from './estimate';
+import { hausmanTests } from './hausman';
 import { eventStudy, type EventStudy } from './event';
 import { values, type Frame } from './frame';
 import { potential, scatter, shortfall } from './gravity';
@@ -43,6 +44,11 @@ export function checkSpec(spec: ModelSpec): void {
     if (!c.x.length) throw new NotAvailable('В модели нет объясняющих переменных.', 'Добавьте хотя бы одну: без них оценивать нечего.');
     if (c.x.some((t) => sameTerm(t, c.y))) throw new NotAvailable(`«${termLabel(spec.data, c.y)}» стоит и слева, и справа.`, 'Уберите её из объясняющих переменных.');
     if (c.method === 'ppml' && (c.y.ln || c.y.d)) throw new NotAvailable('PPML берёт саму величину, а не её логарифм или изменение.', 'Уберите преобразование у зависимой переменной или выберите МНК.');
+    if (isPanel(c.method)) {
+      if (spec.data === 'series' || spec.sample.years[0] >= spec.sample.years[1]) throw new NotAvailable(`Методу «${METHOD[c.method]}» нужны одни и те же страны за несколько лет.`, 'Возьмите больше лет или другой метод.');
+      const extra = c.fe.filter((k) => !PANEL_FE[c.method as 're'].includes(k));
+      if (extra.length) throw new NotAvailable(`Методу «${METHOD[c.method]}» эффекты «${extra.map((k) => FE_NAME[spec.data][k]).join(', ')}» не подходят.`, 'Постоянные отличия он учитывает сам. Уберите эти эффекты или возьмите МНК.');
+    }
   }
 }
 
@@ -63,7 +69,7 @@ export async function runModel(store: Store, spec: ModelSpec, progress?: Progres
   const last = fits[fits.length - 1];
   const tests: TestResult[] = [];
   const paths: ModelResult['paths'] = [];
-  const withEvent = [...fits].reverse().find((m) => m.col.x.some((t) => t.v === 'event' && !t.by));
+  const withEvent = [...fits].reverse().find((m) => !m.panel && m.col.x.some((t) => t.v === 'event' && !t.by));
   const study = withEvent && eventStudy(f, spec, withEvent, names);
   if (study) {
     paths.push(study.path);
@@ -79,19 +85,23 @@ export async function runModel(store: Store, spec: ModelSpec, progress?: Progres
   }
   const fake = f.kind === 'series' ? fits.map((m) => spurious(f, spec, m.col)) : [];
   if (f.kind === 'series') tests.push(memory(last));
+  const random = [...fits].reverse().find((m) => m.col.method === 're');
+  const chosen = random && hausmanTests(f, random);
+  if (chosen) tests.push(...chosen.tests);
   const alone = hingeNote(f, held, fits.length);
   const notes: Note[] = [
     ...(fake.some((p) => p !== null)
       ? [{ level: 'warn' as const, title: 'Связь может быть ложной', text: `Ряды стоят в уровнях и блуждают, а долгосрочной связи между ними не видно (Энгл-Грейнджер, ${pText(Math.max(...fake.map((p) => p ?? 0)))}). Тогда регрессия показывает значимость, даже если ряды не связаны. Возьмите изменения вместо уровней или откройте проверку «Долгосрочная связь».` }]
       : []),
     ...(alone ? [alone] : []),
-    ...modelNotes(f, spec, fits, { vif: [] }),
+    ...(chosen?.notes ?? []),
+    ...modelNotes(f, spec, fits, { vif: fits.flatMap((m) => vifOf(f, m)) }),
   ];
   const model: ModelResult = {
     cols,
     tests,
-    fit: scatter(f, last),
-    gaps: potential(f, spec, last),
+    // У «между» и первых разностей предсказываются средние и изменения, а не сами величины
+    ...(last.col.method === 'be' || last.col.method === 'fd' ? {} : { fit: scatter(f, last), gaps: potential(f, spec, last) }),
     ...(paths.length ? { paths } : {}),
     code: codeFor(f, spec, fits),
     data: dataTable(f, fits),

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { capital, fmt } from '@/engine/format';
-import { FE_NAME, METHOD, SE_NAME } from '@/engine/model/estimate';
+import { FE_NAME, isPanel, METHOD, PANEL_FE, SE_NAME, type PanelMethod } from '@/engine/model/estimate';
 import { checkOf, type Check } from '@/engine/model/tasks';
 import { low, sameTerm, termCode, termLabel } from '@/engine/model/terms';
 import type { DataKind, Variable } from '@/engine/model/types';
@@ -33,10 +33,13 @@ const KINDS: { id: DataKind; label: string; what: string; start: string }[] = [
   { id: 'series', label: 'Россия по месяцам', what: 'Экспорт, импорт, курсы, ставка, нефть и валюта расчётов с 2012 года', start: 'ruble-and-imports' },
 ];
 
-const METHODS: Record<DataKind, Method[]> = { pairs: ['ols', 'ppml', 'iv'], panel: ['ols', 'ppml', 'iv'], series: ['ols', 'iv'] };
+const METHODS: Record<DataKind, Method[]> = { pairs: ['ols', 'ppml', 'iv', 're', 'fd', 'be'], panel: ['ols', 'ppml', 'iv', 're', 'fd', 'be'], series: ['ols', 'iv'] };
 const METHOD_WHAT: Partial<Record<Method, string>> = {
   ols: 'Обычная линейная регрессия',
   ppml: 'Пуассоновская регрессия: видит нулевую торговлю и устойчива к разному разбросу. Стандарт для гравитации',
+  re: 'Когда постоянные отличия стран не связаны с переменными. Оценивает и то, что не меняется во времени: расстояние, язык. Проверяется тестом Хаусмана, он появится под таблицей',
+  fd: 'Когда важно, что меняется вслед за чем: сравнивает изменения за год. Всё постоянное у страны исчезает. Близко к МНК с эффектом страны',
+  be: 'Когда важно, чем страны отличаются друг от друга в среднем за период. Изменений во времени не видит, чаще служит для сравнения',
   iv: 'Двухшаговый МНК: когда переменная сама зависит от результата. Нужен инструмент, который влияет на результат только через неё',
 };
 const FE: Record<DataKind, { id: FeKey; what: string }[]> = {
@@ -86,7 +89,7 @@ function changed(t: Term, data: DataKind): string {
 export function tidy(c: ModelColumn, data: DataKind): ModelColumn {
   const out = { ...c };
   if (!METHODS[data].includes(out.method)) out.method = 'ols';
-  out.fe = out.fe.filter((k) => FE[data].some((f) => f.id === k));
+  out.fe = out.fe.filter((k) => feFor(out, data).some((f) => f.id === k));
   // Эффекты «страна-год» уже содержат эффекты страны и года
   if (out.fe.includes('it')) out.fe = out.fe.filter((k) => k !== 'i');
   if (out.fe.includes('jt')) out.fe = out.fe.filter((k) => k !== 'j');
@@ -110,11 +113,15 @@ export function tidy(c: ModelColumn, data: DataKind): ModelColumn {
   return out;
 }
 
+/** Эффекты, которые подходят методу: постоянные отличия стран случайные эффекты и разности учитывают сами */
+const feFor = (c: ModelColumn, data: DataKind) => (isPanel(c.method) ? FE[data].filter((f) => PANEL_FE[c.method as PanelMethod].includes(f.id)) : FE[data]);
+
 /** Эффекты месяцев, тренд и события инструментами не заменяют */
 const replaceable = (t: Term, data: DataKind) => !t.by && !variable(data, t.v).fixed && !['season', 'trend', 'event'].includes(t.v) && !oneMonth(t.v);
 
 function errorsFor(c: ModelColumn, data: DataKind): SeKind[] {
   if (data === 'series') return ['hac', 'hc1', ...(c.method === 'iv' ? [] : (['hc3'] as const)), 'classic'];
+  if (c.method === 'be') return ['hc1', 'hc3', 'classic'];
   const base: SeKind[] = c.method === 'ppml' ? ['hc1', 'cluster'] : ['hc1', 'cluster', ...(c.fe.length < 2 && c.method === 'ols' ? (['hc3'] as const) : []), 'classic'];
   return data === 'panel' && c.method !== 'ppml' ? [...base, 'dk'] : base;
 }
@@ -251,7 +258,7 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
         </div>
         {METHODS[data].length > 1 && !check && (
           <Setting label="Метод" value={METHOD[col.method]}>
-            {(close) => <List<Method> label="Метод оценки" value={col.method} options={METHODS[data].map((id) => ({ id, label: id === 'iv' ? 'Метод инструментов (2МНК)' : METHOD[id], what: METHOD_WHAT[id] }))} onPick={(method) => (setCol({ method }), close())} />}
+            {(close) => <List<Method> label="Метод оценки" value={col.method} options={METHODS[data].filter((id) => many || !isPanel(id)).map((id) => ({ id, label: id === 'iv' ? 'Метод инструментов (2МНК)' : METHOD[id], what: METHOD_WHAT[id] }))} onPick={(method) => (setCol({ method }), close())} />}
           </Setting>
         )}
         {col.method === 'iv' && (
@@ -281,14 +288,14 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
             <AddTerm title="Добавить инструмент" data={data} used={[...col.x, ...(col.instruments ?? [])]} y={col.y} onAdd={(t) => setCol({ instruments: [...(col.instruments ?? []), t] })} />
           </div>
         )}
-        {FE[data].length > 0 && (
+        {feFor(col, data).length > 0 && (
           <Setting label="Эффекты" title="Фиксированные эффекты" value={col.fe.length ? big(col.fe.map((f) => FE_NAME[data][f]).join(', ')) : 'Без них'} width={420}>
             {() => (
               <Many
                 label="Фиксированные эффекты"
                 all="Без эффектов"
                 value={col.fe}
-                options={FE[data].filter((f) => many || !['it', 'jt', 'ij', 't'].includes(f.id)).map((f) => ({ id: f.id, label: big(FE_NAME[data][f.id]!), what: f.what }))}
+                options={feFor(col, data).filter((f) => many || !['it', 'jt', 'ij', 't'].includes(f.id)).map((f) => ({ id: f.id, label: big(FE_NAME[data][f.id]!), what: f.what }))}
                 onChange={(fe) => setCol({ fe: fe as FeKey[] })}
               />
             )}

@@ -136,7 +136,17 @@ export function modelNotes(f: Frame, spec: ModelSpec, fits: Fitted[], extra: { v
       text: `${and([...new Set(drops)].map((x) => `«${x}»`))}: такая переменная полностью выражается через другие переменные или эффекты, отдельного влияния у неё нет. Она убрана.`,
     });
 
-  const high = extra.vif.filter((v) => v.v > 10);
+  if (some((m) => m.col.method === 'be').length)
+    out.push({
+      level: 'info',
+      title: 'Сравниваются страны, а не годы',
+      text: 'Коэффициенты метода «Между странами» говорят, чем отличаются страны со средними за период значениями. Что будет в одной стране при изменении переменной, они не показывают.',
+    });
+
+  // Одна переменная может стоять в нескольких столбцах: называем её один раз, с наибольшим VIF
+  const worst = new Map<string, number>();
+  for (const { label, v } of extra.vif) worst.set(label, Math.max(v, worst.get(label) ?? 0));
+  const high = [...worst].map(([label, v]) => ({ label, v })).filter((v) => v.v > 10).sort((a, b) => b.v - a.v);
   if (high.length)
     out.push({
       level: 'warn',
