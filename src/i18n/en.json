@@ -1873,7 +1873,7 @@
  "Первые разности: вместо уровней берутся изменения к прошлому году, поэтому всё постоянное у страны исчезает.": "First differences: changes from the previous year are used instead of levels, so everything permanent about a country disappears.",
  "Наблюдение это торговля одной страны с другой{0}. Потоки взяты из BACI, расстояния и признаки пар из базы Gravity (CEPII), ВВП и население из данных Всемирного банка.": "One observation is trade of one country with another{0}. Flows are taken from BACI, distances and pair characteristics from the Gravity database (CEPII), GDP and population from the World Bank.",
  " за один год, период {0}–{1}": " in one year, period {0}–{1}",
- "Если пара стран не торговала, но хотя бы одна из них отчиталась, в расчёт идёт ноль. Если не отчитался никто, пара за этот год исключена.": "If a pair of countries did not trade but at least one of them reported, a zero is used. If neither reported, the pair is excluded for that year.",
+ "Если пара стран не торговала, но хотя бы одна из них отчиталась, в расчёт идёт ноль. Если не отчитался никто, пара за этот год исключена. Отчёт в кодах старше 2012 года в BACI этой версии не входит, поэтому считается, что его нет.": "If a pair of countries did not trade but at least one of them reported, a zero is used. If neither reported, the pair is excluded for that year. A report in codes older than 2012 is not part of this BACI version, so it counts as missing.",
  "Наблюдение это страна за один год, период {0}–{1}. Пропуски не заполняются: строка без данных хотя бы по одной переменной в столбец не входит.": "One observation is a country in one year, period {0}–{1}. Gaps are not filled: a row without data for at least one variable is not included in the column.",
  "Наблюдение это один месяц, период с {0} по {1} года.": "One observation is one month, the period runs from {0} to {1}.",
  "{0}еременную {1} заменяют инструменты {2}. F первого шага проверяет, что все инструменты вместе связаны с ней, с теми же стандартными ошибками, что и в таблице. {3}Тест Дарбина, Ву и Хаусмана проверяет, отличается ли оценка от обычного МНК. R² для этого метода не показываем: он не говорит о качестве модели и бывает отрицательным.": "{0}or variable {1} the instruments are {2}. The first-stage F checks that all instruments together are related to it, with the same standard errors as in the table. {3}The Durbin–Wu–Hausman test checks whether the estimate differs from ordinary OLS. We do not show R² for this method: it says nothing about the quality of the model and can be negative.",
@@ -3290,7 +3290,8 @@
  "Кривая диверсификации: индекс Тейла экспорта и доход на душу с квадратом": "Diversification curve: Theil index of exports and income per capita with a square",
  "квадрат": "square",
  "точка разворота": "turning point",
- "Столбцы 1 и 2 сравнивают разные страны между собой, столбец 3 следит за самими странами год за годом. Ответы у них разные, поэтому говорить об общей для всех кривой рано.": "Columns 1 and 2 compare different countries with each other, column 3 follows the countries themselves year by year. Their answers differ, so it is too early to speak of one curve for all.",
+ "Столбцы 1 и 2 сравнивают разные страны между собой, столбец 3 следит за самими странами год за годом. Изгиб кривой не доказан ни в одном из них.": "Columns 1 and 2 compare different countries with each other, column 3 follows the countries themselves year by year. None of them proves that the curve bends.",
+ "В кодах старше 2012 года отчитались: {0}. BACI с кодами HS2012 такие отчёты не берёт и видит только часть торговли этих стран, поэтому показатели по торговле за эти годы в модель не вошли.": "Reported in codes older than 2012: {0}. BACI in HS2012 codes does not take such reports and sees only part of these countries’ trade, so trade indicators for those years are left out of the model.",
  "Как курс рубля и нефть связаны с импортом России?": "How are the rouble exchange rate and oil related to Russia's imports?",
  "Месячные изменения с 2012 года, ошибки Ньюи и Уэста": "Monthly changes since 2012, Newey–West errors",
  "временной ряд": "time series",
@@ -3534,6 +3535,7 @@
  "торговля": "trade",
  "торговли": "trade",
  "неизвестна {0} за {1} {2}": "{0} is unknown for {1} {2}",
+ "неизвестна {0} в разные годы: {1}": "{0} is unknown in different years: {1}",
  "У {0} из {1} стран годы нельзя сравнивать между собой: не видна торговля с крупным партнёром": "For {0} of {1} countries the years cannot be compared with each other: trade with a large partner is not visible",
  "{0}{1} во всех годах": "{0}{1} in all years",
  "{0}: годы не сравниваем, {1}": "{0}: we do not compare the years, {1}",
@@ -3588,5 +3590,8 @@
  "* Для эффектов нужны пакеты: ssc install reghdfe, ssc install ftools, ssc install ppmlhdfe, ssc install ivreghdfe, ssc install ivreg2, ssc install ranktest, ssc install xtscc": "* Packages needed for the effects: ssc install reghdfe, ssc install ftools, ssc install ppmlhdfe, ssc install ivreghdfe, ssc install ivreg2, ssc install ranktest, ssc install xtscc",
  "* У ivreg2 другая поправка на малую выборку, ошибки могут немного отличаться": "* ivreg2 uses another small-sample correction, the errors may differ slightly",
  "* Из каждого числа вычитается доля theta среднего по единице, дальше обычный МНК: так считает сайт, и вид ошибок можно выбрать любой": "* A share theta of the unit mean is subtracted from each number, then OLS is run: this is how the site does it, and any type of errors can be chosen",
- "Таблица, данные и живые формулы там, где они есть": "Table, data and live formulas where there are any"
+ "Таблица, данные и живые формулы там, где они есть": "Table, data and live formulas where there are any",
+ "Отчёты в старых кодах сюда не вошли": "Reports filed in old codes are not included",
+ "В кодах старше 2012 года отчитались: {0}. BACI с кодами HS2012 такие отчёты не берёт, и числа собраны по отчётам партнёров. Сверка с BACI в кодах 1992 года показала: экспорт за такие годы обычно занижен примерно на пятую часть, импорт на четверть, поэтому рост от них завышен.": "Reported in codes older than 2012: {0}. BACI in HS2012 codes does not take such reports, so the numbers come from partners’ reports. A check against BACI in 1992 codes showed that for such years exports are typically understated by about a fifth and imports by a quarter, so growth measured from them is overstated.",
+ "{0}: не все годы можно сравнивать между собой, {1}": "{0}: not all years can be compared with each other, {1}"
 }
