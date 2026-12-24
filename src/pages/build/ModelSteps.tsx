@@ -1,10 +1,6 @@
 import { useRef, useState } from 'react';
 import { capital, fmt } from '@/engine/format';
-<<<<<<< HEAD
-import { FE_NAME, isPanel, METHOD, PANEL_FE, SE_NAME, type PanelMethod } from '@/engine/model/estimate';
-=======
-import { FE_NAME, METHOD, SE_NAME, usualCluster } from '@/engine/model/estimate';
->>>>>>> etap-1-proverka-logiki
+import { FE_NAME, isPanel, METHOD, PANEL_FE, SE_NAME, usualCluster, type PanelMethod } from '@/engine/model/estimate';
 import { checkOf, type Check } from '@/engine/model/tasks';
 import { low, sameTerm, termCode, termLabel } from '@/engine/model/terms';
 import type { DataKind, Variable } from '@/engine/model/types';
