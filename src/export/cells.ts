@@ -5,7 +5,6 @@ import type { Cell, Sheet, Style } from './xlsx';
 
 /** Оформление книг Excel: шапки, подписи, числовые форматы. */
 export const TITLE: Style = { font: { b: true, size: 15, color: INK } };
-export const PART: Style = { font: { b: true, size: 12, color: ACCENT }, bottom: LINE };
 export const SUB: Style = { font: { color: MUTED } };
 export const TEXT: Style = { wrap: true, v: 'top' };
 export const MONO: Style = { font: { mono: true, size: 10 } };
@@ -60,11 +59,5 @@ export class Pen {
 
   skip(n = 1): void {
     this.row += n;
-  }
-
-  /** Заголовок раздела с линией во всю ширину */
-  part(text: string, wide: number): void {
-    this.skip();
-    this.line({ v: text, s: PART }, ...Array.from({ length: wide - 1 }, () => ({ s: PART })));
   }
 }

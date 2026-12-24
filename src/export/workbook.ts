@@ -45,7 +45,7 @@ const n = (v: number, one: string, few: string, many: string) => `${fmt(v, 0)} $
 const codeText = (id: string) => (id === 'total' ? undefined : id.replace(/^u:(.+)$/, (_, g: string) => g.toUpperCase()));
 const heading = (labels: string[]) => labels.map((l) => period(l) || 'Значение');
 
-function newSheet(name: string, used: Set<string>, opt: Sheet['opt'] = {}): Sheet {
+export function newSheet(name: string, used: Set<string>, opt: Sheet['opt'] = {}): Sheet {
   return new Sheet(sheetName(name, used), opt);
 }
 
@@ -433,7 +433,7 @@ const NAME = LEVEL.info;
 const SAY = { info: 'К сведению', warn: 'Осторожно', stop: 'Вывод делать нельзя' };
 
 /** Первый лист: что посчитано, из чего, каким способом и чему не стоит верить. */
-function aboutSheet(s: Sheet, o: Outcome, p: Paper, meta: ExportMeta, sheets: Sheet[], what: Map<string, string>, extra: string[] = []): void {
+export function aboutSheet(s: Sheet, o: Outcome, p: Paper, meta: ExportMeta, sheets: Sheet[], what: Map<string, string>, extra: { notes?: string[]; dictionary?: string[] } = {}): void {
   Object.assign(s.opt, { widths: [22, 98, 24], portrait: true, tab: SERIES[2] });
   const pen = new Pen(s);
   /** Раздел: слева название, справа строки. Ссылка стоит в третьем столбце */
@@ -451,7 +451,7 @@ function aboutSheet(s: Sheet, o: Outcome, p: Paper, meta: ExportMeta, sheets: Sh
   pen.line({ v: [p.scope, `выгружено ${day(meta.date)}`].filter(Boolean).join('; '), s: SUB });
   pen.skip();
   part('Ответ', o.say);
-  for (const x of extra) part(SAY.warn, [x], LEVEL.warn);
+  for (const x of extra.notes ?? []) part(SAY.warn, [x], LEVEL.warn);
   for (const x of o.notes) part(SAY[x.level], [`${x.title}. ${x.text}`], LEVEL[x.level]);
   part('Формула', [...(p.expr ? [[{ v: p.expr, s: { ...MONO, wrap: true, v: 'top' } }] as [Cell]] : []), ...o.method.formulas.map((f) => `${f.title ? `${f.title}: ` : ''}${toPlain(f.f)}`)]);
   part('Что в формуле', p.blocks.map((b): [string, Cell?] => {
@@ -459,6 +459,7 @@ function aboutSheet(s: Sheet, o: Outcome, p: Paper, meta: ExportMeta, sheets: Sh
     return [`${b.id}: ${b.text}${b.expr ? `, ${b.expr}` : ''}. Единица: ${b.unit}.`, sheet ? { v: sheet, link: to(sheet) } : undefined];
   }));
   part('Обозначения', o.method.where.map(([a, b]) => `${a}: ${b}`));
+  part('Имена в данных', extra.dictionary ?? []);
   part('Как считали', [...o.method.text, ...(o.records ? [`Сложено записей источника: ${fmt(o.records, 0)}.`] : [])]);
   part('Ограничения', o.method.limits);
   part('Данные', p.sources.map((x): [string, Cell] => [`${[x.name, x.version, x.period].filter(Boolean).join(', ')}. ${x.what} ${x.licence}`, { v: 'Открыть источник', link: x.url }]));
@@ -474,7 +475,7 @@ function aboutSheet(s: Sheet, o: Outcome, p: Paper, meta: ExportMeta, sheets: Sh
   part('Листы книги', sheets.map((x): [Cell] => [{ v: x.name, link: to(x.name), s: LINK }]));
 }
 
-function gapsSheet(p: Paper, used: Set<string>): Sheet[] {
+export function gapsSheet(p: Paper, used: Set<string>): Sheet[] {
   if (p.gaps.length <= FEW_GAPS) return [];
   const who = p.gaps.some((g) => g.who);
   const s = newSheet(GAPS, used, { widths: [...(who ? [30] : []), 34, 9, 24], freeze: [TOP, 0], head: TOP, filter: `A${TOP}:${addr(TOP + p.gaps.length, who ? 4 : 3)}` });
@@ -513,7 +514,7 @@ export function sheetBook(o: Outcome, run: SheetRun, recipe: Recipe, meta: Expor
   const chart = tableChart(o, t, recipe.view, used, a);
   const about = new Sheet(ABOUT);
   const rest = [a.sheet, chart, ...(data?.sheets ?? []), ...gapsSheet(paper, used)];
-  aboutSheet(about, o, paper, meta, rest, data?.names ?? new Map(), data ? [] : ['Данные не поместились в книгу: их слишком много, Excel открывал бы файл слишком долго. На листе «Результат» стоят готовые числа. Чтобы получить формулы, возьмите меньше стран или лет либо укрупните товары.']);
+  aboutSheet(about, o, paper, meta, rest, data?.names ?? new Map(), data ? {} : { notes: ['Данные не поместились в книгу: их слишком много, Excel открывал бы файл слишком долго. На листе «Результат» стоят готовые числа. Чтобы получить формулы, возьмите меньше стран или лет либо укрупните товары.'] });
   return { sheets: [about, ...rest], live: a.live, fixed: a.fixed };
 }
 
@@ -545,14 +546,14 @@ export function columnsBook(o: Outcome, recipe: Recipe, meta: ExportMeta): Book 
 }
 
 /** Таблица «строки × показатели». Под названием столбца стоит единица, данные идут с седьмой строки. */
-export function columnsSheet(title: string, c: ColumnsResult, name: string, used: Set<string>): Sheet {
+export function columnsSheet(title: string, c: ColumnsResult, name: string, used: Set<string>, what = OWN): Sheet {
   const w = c.cols.length;
   const texts = c.texts ?? [];
   const last = 2 + w + texts.length;
   const end = HEAD_AT + 1 + Math.max(1, c.rows.length);
   const s = newSheet(name, used, { widths: [44, 9, ...c.cols.map(() => 16), ...texts.map(() => 30)], freeze: [HEAD_AT + 1, 2], head: HEAD_AT, tab: SERIES[2], filter: `A${HEAD_AT + 1}:${addr(end, last)}`, texts: `B${HEAD_AT + 2}:B${end}` });
   s.set(1, 1, { v: title, s: TITLE });
-  s.set(2, 1, { v: OWN, s: SUB });
+  s.set(2, 1, { v: what, s: SUB });
   [{ v: 'Строка' }, { v: 'Код' }, ...c.cols.map((x) => ({ v: x.label })), ...texts.map((x) => ({ v: x.label }))].forEach((x, i) => s.set(HEAD_AT, i + 1, { ...x, s: i > 1 && i < 2 + w ? { ...HEAD_W, h: 'right', bottom: undefined } : { ...HEAD_W, bottom: undefined } }));
   const units = ['', '', ...c.cols.map((x) => [x.unit.k === 'num' && !x.unit.label ? '' : unitText(x.unit), x.what].filter(Boolean).join(', ')), ...texts.map(() => '')];
   units.forEach((x, i) => s.set(HEAD_AT + 1, i + 1, { v: x || undefined, s: { ...HEAD_W, font: { color: '5F6C66', size: 9 }, ...(i > 1 && i < 2 + w ? { h: 'right' as const } : {}) } }));
@@ -609,3 +610,5 @@ function display(u: Unit, values: number[]): { label: string; format: string } {
   const thousands = u.k === 'money' || u.k === 'tons' || u.k === 'people' ? Math.round(Math.log10(scale.div) / 3) : 0;
   return { label: scale.label, format: axis(max / 1000 ** thousands, false) + ','.repeat(thousands) };
 }
+
+export { modelBook } from './modelbook';
