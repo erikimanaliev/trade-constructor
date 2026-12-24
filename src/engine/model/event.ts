@@ -44,7 +44,8 @@ export function eventStudy(f: Frame, spec: ModelSpec, m: Fitted, names: Record<s
   const out = fit({
     y: d.y,
     x,
-    method: m.col.method === 'ppml' ? 'ppml' : 'ols',
+    method: m.col.method as 'ols' | 'ppml' | 'iv',
+    ...(m.out.hat ? { endog: [...m.out.hat.keys()], z: d.z } : {}),
     fe: m.fe.map((k) => ({ name: k, id: groupIds(f, d, k) })),
     cov: covOf(f, d, m.col),
   });

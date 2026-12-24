@@ -5,7 +5,7 @@ import type { Cov, FitOut } from '../stats/api';
 import { fit } from '../stats/fit';
 import { design, groupIds, type Design } from './design';
 import type { Frame } from './frame';
-import { sayCoef, sig, type SayContext } from './say';
+import { pText, sayCoef, sig, type SayContext } from './say';
 import { low } from './terms';
 import type { DataKind } from './types';
 import { variable } from './vars';
@@ -34,7 +34,7 @@ export interface Turn {
 export const METHOD: Record<Method, string> = {
   ols: 'МНК',
   ppml: 'PPML',
-  iv: 'Инструменты (2МНК)',
+  iv: '2МНК',
   re: 'Случайные эффекты',
   be: 'Между странами',
   fd: 'Первые разности',
@@ -127,15 +127,20 @@ export function toColumn(f: Frame, m: Fitted, names: Record<string, string>): Fi
   if (f.kind === 'pairs' && f.span[0] < f.span[1]) add('Пар стран', fmt(new Set(pickUnits(f, m)).size, 0));
   if (f.kind === 'panel') add('Стран', fmt(new Set(pickUnits(f, m)).size, 0));
   if (col.method === 'ppml') add('Псевдо-R²', r2(out.r2pseudo));
-  else {
+  else if (col.method === 'ols') {
     add('R²', r2(out.r2));
     if (!m.fe.length) add('Скорректированный R²', r2(out.r2adj));
   }
-  if (m.fe.length && col.method !== 'ppml') add('R² внутри эффектов', r2(out.r2within));
+  if (m.fe.length && col.method === 'ols') add('R² внутри эффектов', r2(out.r2within));
   if (f.kind !== 'series') add('Фиксированные эффекты', m.fe.length ? m.fe.map((k) => FE_NAME[f.kind][k] ?? k).join(', ') : 'нет');
   if (d.season) add('Сезонные переменные', 'да');
   add('Стандартные ошибки', seText(f, m));
-  if (out.first?.length) for (const x of out.first) add(`F первого шага: ${low(d.labels.get(x.name) ?? x.name)}`, fmt(x.f, 1));
+  if (out.first?.length) for (const x of out.first) add(out.first.length > 1 ? `F первого шага: ${low(d.labels.get(x.name) ?? x.name)}` : 'F первого шага', fmt(x.f, 1));
+  if (col.method === 'iv') {
+    add('Инструментов', fmt(d.z.length, 0));
+    if (out.overid) add(`Тест ${col.se === 'classic' ? 'Саргана' : 'Хансена'}`, pText(out.overid.p));
+    if (out.endogeneity) add('Тест Дарбина-Ву-Хаусмана', pText(out.endogeneity.p));
+  }
   return {
     title: m.title,
     method: METHOD[col.method],

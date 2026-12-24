@@ -47,15 +47,17 @@ export function main(f: Frame, m: Fitted, c: FitColumn): Coef[] {
 export function hinge(f: Frame, m: Fitted, x: Coef): Hinge | null {
   const { d, out, col } = m;
   const event = d.terms.get(x.name)?.v === 'event';
-  if (!['ols', 'ppml'].includes(col.method) || (f.kind === 'pairs' && !(event && f.treated))) return null;
+  if (!['ols', 'ppml', 'iv'].includes(col.method) || (f.kind === 'pairs' && !(event && f.treated))) return null;
   const { used } = out;
   const n = used.length;
   const take = (v: ArrayLike<number>) => Float64Array.from(used, (r) => v[r]);
   const w = col.method === 'ppml' ? out.fitted : undefined;
 
   // очищаем переменную от всех остальных и от эффектов
-  const own = take(d.x.find((c) => c.name === x.name)!.v);
-  const rest = d.x.filter((c) => c.name !== x.name && out.names.includes(c.name)).map((c) => take(c.v));
+  // у метода инструментов вместо самой переменной её предсказание с первого шага, уже без эффектов
+  const values = (c: { name: string; v: ArrayLike<number> }) => out.hat?.get(c.name)?.slice() ?? take(c.v);
+  const own = values(d.x.find((c) => c.name === x.name)!);
+  const rest = d.x.filter((c) => c.name !== x.name && out.names.includes(c.name)).map(values);
   if (m.fe.length) {
     const a = new Absorber(m.fe.map((k) => groups(groupIds(f, d, k), used)), n).weigh(w);
     for (const v of [own, ...rest]) a.demean(v, cross([v], [v], w)[0][0], 1e-8);
@@ -96,7 +98,8 @@ export function hinge(f: Frame, m: Fitted, x: Coef): Hinge | null {
     const again = fit({
       y: series ? d.y : d.y.map((v, r) => (gone[r] ? NaN : v)),
       x: series ? [...d.x, { name: 'gone', v: Float64Array.from(gone) }] : d.x,
-      method: col.method === 'ppml' ? 'ppml' : 'ols',
+      method: col.method as 'ols' | 'ppml' | 'iv',
+      ...(col.method === 'iv' ? { endog: [...out.hat!.keys()], z: d.z } : {}),
       fe: m.fe.map((k) => ({ name: k, id: groupIds(f, d, k) })),
       cov: covOf(f, d, col),
       ...(start ? { start } : {}),

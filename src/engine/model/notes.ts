@@ -5,6 +5,7 @@ import { countryLabel } from '../refs';
 import { METHOD, type Fitted } from './estimate';
 import type { Frame } from './frame';
 import { FTA_LAST } from './pairs';
+import { pText } from './say';
 import { low, parts, sameTerm } from './terms';
 
 /** Честные предупреждения: что в этой модели может обмануть. Каждое появляется только там, где оно к месту. */
@@ -31,6 +32,28 @@ export function modelNotes(f: Frame, spec: ModelSpec, fits: Fitted[], extra: { v
       level: 'warn',
       title: 'Слабые инструменты',
       text: `F первого шага ${fmt(Math.min(...weak.map((x) => x.f)), 1)}, а нужно хотя бы 10. При таких инструментах оценка смещена почти так же, как обычный МНК, и доверительный интервал слишком узкий.`,
+    });
+
+  const tools = some((m) => m.col.method === 'iv');
+  if (tools.length)
+    out.push({
+      level: 'warn',
+      title: 'Инструмент надо обосновать словами',
+      text: `Расчёт верен, если инструмент${where(cols(tools, fits))} влияет на результат только через переменную, которую он заменяет. Проверить это по данным нельзя, поэтому в работе объясните, почему других путей нет. Прошлое значение той же переменной подходит, только если его влияние не дошло до результата напрямую.`,
+    });
+  const clash = tools.filter((m) => m.out.overid && m.out.overid.p < 0.05);
+  if (clash.length)
+    out.push({
+      level: 'warn',
+      title: 'Инструменты противоречат друг другу',
+      text: `Разные инструменты дают разные ответы${where(cols(clash, fits))}, ${pText(Math.min(...clash.map((m) => m.out.overid!.p)))}. Значит, хотя бы один из них влияет на результат напрямую.`,
+    });
+  const same = tools.filter((m) => m.out.endogeneity && m.out.endogeneity.p >= 0.1);
+  if (same.length)
+    out.push({
+      level: 'info',
+      title: 'Оценка не отличается от обычного МНК',
+      text: `Тест Дарбина, Ву и Хаусмана не нашёл разницы${where(cols(same, fits))}. Если инструмент надёжный и сильный, можно взять обычный МНК: он точнее.`,
     });
 
   const few = some((m) => m.col.se === 'cluster' && Math.min(...(m.out.clusters ?? [Infinity])) < 40);

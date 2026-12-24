@@ -141,3 +141,25 @@ describe('держится ли вывод на одной паре стран',
     expect(look(pairs(Math.log(1.5), Math.log(1.5))).h.breaks).toBe(false);
   });
 });
+
+describe('метод инструментов в модели', () => {
+  const iv = (instruments: ModelColumn['x']): ModelSpec => {
+    const s = spec();
+    return { ...s, cols: [{ ...s.cols[0], method: 'iv', endogenous: [s.cols[0].x[0].v], instruments }] };
+  };
+  const own = spec().cols[0].x[0];
+
+  test('таблица показывает силу инструмента, а методика первый шаг', async () => {
+    const o = await runModel(months(-0.5, false), iv([{ ...own, lag: 1 }, { ...own, lag: 2 }]));
+    const rows = o.model!.cols[0].stats.map((s) => s.label);
+    expect(rows.some((r) => r.startsWith('F первого шага'))).toBe(true);
+    expect(rows).toContain('Тест Саргана');
+    expect(rows).not.toContain('R²');
+    expect(o.method.formulas).toHaveLength(2);
+    expect(o.notes.map((n) => n.title)).toEqual(expect.arrayContaining(['Слабые инструменты', 'Инструмент надо обосновать словами']));
+  });
+
+  test('переменная не может быть инструментом для самой себя', async () => {
+    await expect(runModel(months(-0.5, false), iv([own]))).rejects.toThrow('Не выбран ни один инструмент');
+  });
+});

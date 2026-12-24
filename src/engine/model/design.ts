@@ -34,7 +34,8 @@ const isSeason = (t: Term) => t.v.startsWith('season.');
 export function design(f: Frame, col: ModelColumn, names: Record<string, string> = {}): Design {
   const unique: Term[] = [];
   for (const t of spread(col.x)) if (!unique.some((u) => sameTerm(u, t)) && !sameTerm(t, col.y)) unique.push(t);
-  const zs = (col.method === 'iv' ? (col.instruments ?? []) : []).filter((t, n, a) => a.findIndex((u) => sameTerm(u, t)) === n);
+  // переменная модели сама себе инструментом быть не может
+  const zs = (col.method === 'iv' ? (col.instruments ?? []) : []).filter((t, n, a) => a.findIndex((u) => sameTerm(u, t)) === n && ![col.y, ...unique].some((u) => sameTerm(u, t)));
   const all = [col.y, ...unique, ...zs];
   const data = all.map((t) => values(f, t));
 

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { capital, fmt } from '@/engine/format';
 import { FE_NAME, METHOD, SE_NAME } from '@/engine/model/estimate';
-import { low, sameTerm, termLabel } from '@/engine/model/terms';
+import { low, sameTerm, termCode, termLabel } from '@/engine/model/terms';
 import type { DataKind, Variable } from '@/engine/model/types';
 import { oneMonth, variable, VARS } from '@/engine/model/vars';
 import type { FeKey, Method, ModelColumn, ModelSpec, Recipe, Sample, SeKind, Term, View } from '@/engine/recipe';
@@ -32,10 +32,11 @@ const KINDS: { id: DataKind; label: string; what: string; start: string }[] = [
   { id: 'series', label: 'Россия по месяцам', what: 'Экспорт, импорт, курсы, ставка, нефть и валюта расчётов с 2012 года', start: 'ruble-and-imports' },
 ];
 
-const METHODS: Record<DataKind, Method[]> = { pairs: ['ols', 'ppml'], panel: ['ols', 'ppml'], series: ['ols'] };
+const METHODS: Record<DataKind, Method[]> = { pairs: ['ols', 'ppml', 'iv'], panel: ['ols', 'ppml', 'iv'], series: ['ols', 'iv'] };
 const METHOD_WHAT: Partial<Record<Method, string>> = {
   ols: 'Обычная линейная регрессия',
   ppml: 'Пуассоновская регрессия: видит нулевую торговлю и устойчива к разному разбросу. Стандарт для гравитации',
+  iv: 'Двухшаговый МНК: когда переменная сама зависит от результата. Нужен инструмент, который влияет на результат только через неё',
 };
 const FE: Record<DataKind, { id: FeKey; what: string }[]> = {
   pairs: [
@@ -84,14 +85,28 @@ export function tidy(c: ModelColumn, data: DataKind): ModelColumn {
   if (!ok.includes(out.se)) out.se = data === 'series' ? 'hac' : data === 'panel' ? 'cluster' : 'hc1';
   if (out.se !== 'cluster') delete out.cluster;
   if (out.method === 'ppml' && out.y.ln) out.y = { ...out.y, ln: undefined };
-  if (data === 'pairs' && out.method === 'ols' && out.y.v === 'v' && !out.y.ln) out.y = { ...out.y, ln: true };
+  if (data === 'pairs' && out.method !== 'ppml' && out.y.v === 'v' && !out.y.ln) out.y = { ...out.y, ln: true };
+  if (out.method !== 'iv') {
+    delete out.instruments;
+    delete out.endogenous;
+  } else {
+    // Пока человек не выбрал сам: заменяем первую переменную, инструмент это её прошлое значение
+    const free = out.x.filter((t) => replaceable(t, data));
+    const swap = free.find((t) => out.endogenous?.includes(termCode(data, t))) ?? free[0];
+    out.endogenous = swap ? [termCode(data, swap)] : [];
+    const old = out.instruments?.filter((t) => ![out.y, ...out.x].some((o) => sameTerm(o, t)));
+    out.instruments = old?.length ? old : swap ? [{ ...swap, lag: (swap.lag ?? 0) + 1 }] : [];
+  }
   return out;
 }
 
+/** Эффекты месяцев, тренд и события инструментами не заменяют */
+const replaceable = (t: Term, data: DataKind) => !t.by && !variable(data, t.v).fixed && !['season', 'trend', 'event'].includes(t.v) && !oneMonth(t.v);
+
 function errorsFor(c: ModelColumn, data: DataKind): SeKind[] {
-  if (data === 'series') return ['hac', 'hc1', 'hc3', 'classic'];
-  const base: SeKind[] = c.method === 'ppml' ? ['hc1', 'cluster'] : ['hc1', 'cluster', ...(c.fe.length < 2 ? (['hc3'] as const) : []), 'classic'];
-  return data === 'panel' && c.method === 'ols' ? [...base, 'dk'] : base;
+  if (data === 'series') return ['hac', 'hc1', ...(c.method === 'iv' ? [] : (['hc3'] as const)), 'classic'];
+  const base: SeKind[] = c.method === 'ppml' ? ['hc1', 'cluster'] : ['hc1', 'cluster', ...(c.fe.length < 2 && c.method === 'ols' ? (['hc3'] as const) : []), 'classic'];
+  return data === 'panel' && c.method !== 'ppml' ? [...base, 'dk'] : base;
 }
 
 const EVENTS: Record<DataKind, Event> = {
@@ -114,7 +129,7 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
   const sample = (patch: Partial<Sample>, tag?: string) => set({ sample: { ...model.sample, ...patch } }, tag);
   const setCol = (patch: Partial<ModelColumn>, tag?: string) => {
     const next = tidy({ ...col, ...patch }, data);
-    const uses = [next.y, ...next.x].some((t) => t.v === 'event' || t.by?.v === 'event');
+    const uses = [next.y, ...next.x, ...(next.instruments ?? [])].some((t) => t.v === 'event' || t.by?.v === 'event');
     set({ cols: model.cols.map((c, i) => (i === k ? next : c)), ...(uses && !model.event ? { event: EVENTS[data] } : {}) }, tag);
   };
   const names = model.event ? { event: model.event.label } : undefined;
@@ -204,7 +219,7 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
               data={data}
               many={many}
               names={names}
-              onChange={(n) => setCol({ x: col.x.map((o, j) => (j === i ? n : o)) }, `x${i}`)}
+              onChange={(n) => setCol({ x: col.x.map((o, j) => (j === i ? n : o)), ...(col.endogenous?.includes(termCode(data, t)) ? { endogenous: [termCode(data, n)] } : {}) }, `x${i}`)}
               onTwin={(n) => setCol({ x: [...col.x.slice(0, i + 1), n, ...col.x.slice(i + 1)] })}
               onRemove={col.x.length > 1 ? () => setCol({ x: col.x.filter((_, j) => j !== i) }) : undefined}
             />
@@ -213,8 +228,35 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
         </div>
         {METHODS[data].length > 1 && (
           <Setting label="Метод" value={METHOD[col.method]}>
-            {(close) => <List<Method> label="Метод оценки" value={col.method} options={METHODS[data].map((id) => ({ id, label: METHOD[id], what: METHOD_WHAT[id] }))} onPick={(method) => (setCol({ method }), close())} />}
+            {(close) => <List<Method> label="Метод оценки" value={col.method} options={METHODS[data].map((id) => ({ id, label: id === 'iv' ? 'Метод инструментов (2МНК)' : METHOD[id], what: METHOD_WHAT[id] }))} onPick={(method) => (setCol({ method }), close())} />}
           </Setting>
+        )}
+        {col.method === 'iv' && (
+          <div className="terms">
+            <p className="terms-name">Инструменты</p>
+            <Setting label="Что заменяем" value={col.x.filter((t) => col.endogenous?.includes(termCode(data, t))).map((t) => termLabel(data, t, names)).join(', ') || 'Нечего заменить'} width={420}>
+              {(close) => (
+                <List
+                  label="Переменная, которая сама зависит от результата"
+                  value={col.endogenous?.[0] ?? ''}
+                  options={col.x.filter((t) => replaceable(t, data)).map((t) => ({ id: termCode(data, t), label: termLabel(data, t, names) }))}
+                  onPick={(id) => (setCol({ endogenous: [id], instruments: undefined }), close())}
+                />
+              )}
+            </Setting>
+            {col.instruments?.map((t, i) => (
+              <TermRow
+                key={`${t.v}${i}`}
+                t={t}
+                data={data}
+                many={many}
+                names={names}
+                onChange={(n) => setCol({ instruments: col.instruments!.map((o, j) => (j === i ? n : o)) }, `z${i}`)}
+                onRemove={col.instruments!.length > 1 ? () => setCol({ instruments: col.instruments!.filter((_, j) => j !== i) }) : undefined}
+              />
+            ))}
+            <AddTerm title="Добавить инструмент" data={data} used={[...col.x, ...(col.instruments ?? [])]} y={col.y} onAdd={(t) => setCol({ instruments: [...(col.instruments ?? []), t] })} />
+          </div>
         )}
         {FE[data].length > 0 && (
           <Setting label="Эффекты" title="Фиксированные эффекты" value={col.fe.length ? big(col.fe.map((f) => FE_NAME[data][f]).join(', ')) : 'Без них'} width={420}>
@@ -408,7 +450,7 @@ function TermRow({
   );
 }
 
-function AddTerm({ data, used, y, onAdd }: { data: DataKind; used: Term[]; y: Term; onAdd(t: Term): void }) {
+function AddTerm({ title = 'Добавить переменную', data, used, y, onAdd }: { title?: string; data: DataKind; used: Term[]; y: Term; onAdd(t: Term): void }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const start = (id: string): Term => (id === 'month' ? { v: MONTH } : variable(data, id).log ? { v: id, ln: true } : { v: id });
@@ -416,7 +458,7 @@ function AddTerm({ data, used, y, onAdd }: { data: DataKind; used: Term[]; y: Te
     <>
       <button ref={ref} type="button" className="add" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="plus" />
-        Добавить переменную
+        {title}
       </button>
       <Panel open={open} onClose={() => setOpen(false)} anchor={ref} title="Переменная" width={440}>
         <Catalog

@@ -1,4 +1,4 @@
-import { and, fmt } from '../format';
+import { and, fmt, monthGen } from '../format';
 import { eq, id, num, op, paren, row, sub, sup, text, type F } from '../formula';
 import type { Method as MethodText } from '../outcome';
 import type { FeKey, ModelSpec, Term } from '../recipe';
@@ -44,6 +44,20 @@ export function equation(f: Frame, m: Fitted): F {
   return eq(y, row(...plus([...right, sub(id('ε'), id(idx))])));
 }
 
+/** Первый шаг двухшагового МНК: заменяемая переменная через инструменты и остальные переменные */
+function firstStep(f: Frame, m: Fitted): F[] {
+  const single = f.kind === 'pairs' && f.span[0] === f.span[1];
+  const idx = single ? 'ij' : INDEX[f.kind];
+  const swapped = (m.out.first ?? []).map((x) => m.d.terms.get(x.name)!);
+  const others = m.col.x.filter((t) => t.v !== 'season' && !dropped(m, t) && !swapped.includes(t));
+  const right = [...m.d.z.map((z) => m.d.terms.get(z.name)!), ...others].map((t, k) => row(sub(id('δ'), num(String(k + 1))), symbol(f.kind, t, single)));
+  if (!m.fe.length) right.unshift(sub(id('δ'), num('0')));
+  if (m.col.x.some((t) => t.v === 'season')) right.push(sub(id('θ'), id('m')));
+  for (const k of m.fe) right.push(sub(id(EFFECT[k][0]), id(EFFECT[k][1])));
+  right.push(sub(id('u'), id(idx)));
+  return swapped.map((t) => eq(symbol(f.kind, t, single), row(...right.flatMap((x, k) => (k ? [op('+'), x] : [x])))));
+}
+
 const dropped = (m: Fitted, t: Term) => m.out.dropped.some((n) => m.d.terms.get(n) === t);
 
 export function describe(f: Frame, spec: ModelSpec, fits: Fitted[], names: Record<string, string>): MethodText {
@@ -52,9 +66,9 @@ export function describe(f: Frame, spec: ModelSpec, fits: Fitted[], names: Recor
   fits.forEach((m, k) => {
     const e = equation(f, m);
     const key = JSON.stringify(e);
-    if (seen.has(key)) return;
+    if (!seen.has(key)) formulas.push({ title: fits.length > 1 ? `Столбец ${k + 1}` : undefined, f: e });
     seen.add(key);
-    formulas.push({ title: fits.length > 1 ? `Столбец ${k + 1}` : undefined, f: e });
+    if (m.col.method === 'iv') for (const f1 of firstStep(f, m)) formulas.push({ title: `${fits.length > 1 ? `Столбец ${k + 1}, п` : 'П'}ервый шаг`, f: f1 });
   });
   const single = f.kind === 'pairs' && f.span[0] === f.span[1];
   const where = new Map<string, string>();
@@ -75,6 +89,7 @@ export function describe(f: Frame, spec: ModelSpec, fits: Fitted[], names: Recor
   else where.set('t', 'месяц');
   if (fits.some((m) => m.col.x.some((t) => t.d) || m.col.y.d)) where.set('Δ', f.kind === 'series' ? 'изменение к прошлому месяцу' : 'изменение к прошлому году');
   where.set('ε', 'случайная ошибка');
+  if (fits.some((m) => m.col.method === 'iv')) where.set('u', 'случайная ошибка первого шага');
   return { formulas, where: [...where], text: steps(f, spec, fits, names), limits: [], refs: [] };
 }
 
@@ -101,8 +116,15 @@ function steps(f: Frame, spec: ModelSpec, fits: Fitted[], names: Record<string, 
       'Если пара стран не торговала, но хотя бы одна из них отчиталась, в расчёт идёт ноль. Если не отчитался никто, пара за этот год исключена.',
     );
   } else if (f.kind === 'panel') out.push(`Наблюдение это страна за один год, период ${a}–${b}. Пропуски не заполняются: строка без данных хотя бы по одной переменной в столбец не входит.`);
-  else out.push(`Наблюдение это один месяц, период с ${f.label(f.inside.indexOf(1))} по ${f.label(f.n - 1)}.`);
+  else out.push(`Наблюдение это один месяц, период с ${monthGen(f.period(f.inside.indexOf(1)))} по ${f.label(f.n - 1)} года.`);
   for (const k of new Set(fits.map((m) => m.col.method))) out.push(HOW[k]);
+  fits.forEach((m, k) => {
+    if (m.col.method !== 'iv') return;
+    const label = (t: Term) => `«${termLabel(f.kind, t, names)}»`;
+    out.push(
+      `${fits.length > 1 ? `Столбец ${k + 1}: п` : 'П'}еременную ${and((m.out.first ?? []).map((x) => label(m.d.terms.get(x.name)!)))} заменяют инструменты ${and(m.d.z.map((z) => label(m.d.terms.get(z.name)!)))}. F первого шага проверяет, что все инструменты вместе связаны с ней, с теми же стандартными ошибками, что и в таблице. ${m.out.overid ? `Согласованность лишних инструментов проверяет тест ${m.col.se === 'classic' ? 'Саргана' : 'Хансена'}. ` : ''}Тест Дарбина, Ву и Хаусмана проверяет, отличается ли оценка от обычного МНК. R² для этого метода не показываем: он не говорит о качестве модели и бывает отрицательным.`,
+    );
+  });
   const effects = [...new Set(fits.flatMap((m) => m.fe))];
   if (effects.length)
     out.push(
@@ -118,7 +140,6 @@ function steps(f: Frame, spec: ModelSpec, fits: Fitted[], names: Record<string, 
   const lost = fits.map((m) => m.d.lost.reduce((s, l) => s + l.n, 0) + f.lost.reduce((s, l) => s + l.n, 0));
   if (Math.max(...lost) > 0) out.push(`Из-за пропусков, нулей под логарифмом и отбора в столбцы не вошло ${and(fits.map((_, k) => fmt(lost[k], 0)))} строк.`);
   void spec;
-  void names;
   return out;
 }
 
