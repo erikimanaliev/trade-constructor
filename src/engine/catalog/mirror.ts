@@ -167,7 +167,7 @@ export const MONEY_INDICATORS: Indicator[] = [
       const [ex, im, b] = [0, 1, 2].map((i) => x!.y[(i + 1) * w - 1]);
       const at = x!.axis.labels[w - 1];
       if (p.variant === 'yoy') return [`${capital(inPeriod(at))} экспорт ${ex >= 0 ? 'больше' : 'меньше'}, чем год назад, на ${fmt(Math.abs(ex), 1)}${NBSP}%, импорт ${im >= 0 ? 'больше' : 'меньше'} на ${fmt(Math.abs(im), 1)}${NBSP}%.`];
-      return [`${p.variant === 'level' ? capital(inPeriod(at)) : `За 12 месяцев по ${forPeriod(at).replace(/^за /, '')}`} экспорт ${value(ex, USD)}, импорт ${value(im, USD)}, сальдо ${value(b, USD)}.`];
+      return [`${p.variant === 'level' ? capital(inPeriod(at)) : `За 12 месяцев по ${forPeriod(at).replace(/^(за|for) /, '')}`} экспорт ${value(ex, USD)}, импорт ${value(im, USD)}, сальдо ${value(b, USD)}.`];
     },
   },
   {

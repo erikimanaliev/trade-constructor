@@ -89,7 +89,7 @@ export interface TaskOut {
   calc: string;
 }
 
-const pEdge = (edge: 'below' | 'above' | null, p: number) => (edge === 'below' ? `p${NBSP}<${NBSP}0,01` : edge === 'above' ? `p${NBSP}>${NBSP}0,1` : pText(p));
+const pEdge = (edge: 'below' | 'above' | null, p: number) => (edge === 'below' ? `p${NBSP}<${NBSP}${fmt(0.01, 2)}` : edge === 'above' ? `p${NBSP}>${NBSP}${fmt(0.1, 1)}` : pText(p));
 const q = (s: string) => `«${s}»`;
 const t1 = row(id('t'), op('−'), num('1'));
 const ti = row(id('t'), op('−'), id('i'));

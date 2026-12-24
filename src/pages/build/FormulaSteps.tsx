@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { normalizeId } from '@/engine/lang';
 import type { Block, Recipe, Sheet, View } from '@/engine/recipe';
+import { macroNames } from '@/engine/data/macro';
 import { describeBlock } from '@/engine/say';
 import { planSheet, usesThis } from '@/engine/sheet';
 import type { Unit } from '@/engine/unit';
@@ -61,7 +62,8 @@ const clamp = ([a, b]: [number, number], [lo, hi]: [number, number]): [number, n
 
 export function FormulaSteps({ recipe, change, live, onView }: { recipe: FormulaRecipe; change: ReturnType<typeof useRecipe>['change']; live: Live; onView(v: Partial<View>, tag?: string): void }) {
   const { sheet } = recipe;
-  const macro = useFile<MacroIndex>('wb/index.json');
+  const raw = useFile<MacroIndex>('wb/index.json');
+  const macro = useMemo(() => raw && macroNames(raw), [raw]);
   const baci = useBaci()?.years ?? [2012, 2024];
   const [open, setOpen] = useState<string | null>(null);
   const range = rangeOf(sheet.blocks, baci as [number, number], macro);

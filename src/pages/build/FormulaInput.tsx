@@ -1,3 +1,4 @@
+import { fnNames } from '@/i18n/t';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { FUNCTIONS, findFunction, GROUPS, normalizeId, type Fn } from '@/engine/lang';
 import type { Fault } from '@/ui/engine';
@@ -100,12 +101,13 @@ export function FormulaInput({ value, onChange, check, fault, blocks, label }: P
     edit(draft.slice(0, from) + text + draft.slice(to));
   };
   const call = (f: Fn, from?: number) => {
+    const name = fnNames(f.name);
     const el = box.current;
     const a = from ?? el?.selectionStart ?? caret;
     const b = el?.selectionEnd ?? caret;
     const inside = from === undefined ? draft.slice(a, b) : '';
-    if (from !== undefined && draft[b] === '(') return insert(f.name, f.name.length + 1, a, b);
-    insert(`${f.name}(${inside})`, f.name.length + 1 + inside.length + (inside ? 1 : 0), a, b);
+    if (from !== undefined && draft[b] === '(') return insert(name, name.length + 1, a, b);
+    insert(`${name}(${inside})`, name.length + 1 + inside.length + (inside ? 1 : 0), a, b);
   };
 
   const word = WORD.exec(draft.slice(0, caret))?.[0] ?? '';

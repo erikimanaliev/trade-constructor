@@ -6,12 +6,10 @@ import './styles/charts.css';
 import './styles/pages.css';
 import './styles/build.css';
 import './styles/poster.css';
-import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
-import { App } from './App';
+import { choose, load } from './i18n/load';
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+// Сначала язык и словарь, потом сайт: названия и подписи собираются один раз, при загрузке кода
+const lang = choose();
+await load(lang);
+document.documentElement.lang = lang;
+await import('./start');

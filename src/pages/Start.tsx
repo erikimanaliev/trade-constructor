@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { CATALOG_GROUPS, INDICATORS } from '@/engine/catalog';
 import type { Flow } from '@/engine/data/trade';
 import { date as day, period, plural } from '@/engine/format';
+import { en } from '@/i18n/t';
 import type { Recipe } from '@/engine/recipe';
 import { PRESET_GROUPS, PRESETS, type Preset } from '@/presets';
 import type { Point } from '@/ui/charts/common';
@@ -65,31 +66,47 @@ function Live() {
   const marks = useMemo(() => (t ? mirrorMarks(mirrorYears([who], reporting, Number(t.axis.labels[0]), Number(t.axis.labels[t.axis.labels.length - 1])), 1) : []), [t, who, reporting]);
   const series = useMemo(() => (t?.rows.length ? [{ id: t.rows[0].id, label: t.rows[0].label, color: CAT[0], y: t.y.subarray(0, t.axis.labels.length) }] : []), [t]);
 
+  const partnerWord = (
+    <Word label="Партнёр" value={countryWord(partner, 'g')} width={400}>
+      {(close) => <Countries value={[partner]} max={1} unions taken={[who]} onChange={([v]) => setPartner(v)} onDone={close} />}
+    </Word>
+  );
+  const flowWord = (
+    <Word label="Поток" value={FLOWS[flow].p}>
+      {(close) => <List label="Поток" value={flow} options={(['m', 'x', 'turnover'] as const).map((id) => ({ id, label: FLOWS[id].n, what: FLOWS[id].what }))} onPick={(v) => (setFlow(v), close())} />}
+    </Word>
+  );
+  const whoWord = (
+    <Word label="Страна" value={countryWord(who, 'g')} width={400}>
+      {(close) => <Countries value={[who]} max={1} unions taken={[partner]} onChange={([v]) => setWho(v)} onDone={close} />}
+    </Word>
+  );
+  const goodsWord = (
+    <Word label="Товары" value={productsWord(only, except)} width={440}>
+      {(close) => <Products only={only} except={except} onChange={(a, b) => (setOnly(a), setExcept(b))} onDone={close} />}
+    </Word>
+  );
+  const yearsPick = (
+    <Word label="Годы" value={yearsWord(years)} width={380}>
+      {() => <Years value={years} range={range as [number, number]} mirror={mirror} onChange={setYears} min={2} />}
+    </Word>
+  );
+
+  // Порядок слов в языках разный, сами слова-кнопки одни и те же
   return (
     <section className="wrap hero">
       <h2 className="sr">Попробуйте прямо здесь</h2>
       <p className="hero-lead">Нажмите на слово в овале: график и формула пересчитаются.</p>
       <p className="sentence">
-        Доля{' '}
-        <Word label="Партнёр" value={countryWord(partner, 'g')} width={400}>
-          {(close) => <Countries value={[partner]} max={1} unions taken={[who]} onChange={([v]) => setPartner(v)} onDone={close} />}
-        </Word>{' '}
-        в{' '}
-        <Word label="Поток" value={FLOWS[flow].p}>
-          {(close) => <List label="Поток" value={flow} options={(['m', 'x', 'turnover'] as const).map((id) => ({ id, label: FLOWS[id].n, what: FLOWS[id].what }))} onPick={(v) => (setFlow(v), close())} />}
-        </Word>{' '}
-        <Word label="Страна" value={countryWord(who, 'g')} width={400}>
-          {(close) => <Countries value={[who]} max={1} unions taken={[partner]} onChange={([v]) => setWho(v)} onDone={close} />}
-        </Word>{' '}
-        по{' '}
-        <Word label="Товары" value={productsWord(only, except)} width={440}>
-          {(close) => <Products only={only} except={except} onChange={(a, b) => (setOnly(a), setExcept(b))} onDone={close} />}
-        </Word>{' '}
-        за{' '}
-        <Word label="Годы" value={yearsWord(years)} width={380}>
-          {() => <Years value={years} range={range as [number, number]} mirror={mirror} onChange={setYears} min={2} />}
-        </Word>{' '}
-        годы
+        {en() ? (
+          <>
+            Share of {partnerWord} in the {flowWord} {whoWord} for {goodsWord} in {yearsPick}
+          </>
+        ) : (
+          <>
+            Доля {partnerWord} в {flowWord} {whoWord} по {goodsWord} за {yearsPick} годы
+          </>
+        )}
       </p>
       <div className="hero-body">
         <div className="hero-chart" data-busy={(busy && !!out) || undefined}>

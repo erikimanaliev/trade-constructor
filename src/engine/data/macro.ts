@@ -1,3 +1,5 @@
+import { told } from '@/i18n/data';
+import { en } from '@/i18n/t';
 import { countryLabel, expandCountries } from '../refs';
 import { USD, type Unit } from '../unit';
 import { TOTAL, yearAxis, type Grid } from './grid';
@@ -20,7 +22,9 @@ interface MacroFile {
   v: Record<string, (number | null)[]>;
 }
 
-export const readMacroIndex = (s: Store) => s.json<Record<string, MacroInfo>>('wb/index.json');
+/** Единицы остаются русскими: по ним ниже узнаётся вид показателя. */
+export const macroNames = (v: Record<string, MacroInfo>) => (en() ? Object.fromEntries(Object.entries(v).map(([k, i]) => [k, { ...i, name: told(i.name), group: i.group && told(i.group) }])) : v);
+export const readMacroIndex = async (s: Store) => macroNames(await s.json<Record<string, MacroInfo>>('wb/index.json'));
 
 /** Объёмы и число людей складываются по странам, а доли, темпы и индексы нет. */
 const ADDITIVE = new Set(['NY.GDP.MKTP.CD', 'NY.GDP.MKTP.KD', 'SP.POP.TOTL', 'SL.TLF.TOTL.IN', 'TX.VAL.MRCH.CD.WT', 'TM.VAL.MRCH.CD.WT']);
@@ -31,7 +35,7 @@ export function macroUnit(i: MacroInfo): { unit: Unit; div: number } {
   if (i.unit === 'чел.') return { unit: { k: 'people' }, div: 1 };
   if (i.unit.startsWith('%')) return { unit: { k: 'percent' }, div: 1 };
   if (i.unit.endsWith('= 100')) return { unit: { k: 'index' }, div: 1 };
-  return { unit: { k: 'num', label: i.unit, digits: i.unit.includes('долл.') ? 0 : 2 }, div: 1 };
+  return { unit: { k: 'num', label: told(i.unit), digits: i.unit.includes('долл.') ? 0 : 2 }, div: 1 };
 }
 
 export async function loadMacro(store: Store, code: string, who: string, years: [number, number]): Promise<Grid> {

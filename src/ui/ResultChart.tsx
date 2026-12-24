@@ -100,7 +100,7 @@ export function ResultChart({ out, kind, view, onView, marks, at, onAt, svg, hei
   }
   if (!t) return null;
   if (kind === 'heat') {
-    const near1 = t.unit.k === 'ratio' && /RCA|преимуществ/i.test(out.title);
+    const near1 = t.unit.k === 'ratio' && /RCA|преимуществ|advantage/i.test(out.title);
     return <HeatChart svg={svg} title={out.title} axis={t.axis} series={series} unit={t.unit} middle={near1 ? 1 : undefined} at={at} onAt={onAt} />;
   }
   const mode = kind === 'area' || kind === 'share' ? kind : 'line';

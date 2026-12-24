@@ -218,7 +218,7 @@ function testsGrid(tests: TestResult[]): Grid {
   return {
     caption: 'Проверки модели',
     head: [['Проверка', 'Что предполагаем вначале', 'Статистика', 'p', 'Вывод']],
-    rows: tests.map((t) => [t.name, t.h0, `${t.statName}${NBSP}= ${fmt(t.stat, 2, true)}`, t.p === null ? HOLE : t.p < 0.001 ? `<${NBSP}0,001` : fmt(t.p, 3, true), t.say]),
+    rows: tests.map((t) => [t.name, t.h0, `${t.statName}${NBSP}= ${fmt(t.stat, 2, true)}`, t.p === null ? HOLE : t.p < 0.001 ? `<${NBSP}${fmt(0.001, 3)}` : fmt(t.p, 3, true), t.say]),
     align: 'lllll',
     widths: [0.18, 0.23, 0.17, 0.09, 0.33],
     notes: tests.flatMap((t) => (t.crit?.length ? [`${t.name}, критические значения: ${critText(t)}.`] : [])),

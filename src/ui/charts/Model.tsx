@@ -76,7 +76,7 @@ export function CoefChart({ title, cols, svg }: { title: string; cols: FitColumn
             rows={[
               { id: 'b', label: 'оценка', value: num(cur.beta) },
               { id: 'c', label: '95% интервал', value: `${num(cur.ci[0])} … ${num(cur.ci[1])}` },
-              { id: 'p', label: 'p-value', value: cur.p < 0.001 ? '< 0,001' : fmt(cur.p, 3) },
+              { id: 'p', label: 'p-value', value: cur.p < 0.001 ? `< ${fmt(0.001, 3)}` : fmt(cur.p, 3) },
             ]}
           />
         )}

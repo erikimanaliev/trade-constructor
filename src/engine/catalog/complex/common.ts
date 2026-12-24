@@ -1,3 +1,4 @@
+import { en } from '@/i18n/t';
 import { width, type Grid } from '../../data/grid';
 import type { Columns, Store } from '../../data/store';
 import { CHAPTERS, read, readReporting, type OneFlow } from '../../data/trade';
@@ -139,7 +140,7 @@ export function levelOf(want: Level | undefined, deep: boolean): { level: 4 | 6;
 }
 
 /** «42 %» из доли от 0 до 1 */
-export const pct = (v: number, digits = 0) => `${fmt(v * 100, digits)}${NBSP}%`;
+export const pct = (v: number, digits = 0) => `${fmt(v * 100, digits)}${en() ? '' : NBSP}%`;
 
 /** «2019–2024» или «2024» */
 export const span = ([a, b]: [number, number]) => (a === b ? String(a) : `${a}–${b}`);
@@ -154,7 +155,7 @@ export async function namesOf(store: Store, codes: string[]): Promise<Map<string
   const out = new Map<string, string>();
   await Promise.all(
     [...new Set(codes.map((c) => c.slice(0, 2)))].map(async (h) => {
-      const path = `refs/names/${h}.json`;
+      const path = `refs/names${en() ? '-en' : ''}/${h}.json`;
       if (!(await store.has(path))) return;
       const f = await store.json<{ h6: Record<string, [string, ...unknown[]]> }>(path);
       for (const c of codes) if (c.startsWith(h) && f.h6[c]) out.set(c, f.h6[c][0]);
