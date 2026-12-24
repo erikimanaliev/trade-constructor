@@ -110,7 +110,7 @@
   margin-top: 20px;
   font-weight: 730;
   line-height: 1.42;
-  letter-spacing: -0.028em;
+  letter-spacing: normal;
 }
 /* Овал: здесь можно нажать */
 .word {
@@ -144,7 +144,7 @@
   font-size: var(--t-20);
   font-weight: 600;
   line-height: 1.35;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.005em;
 }
 @media (min-width: 1020px) {
   .hero-body {
@@ -163,9 +163,9 @@
 }
 .big-value {
   font-size: clamp(4rem, 2.4rem + 6.6vw, 8.5rem);
-  font-weight: 780;
+  font-weight: 730;
   line-height: 0.95;
-  letter-spacing: -0.028em;
+  letter-spacing: normal;
   white-space: nowrap;
 }
 .big-when {

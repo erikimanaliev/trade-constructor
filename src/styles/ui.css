@@ -18,7 +18,7 @@
     background-color 160ms ease,
     color 160ms ease,
     opacity 160ms ease;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.005em;
 }
 .btn-main {
   background: var(--accent);
@@ -233,7 +233,7 @@
   white-space: nowrap;
   color: var(--ink-2);
   transition: color 160ms ease;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.005em;
 }
 .seg[data-fill] button {
   flex: 1 1 0;
@@ -478,7 +478,7 @@
   font-size: 1.75rem;
   font-weight: 730;
   line-height: 1.1;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.005em;
   font-variant-numeric: tabular-nums;
 }
 .years-strip {
@@ -534,8 +534,8 @@
 }
 .number-now {
   font-size: 2.25rem;
-  font-weight: 780;
-  letter-spacing: -0.012em;
+  font-weight: 730;
+  letter-spacing: -0.005em;
   font-variant-numeric: tabular-nums;
 }
 .range {
@@ -644,7 +644,7 @@ details[open] > summary .turn {
   font-size: clamp(1.15rem, 0.95rem + 0.9vw, 1.6rem);
 }
 .formula-scroll {
-  overflow-x: auto;
+  overflow: auto hidden;
   overscroll-behavior-x: contain;
   padding: 10px 0 14px;
 }

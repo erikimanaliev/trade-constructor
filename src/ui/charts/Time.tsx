@@ -70,7 +70,8 @@ function areaPath(x: number[], y: number[], b: number[]): string {
 }
 
 /** Ряды по времени: линии, области друг на друге и доли от целого. */
-export function TimeChart({ title, axis, series, unit, kind, log, marks = [], bands = [], at, onAt, height, svg, big }: Props) {
+const NO_MARKS: Mark[] = [];
+export function TimeChart({ title, axis, series, unit, kind, log, marks = NO_MARKS, bands = [], at, onAt, height, svg, big }: Props) {
   const [box, w] = useWidth<HTMLDivElement>();
   const fonts = useFonts();
   const cid = useId();
@@ -117,9 +118,28 @@ export function TimeChart({ title, axis, series, unit, kind, log, marks = [], ba
     const tags = loud.map((s) => ({ id: s.id, name: clip(s.label, 168, 13), value: value(s) }));
     const right = names ? Math.ceil(Math.max(...tags.map((t) => textWidth(t.name, 13) + textWidth(t.value, 13, 600)))) + 30 : loud.length === 1 && !stacked ? Math.max(18, Math.ceil(textWidth(tags[0]?.value ?? '', big ? 17 : 14, 600) / 2) + 4) : 10;
     const left = tickWidth(tk.ticks, tk.digits);
-    const topPad = marks.length ? 46 : 34;
-    const plot = { x0: left, x1: Math.max(left + 40, w - right), y0: topPad, y1: h - 28 };
-    const x = (i: number) => (n === 1 ? (plot.x0 + plot.x1) / 2 : plot.x0 + (i * (plot.x1 - plot.x0)) / (n - 1));
+    const x0 = left;
+    const x1 = Math.max(left + 40, w - right);
+    const x = (i: number) => (n === 1 ? (x0 + x1) / 2 : x0 + (i * (x1 - x0)) / (n - 1));
+    // Подписи серых полос: если две рядом не помещаются, вторая встаёт строкой выше
+    const ends: number[] = [];
+    const zones = marks.flatMap((m) => {
+      const a = axis.labels.findIndex((l) => l >= m.from);
+      let b = n - 1;
+      while (b > 0 && axis.labels[b] > m.to) b--;
+      if (a < 0 || b < a) return [];
+      const half = n > 1 ? (x1 - x0) / (n - 1) / 2 : 20;
+      const [z0, z1] = [Math.max(x0, x(a) - half), Math.min(x1, x(b) + half)];
+      const tw = textWidth(m.label, 13);
+      const at = Math.max(0, Math.min(w - tw, tw + 12 < z1 - z0 ? z0 + 8 : z1 > w * 0.6 ? z1 - tw : z0));
+      return [{ key: m.from + m.label, label: m.label, x0: z0, x1: z1, at, tw, row: 0 }];
+    });
+    for (const z of [...zones].sort((p, q) => p.at - q.at)) {
+      while (ends[z.row] !== undefined && ends[z.row] + 14 > z.at) z.row++;
+      ends[z.row] = z.at + z.tw;
+    }
+    const topPad = marks.length ? 46 + 17 * Math.max(0, ends.length - 1) : 34;
+    const plot = { x0, x1, y0: topPad, y1: h - 28 };
     const ys = (log ? scaleLog() : scaleLinear()).domain(tk.domain).range([plot.y1, plot.y0]);
     const y = (v: number) => ys(v) as number;
     const zero = log ? plot.y1 : y(Math.max(tk.domain[0], Math.min(0, tk.domain[1])));
@@ -127,8 +147,8 @@ export function TimeChart({ title, axis, series, unit, kind, log, marks = [], ba
     for (const l of layers) {
       shape.set(l.s.id, [...axis.labels.map((_, i) => x(i)), ...l.top.map((v) => (ok(v) ? y(v / sc.div) : NaN)), ...l.low.map((v) => (stacked ? (ok(v) ? y(v / sc.div) : NaN) : zero))]);
     }
-    return { u, sc, tk, names, tags, plot, x, y, zero, shape, layers, total, loud };
-  }, [axis, series, unit, kind, log, w, h, narrow, stacked, n, big, fonts, marks.length]);
+    return { u, sc, tk, names, tags, plot, x, y, zero, shape, layers, total, loud, zones };
+  }, [axis, series, unit, kind, log, w, h, narrow, stacked, n, big, fonts, marks]);
 
   const { plot, tk, sc, u, shape, loud, layers } = geo;
   const paths = useRef(new Map<string, SVGPathElement>());
@@ -266,23 +286,14 @@ export function TimeChart({ title, axis, series, unit, kind, log, marks = [], ba
                 <rect ref={veil} x={0} y={-10} width={w} height={h + 20} />
               </clipPath>
             </defs>
-            {marks.map((m) => {
-              const a = axis.labels.findIndex((l) => l >= m.from);
-              let b = n - 1;
-              while (b > 0 && axis.labels[b] > m.to) b--;
-              if (a < 0 || b < a) return null;
-              const half = n > 1 ? (plot.x1 - plot.x0) / (n - 1) / 2 : 20;
-              const [x0, x1] = [Math.max(plot.x0, geo.x(a) - half), Math.min(plot.x1, geo.x(b) + half)];
-              const wide = textWidth(m.label, 13) + 12 < x1 - x0;
-              return (
-                <g key={m.from + m.label}>
-                  <rect x={x0} y={plot.y0 - 20} width={x1 - x0} height={plot.y1 - plot.y0 + 20} fill={FOG} />
-                  <text x={wide ? x0 + 8 : x1 > w * 0.6 ? x1 : x0} y={plot.y0 - 27} textAnchor={!wide && x1 > w * 0.6 ? 'end' : 'start'} fill={INK3}>
-                    {m.label}
-                  </text>
-                </g>
-              );
-            })}
+            {geo.zones.map((z) => (
+              <g key={z.key}>
+                <rect x={z.x0} y={plot.y0 - 20} width={z.x1 - z.x0} height={plot.y1 - plot.y0 + 20} fill={FOG} />
+                <text x={z.at} y={plot.y0 - 27 - 17 * z.row} fill={INK3}>
+                  {z.label}
+                </text>
+              </g>
+            ))}
             {xt.map(({ i }) => (
               <line key={i} x1={Math.round(geo.x(i)) + 0.5} x2={Math.round(geo.x(i)) + 0.5} y1={plot.y0} y2={plot.y1} stroke={GRID} strokeWidth={1} />
             ))}

@@ -63,13 +63,13 @@ p {
 h2 {
   font-size: var(--t-h2);
   line-height: 1.1;
-  letter-spacing: -0.028em;
-  font-weight: 780;
+  letter-spacing: normal;
+  font-weight: 730;
 }
 h3 {
   font-size: var(--t-20);
   line-height: 1.2;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.005em;
 }
 small {
   font-size: var(--t-14);
