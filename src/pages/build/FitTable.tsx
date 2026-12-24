@@ -44,7 +44,7 @@ export function FitTable({ m }: { m: ModelResult }) {
                                 {sig(x.beta, 3)}
                                 <sup>{stars(x.p)}</sup>
                               </b>
-                              <small>({sig(x.se, 2)})</small>
+                              <small>{Number.isFinite(x.se) ? `(${sig(x.se, 2)})` : 'ошибка не определена'}</small>
                             </>
                           ) : (
                             <span className="none">{c.dropped.includes(name) ? 'поглощена' : ''}</span>

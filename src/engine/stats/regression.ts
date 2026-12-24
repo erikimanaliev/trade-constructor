@@ -139,8 +139,14 @@ export function covariance(s: Scores, cov: Cov, normal: boolean): Covariance {
   if (cov.kind === 'hc1') return { vcov: sandwich(cross(score, score), n / (n - k)), df };
   if (cov.kind === 'hc3') {
     const h = leverage(s);
-    const S = score.map((c) => c.map((v, r) => v / (1 - h[r])));
-    return { vcov: sandwich(cross(S, S), 1), df };
+    // Наблюдение со своей собственной переменной модель повторяет точно: h = 1, остаток 0, поправка 0/0
+    const solo = (r: number) => h[r] > 1 - 1e-9;
+    const S = score.map((c) => c.map((v, r) => (solo(r) ? 0 : v / (1 - h[r]))));
+    const vcov = sandwich(cross(S, S), 1);
+    X.forEach((x, a) => {
+      if (x.some((v, r) => v !== 0 && solo(r)) && x.every((v, r) => v === 0 || solo(r))) vcov.forEach((row, b) => (row[a] = vcov[a][b] = NaN));
+    });
+    return { vcov, df };
   }
   if (cov.kind === 'hac') return { vcov: sandwich(bartlett(score, cov.lags ?? defaultLags(n)), n / (n - k)), df };
   if (cov.kind === 'dk') {

@@ -16,7 +16,7 @@ export function Check() {
       {c && (
         <>
           <p className="check-sum">
-            Совпало {good} из {all.length}. Проверено {day(c.date)}.
+            Совпало {good} из {all.length}. {good < all.length && 'У остальных рядом написано, почему числа разные. '}Проверено {day(c.date)}.
           </p>
           {c.groups.map((g) => (
             <section key={g.title} className="check-group">
@@ -43,9 +43,9 @@ export function Check() {
                             {r.note && <small>{r.note}</small>}
                           </span>
                         </th>
-                        <td>{r.ours}</td>
-                        <td>{r.theirs}</td>
-                        <td>{r.diff}</td>
+                        <td data-label="На сайте">{r.ours}</td>
+                        <td data-label="Для сравнения">{r.theirs}</td>
+                        <td data-label="Разница">{r.diff}</td>
                         <td className="check-src">
                           {r.url ? (
                             <a href={r.url} target="_blank" rel="noreferrer">

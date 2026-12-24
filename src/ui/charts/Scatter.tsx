@@ -1,8 +1,7 @@
 import { useMemo, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { scaleLinear, scaleLog, scaleSqrt } from 'd3-scale';
-import { fmt } from '@/engine/format';
 import { clip, textWidth, useFonts, useWidth } from '../hooks';
-import { ChartFrame, svgProps, ticksOf, tickWidth, Tip, YAxis } from './common';
+import { ChartFrame, svgProps, anchorAt, ticksOf, tickText, tickWidth, Tip, YAxis } from './common';
 import { useMorph, type Shape } from './morph';
 import { CAT, GRID, INK, INK2, INK3, PAPER } from './palette';
 import { scaleOf, show, type Unit } from './units';
@@ -123,8 +122,8 @@ export function ScatterChart({ title, dots, x: X, y: Y, sizeLabel, diagonal, nam
             {geo.tx.ticks.map((t) => (
               <g key={t}>
                 <line x1={geo.fx(t)} x2={geo.fx(t)} y1={plot.y0} y2={plot.y1} stroke={GRID} />
-                <text x={geo.fx(t)} y={plot.y1 + 18} textAnchor="middle" fill={INK3} style={{ fontVariantNumeric: 'tabular-nums' }}>
-                  {fmt(t, geo.tx.digits, true)}
+                <text x={geo.fx(t)} y={plot.y1 + 18} textAnchor={anchorAt(geo.fx(t), tickText(t, geo.tx.digits), w)} fill={INK3} style={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {tickText(t, geo.tx.digits)}
                 </text>
               </g>
             ))}

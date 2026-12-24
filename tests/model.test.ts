@@ -72,6 +72,16 @@ describe('держится ли вывод на одном месяце', () => 
     expect(c.se).toBeCloseTo(clean.se[clean.names.indexOf('x')], 9);
     expect(o.model!.cols[0].coefs.map((k) => plain(k.label))).toContain('Март 2020 года');
   });
+  test('HC3 у отдельного месяца не определена, у остальных такая же, как без этого месяца', async () => {
+    const o = await runModel(months(0, true), spec([{ v: 'month.2020-03' }], 'hc3'));
+    const { cols, rows } = o.model!.data!;
+    const at = (name: string) => cols.indexOf(name);
+    const kept = rows.filter((r) => r[at('m2020_03')] === 0) as number[][];
+    const clean = fit({ y: Float64Array.from(kept, (r) => r[at('d_ln_imports')]), x: [{ name: 'x', v: Float64Array.from(kept, (r) => r[at('d_ln_fx_usd')]) }], method: 'ols', cov: { kind: 'hc3' } });
+    const c = o.model!.cols[0].coefs;
+    expect(c.find((k) => k.name === 'm2020_03')!.se).toBeNaN();
+    expect(c.find((k) => k.name === 'd_ln_fx_usd')!.se).toBeCloseTo(clean.se[clean.names.indexOf('x')], 9);
+  });
 });
 
 // ---------- Событие у пар стран ----------

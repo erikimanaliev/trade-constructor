@@ -25,6 +25,8 @@ export function Segmented<T extends string>({ value, options, onChange, label, s
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
+    // ширина кнопок меняется и без ширины ряда: догрузился шрифт, спрятались подписи
+    for (const b of el.querySelectorAll('button')) ro.observe(b);
     return () => ro.disconnect();
   }, [value, key, fonts]);
   const keys = (e: KeyboardEvent) => {

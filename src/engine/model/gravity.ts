@@ -27,10 +27,12 @@ export function scatter(f: Frame, m: Fitted): ModelResult['fit'] {
   const step = Math.max(1, good.length / POINTS);
   const at = Array.from({ length: Math.min(good.length, POINTS) }, (_, k) => good[Math.floor(k * step)]);
   const y = variable(f.kind, m.col.y.v);
-  const unit = y.unit ? `, ${y.unit}` : '';
+  // торговля хранится в тысячах, на оси удобнее миллионы
+  const big = log && y.unit === 'тыс. $' ? 1000 : 1;
+  const unit = y.unit ? `, ${big > 1 ? 'млн $' : y.unit}` : '';
   return {
-    x: at.map((q) => (log ? level(m, out.fitted[q]) : out.fitted[q])),
-    y: at.map((q) => (log ? level(m, d.y[out.used[q]]) : d.y[out.used[q]])),
+    x: at.map((q) => (log ? level(m, out.fitted[q]) / big : out.fitted[q])),
+    y: at.map((q) => (log ? level(m, d.y[out.used[q]]) / big : d.y[out.used[q]])),
     label: at.map((q) => f.label(d.rows[out.used[q]])),
     xLabel: `Модель: ${log ? y.label + unit : d.yLabel}`,
     yLabel: `Факт: ${log ? y.label + unit : d.yLabel}`,

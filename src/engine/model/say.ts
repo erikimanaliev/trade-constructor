@@ -6,7 +6,7 @@ import { oneMonth, variable } from './vars';
 
 /** Коэффициенты словами. Каждая фраза собирается из вида переменных слева и справа. */
 
-export const pText = (p: number) => (p < 0.001 ? `p${NBSP}<${NBSP}0,001` : `p${NBSP}=${NBSP}${fmt(p, p < 0.01 ? 4 : p < 0.1 ? 3 : 2)}`);
+export const pText = (p: number) => (Number.isNaN(p) ? 'p не определено' : p < 0.001 ? `p${NBSP}<${NBSP}0,001` : `p${NBSP}=${NBSP}${fmt(p, p < 0.01 ? 4 : p < 0.1 ? 3 : 2)}`);
 
 /** Число с нужным количеством знаков: 1,18; 0,035; 1 250 */
 export function sig(v: number, digits = 2): string {

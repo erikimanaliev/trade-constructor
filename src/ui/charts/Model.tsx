@@ -3,7 +3,7 @@ import { scaleLinear } from 'd3-scale';
 import { fmt, period } from '@/engine/format';
 import type { FitColumn } from '@/engine/outcome';
 import { clip, textWidth, useFonts, useWidth } from '../hooks';
-import { ChartFrame, Legend, svgProps, ticksOf, tickWidth, Tip, YAxis } from './common';
+import { ChartFrame, Legend, svgProps, anchorAt, ticksOf, tickText, tickWidth, Tip, YAxis } from './common';
 import { AXIS, CAT, GRID, INK, INK2, INK3, PAPER } from './palette';
 
 const num = (v: number) => fmt(v, Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : Math.abs(v) >= 1 ? 2 : 3);
@@ -31,15 +31,15 @@ export function CoefChart({ title, cols, svg }: { title: string; cols: FitColumn
   const cur = said && cols[Number(said[0])]?.coefs.find((k) => k.name === said[1]);
   return (
     <ChartFrame title={title} say={cur ? `${cur.label}: ${num(cur.beta)}, от ${num(cur.ci[0])} до ${num(cur.ci[1])}` : ''}>
-      {cols.length > 1 && <Legend items={cols.map((c, i) => ({ id: String(i), label: c.title, color: CAT[i % CAT.length] }))} />}
+      {cols.length > 1 && <Legend items={cols.map((c, i) => ({ id: String(i), label: /^\(\d+\)$/.test(c.title) ? `${c.title} ${c.method}` : c.title, color: CAT[i % CAT.length] }))} />}
       <div ref={box} className="chart-box" style={{ height: h }}>
         {w > 0 && (
           <svg ref={svg} {...svgProps(w, h)}>
             {tk.ticks.map((t) => (
               <g key={t}>
                 <line x1={x(t)} x2={x(t)} y1={0} y2={h - 26} stroke={t === 0 ? INK3 : GRID} strokeWidth={t === 0 ? 1.5 : 1} />
-                <text x={x(t)} y={h - 8} textAnchor="middle" fill={INK3} style={{ fontVariantNumeric: 'tabular-nums' }}>
-                  {fmt(t, tk.digits, true)}
+                <text x={x(t)} y={h - 8} textAnchor={anchorAt(x(t), tickText(t, tk.digits), w)} fill={INK3} style={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {tickText(t, tk.digits)}
                 </text>
               </g>
             ))}

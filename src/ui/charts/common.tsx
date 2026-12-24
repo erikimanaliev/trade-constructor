@@ -30,6 +30,10 @@ export interface Point {
 
 export const digits = (step: number) => (step >= 1 ? 0 : Math.min(6, Math.ceil(-Math.log10(step) - 1e-9)));
 
+/** На логарифмической оси у каждого деления своё число знаков: 0,1; 10; 1 000 */
+const OWN = -1;
+export const tickText = (t: number, d: number) => (d === OWN ? fmt(t, digits(t)) : fmt(t, d, true));
+
 /** Деления оси: круглые числа, не больше n. */
 export function ticksOf(lo: number, hi: number, n: number, log = false): { domain: [number, number]; ticks: number[]; digits: number } {
   if (log) {
@@ -37,7 +41,7 @@ export function ticksOf(lo: number, hi: number, n: number, log = false): { domai
     const all = s.ticks(n).filter((v) => /^[125]/.test(String(v).replace(/^0\.0*/, '')));
     const ten = all.filter((v) => /^1/.test(String(v).replace(/^0\.0*/, '')));
     const ticks = ten.length >= 3 ? ten : all;
-    return { domain: s.domain() as [number, number], ticks, digits: digits(Math.min(...ticks)) };
+    return { domain: s.domain() as [number, number], ticks, digits: OWN };
   }
   const s = scaleLinear().domain([lo, hi]).nice(n);
   const ticks = s.ticks(n);
@@ -115,7 +119,7 @@ export function YAxis({ ticks, y, x0, x1, d, base }: { ticks: number[]; y(v: num
         <g key={t}>
           <line x1={x0} x2={x1} y1={Math.round(y(t)) + 0.5} y2={Math.round(y(t)) + 0.5} stroke={t === base ? '#c3cdc8' : '#e4e9e7'} strokeWidth={1} />
           <text x={x0 - 10} y={y(t)} dy="0.34em" textAnchor="end" fill={INK3} style={{ fontVariantNumeric: 'tabular-nums' }}>
-            {fmt(t, d, true)}
+            {tickText(t, d)}
           </text>
         </g>
       ))}
@@ -123,7 +127,10 @@ export function YAxis({ ticks, y, x0, x1, d, base }: { ticks: number[]; y(v: num
   );
 }
 
-export const tickWidth = (ticks: number[], d: number) => Math.ceil(Math.max(0, ...ticks.map((t) => textWidth(fmt(t, d, true), 13)))) + 10;
+/** Подпись у края рисунка прижимается к нему, а не вылезает наружу */
+export const anchorAt = (x: number, text: string, w: number) => (x + textWidth(text, 13) / 2 > w ? 'end' : x - textWidth(text, 13) / 2 < 0 ? 'start' : 'middle');
+
+export const tickWidth = (ticks: number[], d: number) => Math.ceil(Math.max(0, ...ticks.map((t) => textWidth(tickText(t, d), 13)))) + 10;
 
 export function Legend({ items, onPick, off }: { items: { id: string; label: string; color: string; kind?: 'line' | 'box' }[]; onPick?(id: string): void; off?: Set<string> }) {
   return (

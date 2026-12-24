@@ -564,15 +564,18 @@
   margin: 6px 0 14px;
   font-size: var(--t-16);
 }
-.checks tbody th {
+.table.checks tbody th {
+  width: 40%;
   max-width: none;
   min-width: 260px;
   padding: 11px 20px 11px 0;
   white-space: normal;
   height: auto;
 }
-.checks tbody th {
+.table.checks th:first-child {
   position: static;
+  overflow: visible;
+  background: none;
 }
 .checks tbody tr {
   vertical-align: top;
@@ -602,10 +605,51 @@
 .checks thead th:not(:first-child) {
   padding-left: 24px;
 }
-.check-src {
+.table.checks .check-src {
   white-space: normal;
   min-width: 190px;
   line-height: 1.4;
+}
+/* На телефоне каждая строка сверки становится карточкой, чтобы не листать таблицу вбок */
+@media (max-width: 700px) {
+  .checks thead {
+    display: none;
+  }
+  .checks,
+  .checks tbody {
+    display: block;
+  }
+  .checks tbody tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 2px 16px;
+    padding: 14px 0;
+    box-shadow: 0 1px 0 var(--line);
+  }
+  .table.checks tbody th,
+  .table.checks td.check-src {
+    grid-column: 1 / -1;
+    width: auto;
+    min-width: 0;
+    padding: 0 0 6px;
+    text-align: left;
+    box-shadow: none;
+  }
+  .table.checks tbody td {
+    padding: 0;
+    text-align: left;
+    box-shadow: none;
+  }
+  .table.checks td.check-src {
+    padding: 6px 0 0;
+    font-size: var(--t-14);
+  }
+  .checks td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--ink-3);
+    font-size: var(--t-14);
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
