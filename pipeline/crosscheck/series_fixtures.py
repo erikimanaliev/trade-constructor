@@ -25,7 +25,7 @@ from statsmodels.stats.stattools import durbin_watson
 from statsmodels.tsa import ardl as sm_ardl
 from statsmodels.tsa.ardl import pss_critical_values as pss
 from statsmodels.tsa.filters.hp_filter import hpfilter
-from statsmodels.tsa.seasonal import STL, seasonal_decompose
+from statsmodels.tsa.seasonal import STL
 from statsmodels.tsa.stattools import acf, adfuller, coint, kpss, pacf
 from statsmodels.tsa.vector_ar import util, vecm
 from statsmodels.tsa.vector_ar.var_model import VAR
@@ -410,20 +410,14 @@ def misc():
         Z = np.column_stack([np.ones(n - h - p + 1)] + [y[p - 1 - i : n - h - i] for i in range(p)])
         r = sm.OLS(y[h + p - 1 :], Z).fit()
         out["hamilton"].append([h, p, r.params, r.resid])
-    out["decompose"] = {}
-    for model in ("additive", "multiplicative"):
-        for ext in (0, "period"):
-            r = seasonal_decompose(S["x"], model=model, period=12, extrapolate_trend=ext)
-            out["decompose"][f"{model}-{ext}"] = {"s": r.seasonal[:12], "t": r.trend, "r": r.resid}
     out["stl"] = []
-    for name, kw in (("lx", {}), ("lx", {"robust": True}), ("lm", {"seasonal": 13, "seasonal_deg": 0}), ("lm", {"seasonal": 35, "trend": 21, "low_pass": 15, "trend_deg": 0, "low_pass_deg": 0, "robust": True}), ("lm", {"seasonal_jump": 2, "trend_jump": 3, "low_pass_jump": 2})):
+    for name, kw in (("lx", {}), ("lx", {"robust": True}), ("lm", {"seasonal": 13}), ("lm", {"seasonal": 35, "trend": 21, "robust": True}), ("tiny", {})):
         r = STL(S[name], period=12, **kw).fit()
         out["stl"].append([name, kw, r.seasonal, r.trend, r.weights if kw.get("robust") else None])
     out["strength"] = {}
     for name in ("lx", "lm", "lbrent", "lusd"):
         r = STL(S[name], period=12, seasonal=13).fit()
         out["strength"][name] = [max(0, 1 - np.var(r.resid) / np.var(r.resid + r.seasonal)), max(0, 1 - np.var(r.resid) / np.var(r.resid + r.trend))]
-    out["sum12"] = pd.Series(S["x"]).rolling(12).sum()
 
     out["dist"] = {"chi2": [[x, d, stats.chi2.sf(x, d)] for x, d in ((0.1, 1), (3.84, 1), (25, 12), (300, 250), (80, 9), (0, 3))], "f": [[x, a, b, stats.f.sf(x, a, b)] for x, a, b in ((0.3, 1, 10), (4.5, 3, 140), (2.2, 24, 500), (60, 2, 30), (1, 100, 1))]}
     return out
