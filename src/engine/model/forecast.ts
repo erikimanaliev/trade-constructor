@@ -89,7 +89,7 @@ export function forecast(f: Frame, lines: Lines, spec: ModelSpec): TaskOut {
   const far = tests0[tests0.length - 1];
   const say = [
     better.length
-      ? dot(`Модель точнее простого прогноза на ${inMonths(better.map((r) => r.h))} вперёд: ошибка ${and(better.map((r) => `${errText(r.model)} против ${errText(r[r.plain])}`))}`)
+      ? dot(`Модель точнее простого прогноза на ${inMonths(better.map((r) => r.h))} вперёд: ошибка ${and(better.map((r) => `${errText(r.model)} против ${errText(r[r.plain])}`))}${better.length === 1 ? `, если ${NAME[better[0].plain]}` : ''}`)
       : dot(`Не доказано, что модель точнее простого прогноза: на месяц вперёд ошибка ${errText(tests0[0].model)}, а если ${NAME[tests0[0].plain]}, ${errText(tests0[0][tests0[0].plain])}`),
     ...(better.length && unclear.length ? [dot(`На ${inMonths(unclear.map((r) => r.h))} вперёд преимущество не доказано${far.better ? '' : `: на год вперёд ошибка ${errText(far.model)} против ${errText(far[far.plain])}`}`)] : []),
     ...(worse.length ? [`На ${inMonths(worse.map((r) => r.h))} вперёд модель даже хуже простого прогноза.`] : []),
@@ -154,7 +154,7 @@ export function forecast(f: Frame, lines: Lines, spec: ModelSpec): TaskOut {
   const scale0 = mae(Array.from({ length: n - hold - 12 }, (_, t) => y[t + 12] - y[t]));
   const what = term.ln ? ({ k: 'percent' } as const) : ({ k: 'num', label: errUnit } as const);
   const accuracy: ColumnsResult = {
-    rows: tests0.map((r) => ({ id: String(r.h), label: r.h === 1 ? 'На месяц вперёд' : `На ${inMonths([r.h])} вперёд` })),
+    rows: tests0.map((r) => ({ id: String(r.h), label: count(r.h, 'месяц', 'месяца', 'месяцев') })),
     cols: [
       { id: 'model', label: 'Ошибка модели', unit: what },
       { id: 'last', label: 'Последний месяц', unit: what, what: 'Ошибка, если повторить последний известный месяц' },
