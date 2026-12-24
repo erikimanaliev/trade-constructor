@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { change } from '@/i18n/load';
 import { lang } from '@/i18n/t';
+import { russianHash } from '@/pages/build/address';
 import { AUTHOR, REPO, SITE } from '@/config';
 import { Icon, Logo } from './icons';
 import { Panel } from './Panel';
@@ -18,7 +19,7 @@ function Langs() {
   return (
     <span className="langs" role="group" aria-label="Язык сайта">
       {(['ru', 'en'] as const).map((l) => (
-        <button key={l} type="button" lang={l} aria-pressed={lang() === l} onClick={() => lang() !== l && change(l)}>
+        <button key={l} type="button" lang={l} aria-pressed={lang() === l} onClick={() => lang() !== l && change(l, l === 'ru' ? russianHash(location.hash) : undefined)}>
           {l.toUpperCase()}
         </button>
       ))}

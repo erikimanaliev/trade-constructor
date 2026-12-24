@@ -53,3 +53,11 @@ export const fnNames = (s: string): string => (scope.__dict ? s.replace(/[A-ZА-
 
 /** Английское имя группы стран или товаров по коду из справочника: «g:cis», «b:food», «87», «8703». */
 export const nameOf = (code: string, ru: string): string => scope.__names?.[code] ?? ru;
+
+/** Обратно на русский: для слов сайта, которые попали в ссылку на расчёт. Свои слова человека остаются как есть. */
+export const back = (s: string): string => {
+  const hit = Object.entries(scope.__dict ?? {}).find(([k, v]) => v === s || fnNames(v) === s || (/[А-ЯЁ]/.test(k) && fnNames(k) === s));
+  if (hit) return hit[0];
+  const ru = Object.entries(FN);
+  return s.replace(/[A-Z_\d]{2,}(?=\()/g, (w) => ru.find(([, v]) => v === w)?.[0] ?? w);
+};

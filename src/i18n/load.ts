@@ -21,15 +21,17 @@ export async function load(l: Lang) {
 }
 
 /** Смена языка перезагружает страницу: расчёт записан в адресе и откроется тот же. */
-export function change(l: Lang) {
+export function change(l: Lang, hash = location.hash) {
   try {
     localStorage.setItem(KEY, l);
   } catch {
     // Память браузера закрыта: язык останется в адресе
   }
   const url = new URL(location.href);
+  url.hash = hash;
   if (l === 'en') url.searchParams.set('lang', 'en');
   else url.searchParams.delete('lang');
-  if (url.href === location.href) location.reload();
-  else location.replace(url.href);
+  // Одна только решётка в адресе страницу не перезагружает
+  history.replaceState(null, '', url.href);
+  location.reload();
 }

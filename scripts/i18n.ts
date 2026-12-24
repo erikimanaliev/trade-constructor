@@ -22,10 +22,12 @@ export function keys(refs: string[] = []): Map<string, string> {
   return out;
 }
 
+export const dictionary = (): Record<string, string> => Object.assign({}, ...['data.en', 'en'].map((n) => JSON.parse(readFileSync(`src/i18n/${n}.json`, 'utf8'))));
+
 if (process.argv[1]?.endsWith('i18n.ts')) {
-  const dict = JSON.parse(readFileSync('src/i18n/en.json', 'utf8')) as Record<string, string>;
+  const dict = dictionary();
   const all = keys(process.argv.slice(2));
   const todo = Object.fromEntries([...all].filter(([k]) => !(k in dict)));
   writeFileSync('src/i18n/todo.json', JSON.stringify(todo, null, 1));
-  console.log(`Строк ${all.size}, без перевода ${Object.keys(todo).length}, лишних в словаре ${Object.keys(dict).filter((k) => !all.has(k)).length}`);
+  console.log(`Строк ${all.size}, без перевода ${Object.keys(todo).length}`);
 }
