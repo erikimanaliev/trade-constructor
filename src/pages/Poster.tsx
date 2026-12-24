@@ -1,11 +1,12 @@
 import { useRef } from 'react';
 import cargo from '@/assets/cargo.webp';
 import shadow from '@/assets/cargo-shadow.webp';
+import rig from '@/assets/rig.webp';
 import { INDICATORS } from '@/engine/catalog';
 import { plural } from '@/engine/format';
 import { calm } from '@/ui/hooks';
 import { Icon } from '@/ui/icons';
-import { gsap, SplitText, useGSAP } from '@/ui/motion';
+import { SplitText, useGSAP } from '@/ui/motion';
 import { crane, words } from './posterScene';
 import { drawRig, PIVOT, slings } from './ropes';
 
@@ -35,24 +36,29 @@ export function Poster() {
       // Холст для тросов живёт только пока идёт сцена
       const canvas = document.createElement('canvas');
       const top = phone ? 0 : -Math.max(0, above);
-      const dpr = Math.min(2, devicePixelRatio || 1);
+      // Не меньше двух точек на пиксель: иначе проволоки троса рябят на обычном экране
+      const dpr = Math.max(2, Math.min(3, devicePixelRatio || 1));
       canvas.className = 'cargo-ropes';
       canvas.width = Math.round(stage.width * dpr);
       canvas.height = Math.round((400 - top) * unit * dpr);
       canvas.style.cssText = `top:${top * unit}px;width:${stage.width}px;height:${canvas.height / dpr}px`;
       place.append(canvas);
       const c = canvas.getContext('2d')!;
+      const art = new Image();
+      art.src = rig;
       // Крюк виден под шапкой сайта, но не ложится на контейнер
-      const sim = slings(lift, phone ? -260 : Math.max(-330, Math.min(-90, 64 / unit + 60 - above)));
+      const sim = slings(lift, phone ? -260 : Math.max(-330, Math.min(-90, 64 / unit + 90 - above)));
 
       const load = crane(get('.cargo-shadow'), lift, (p, t) => {
         box.style.transform = `translate3d(0,${p.y * unit}px,0) rotate(${p.tilt}rad) translateY(${(1 - p.press) * (738 - PIVOT.y) * unit}px) scaleY(${p.press})`;
         sim.to(t);
         c.setTransform(1, 0, 0, 1, 0, 0);
         c.clearRect(0, 0, canvas.width, canvas.height);
+        c.imageSmoothingQuality = 'high';
         c.scale(unit * dpr, unit * dpr);
         c.translate(0, -top);
-        drawRig(c, sim, lift, top);
+        // Лист не загрузился: контейнер опустится без тросов
+        if (art.naturalWidth) drawRig(c, art, sim, lift, top);
       }).pause(0);
       const done = () => {
         canvas.remove();
@@ -62,14 +68,9 @@ export function Poster() {
       box.style.transform = `translate3d(0,${-lift * unit}px,0)`;
 
       const still = import.meta.env.VITE_DRAFT && new URLSearchParams(location.search).get('t');
-      if (still) (text.pause(+still), load.pause(+still, false));
-      else {
-        const go = contextSafe!(() => void load.play());
-        box.decode().then(go, go);
-      }
-
-      // При прокрутке контейнер спокойно уезжает и уступает место графику
-      gsap.to(get('.cargo'), { xPercent: phone ? 24 : 42, yPercent: 8, ease: 'power1.in', scrollTrigger: { trigger: el, start: 'top top', end: 'bottom 12%', scrub: 0.8 } });
+      if (still) text.pause(+still);
+      const go = contextSafe!(() => void (still ? load.pause(+still, false) : load.play()));
+      Promise.allSettled([box.decode(), art.decode()]).then(go);
       return done;
     },
     { scope: root },

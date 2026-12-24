@@ -456,10 +456,6 @@
     grid-column: 1 / span 4;
     padding-right: 24px;
   }
-  .ms-group > div h2 {
-    position: sticky;
-    top: calc(var(--head) + 16px);
-  }
   .ms-group .ms {
     grid-column: 5 / -1;
   }

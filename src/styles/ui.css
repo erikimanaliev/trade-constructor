@@ -286,7 +286,7 @@
   transition: background-color 160ms ease;
 }
 .find:focus-within {
-  background: var(--tint);
+  background: linear-gradient(var(--tint) 0 0) var(--paper);
   color: var(--accent);
 }
 .find input {
