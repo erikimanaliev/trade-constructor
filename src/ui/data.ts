@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { DATA } from '@/config';
+import { en } from '@/i18n/t';
 
 /** Файлы, которые нужны самой странице, а не расчётам: паспорта источников, сверка, названия товаров. */
 const cache = new Map<string, Promise<unknown>>();
@@ -35,7 +36,7 @@ export function useFile<T>(path: string | null, base?: string): T | null | undef
 
 export type Names6 = Record<string, [string, number?]>;
 /** Полные названия товаров по шести знакам: отдельный файл на каждую группу. */
-export const useNames6 = (chapter: string | null) => useFile<{ h4: Record<string, string>; h6: Names6 }>(chapter && `refs/names/${chapter}.json`);
+export const useNames6 = (chapter: string | null) => useFile<{ h4: Record<string, string>; h6: Names6 }>(chapter && `refs/names${en() ? '-en' : ''}/${chapter}.json`);
 
 export interface SourceInfo {
   version?: string;

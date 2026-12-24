@@ -1,3 +1,4 @@
+import { en } from '@/i18n/t';
 import { fmt, NBSP, NO_DATA, pickScale, type Currency, type Scale } from './format';
 
 /**
@@ -86,7 +87,14 @@ export function show(v: number, u: Unit, scale: Scale = scaleOf([v], u)): string
   const x = v / scale.div;
   const s = fmt(x, enough(x, u.k === 'money' && Math.abs(x) < 10 ? 2 : digitsOf(u)));
   if (u.k === 'index' || u.k === 'hhi' || !scale.label) return s;
-  return `${s}${NBSP}${scale.label}`;
+  return withUnit(s, scale.label);
+}
+
+/** Число и подпись вместе: «2,1 млрд $», «42 %»; по-английски «$2.1 bn», «42%» */
+export function withUnit(s: string, label: string): string {
+  if (en() && label[0] === '%') return `${s}${label}`;
+  if (en() && /^[$₽¥]\u00a0/.test(label)) return `${s.startsWith('−') ? '−' : ''}${label[0]}${s.replace('−', '')}${label.slice(1)}`;
+  return `${s}${NBSP}${label}`;
 }
 
 const same = (a: Unit, b: Unit) => a.k === b.k && a.cur === b.cur;

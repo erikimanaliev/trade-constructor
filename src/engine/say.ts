@@ -6,7 +6,7 @@ import { and, capital, fmt, NBSP, plural } from './format';
 import type { TableResult } from './outcome';
 import type { Block, ReportedBlock, TradeBlock } from './recipe';
 import { countryLabel, expandCountries, productLabel } from './refs';
-import { scaleOf, show, type Unit } from './unit';
+import { scaleOf, show, withUnit, type Unit } from './unit';
 
 /**
  * Чтение результатов словами. Только то, что видно в таблице: последнее значение, изменение, лидеры.
@@ -31,7 +31,7 @@ export function value(v: number, u: Unit): string {
   if (u.k !== 'money' || !Number.isFinite(v)) return show(v, u);
   const s = scaleOf([Math.abs(v) * 1.5], u);
   const x = Math.abs(v / s.div);
-  return `${fmt(v / s.div, x >= 100 ? 0 : x >= 10 ? 1 : 2)}${NBSP}${s.label}`;
+  return withUnit(fmt(v / s.div, x >= 100 ? 0 : x >= 10 ? 1 : 2), s.label);
 }
 
 /** Точка в конце предложения, даже если оно кончается на «п. п.» */

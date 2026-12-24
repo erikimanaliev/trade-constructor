@@ -3423,7 +3423,7 @@
  "{0} тыс. записей": "{0} thousand records",
  "Сравнить не с чем: {0} и вес поставок известны меньше чем за два года.": "There is nothing to compare: {0} and the weight of shipments are known for fewer than two years.",
  "Сравнивать {0} год с {1} нельзя: крупный партнёр перестал отчитываться, и торговля с ним неизвестна. Стоимость и объём упали из-за пропуска в данных.": "{0} cannot be compared with {1}: a large partner stopped reporting, and trade with it is unknown. Value and volume fell because of a gap in the data.",
- "С {0} по {1} год {2} в долларах {3}. Цены {4}, количество {5}.": "From {0} to {1}, {2} {3} in dollars {4}. Prices {5}, quantity {6}.",
+ "С {0} по {1} год {2} в долларах {3}. Цены {4}, количество {5}.": "From {0} to {1}, {2} in dollars {3}. Prices {4}, quantity {5}.",
  "{0}тыс.{1}{2}": "{0}k{1}{2}",
  "{0}т": "{0}t",
  "число периодов": "number of periods",

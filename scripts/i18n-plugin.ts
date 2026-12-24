@@ -10,6 +10,8 @@ import type { Plugin } from 'vite';
  * регулярные выражения и названия функций языка формул (заглавными) не трогаются.
  */
 export const CYR = /[А-Яа-яЁё]/;
+/** Шаблон с кавычками «» тоже проходит через словарь: по-английски кавычки другие. */
+const QUOTED = /[А-Яа-яЁё«»]/;
 /** Названия функций формул это часть языка, а не текст. */
 const isName = (s: string) => /^[А-ЯЁ_]{2,}$/.test(s);
 
@@ -25,7 +27,7 @@ interface Edit {
 }
 
 export function rewrite(code: string, file: string, found?: Found[]): string | null {
-  if (!CYR.test(code)) return null;
+  if (!QUOTED.test(code)) return null;
   const { program, errors } = parseSync(file, code, { sourceType: 'module' });
   if (errors.length) throw new Error(`${file}: ${errors[0].message}`);
   const edits: Edit[] = [];
@@ -53,7 +55,7 @@ export function rewrite(code: string, file: string, found?: Found[]): string | n
     if (n.type === 'TemplateLiteral' && up?.type !== 'TaggedTemplateExpression') {
       const quasis = n.quasis as (Node & { value: { cooked: string } })[];
       const exprs = n.expressions as Node[];
-      if (quasis.some((q) => CYR.test(q.value.cooked))) {
+      if (quasis.some((q) => QUOTED.test(q.value.cooked))) {
         const key = quasis.map((q, i) => q.value.cooked + (i < exprs.length ? `{${i}}` : '')).join('');
         let at = n.start;
         exprs.forEach((e, i) => {
