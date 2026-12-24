@@ -20,7 +20,7 @@
     "1990",
     "2025"
    ],
-   "records": 224696,
+   "records": 231459,
    "enabled": true
   },
   "comtrade": {
@@ -87,6 +87,17 @@
     "2026-11"
    ],
    "records": 443,
+   "enabled": true
+  },
+  "macmap": {
+   "version": "2024-02",
+   "checked": "2026-12-24",
+   "next": "2027-01-21",
+   "period": [
+    "2010",
+    "2019"
+   ],
+   "records": 112612,
    "enabled": true
   }
  }

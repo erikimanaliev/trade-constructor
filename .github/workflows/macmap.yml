@@ -1,0 +1,29 @@
+name: "Данные: CEPII MAcMap"
+
+# Набор не менялся с февраля 2024 года, раз в год смотрим, не вышла ли новая версия
+on:
+  schedule:
+    - cron: "41 12 21 1 *"
+    - cron: "41 12 21 2 *"
+  workflow_dispatch:
+    inputs:
+      accept:
+        description: Принять большие изменения (вы проверили источник, старые числа и правда другие)
+        type: boolean
+        default: false
+
+concurrency:
+  group: data-macmap
+
+permissions:
+  contents: write
+  issues: write
+  pages: write
+  id-token: write
+
+jobs:
+  update:
+    uses: ./.github/workflows/update.yml
+    with:
+      source: macmap
+      accept: ${{ inputs.accept || false }}

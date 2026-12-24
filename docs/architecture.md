@@ -45,6 +45,7 @@ src/ui/, src/pages/     страница
 | `data/cbr/fx.json`, `keyrate.json`, `settlement.json`, `trade.json` | курсы, ставка, валюта расчётов, экспорт и импорт товаров России по месяцам |
 | `data/oil/brent.json` | Brent по месяцам: `{from, to, unit, v: [..]}` |
 | `data/gravity/pairs.parquet` | пары стран: `i, j, dist, distw, contig, lang, lang9, colony, comcol, sibling, fta, deals, relig, legal`. `deals` это соглашения по годам: бит 0 за 1995 год, бит 26 за 2021 |
+| `data/macmap/tariffs.parquet` | средняя пошлина: экспортёр `i`, импортёр `j`, год `y`, проценты `t` |
 | `data/comtrade/monthly/{ISO3}.json` | `{axis, unit, last, v: {поток: {партнёр: {группа или TOTAL: [..]}}}}` |
 | `data/comtrade/annual.json`, `sides.json` | `{axis, unit, v: {страна: {поток: {партнёр: [..]}}}}`, в sides ещё уровень групп товаров |
 | `data/sources.json` | паспорт каждого набора: версия, период, дата у источника, когда проверяли |

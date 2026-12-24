@@ -5,7 +5,7 @@ from datetime import date
 
 from schedule import WORKFLOWS, field, next_check, refresh
 
-SOURCES = ["baci", "wb", "cbr-rates", "cbr-settlement", "cbr-trade", "comtrade", "gravity", "brent"]
+SOURCES = ["baci", "wb", "cbr-rates", "cbr-settlement", "cbr-trade", "comtrade", "gravity", "macmap", "brent"]
 
 # Календарь Банка России на 2027 год: https://www.cbr.ru/statistics/indcalendar/
 SETTLEMENT = ["2027-01-22", "2027-02-15", "2027-03-17", "2027-04-14", "2027-05-19", "2027-06-15",
@@ -39,6 +39,7 @@ class Schedule(unittest.TestCase):
             ("cbr-trade", "2027-12-17", "2028-01-23"),
             ("brent", "2026-12-24", "2027-01-10"),
             ("gravity", "2026-12-24", "2027-01-20"),
+            ("macmap", "2026-12-24", "2027-01-21"),
         ]:
             with self.subTest(source=source, today=today):
                 self.assertEqual(next_check(source, today), want)

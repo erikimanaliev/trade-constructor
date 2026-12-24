@@ -61,7 +61,7 @@ export interface Method {
   refs: RefId[];
 }
 
-export type SourceId = 'baci' | 'wb' | 'cbr' | 'comtrade' | 'gravity' | 'brent';
+export type SourceId = 'baci' | 'wb' | 'cbr' | 'comtrade' | 'gravity' | 'macmap' | 'brent';
 
 /** Промежуточный результат шага: строка под шагом конструктора. */
 export interface StepInfo {

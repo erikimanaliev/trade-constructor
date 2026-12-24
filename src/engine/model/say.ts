@@ -56,7 +56,8 @@ const during: Record<DataKind, string> = { pairs: 'за год', panel: 'за г
 
 /** «расстояние», «нефть Brent (1 месяц назад)» */
 function subject(c: SayContext, t: Term): string {
-  const name = c.names?.[t.v] ?? variable(c.data, t.v).label;
+  const known = variable(c.data, t.v);
+  const name = c.names?.[t.v] ?? known.as ?? known.label;
   return `${low(name)}${t.lag ? ` (${t.lag}${NBSP}${t.lag === 1 ? AGO[c.data][0] : AGO[c.data][1]} назад)` : ''}`;
 }
 
