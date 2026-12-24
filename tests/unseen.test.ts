@@ -57,6 +57,20 @@ describe('союз, внутри которого не видна крупная
   });
 });
 
+describe('пропуск в начале ряда, а сравниваем поздние годы', () => {
+  const Y = [2020, 2021, 2022];
+  const rows = (from: string, to: string, list: number[]) => list.flatMap((v, i) => (v ? [trade(from, to, 870321, Y[i], v)] : []));
+  const late = worldStore(['KAZ', 'ARM', 'KGZ', 'DEU'].flatMap((i, n) => rows(i, 'CHN', [20 + n, 24 + n, 28 + n])).concat([trade('ARM', 'RUS', 870321, 2019, 50)], rows('ARM', 'RUS', [0, 50, 60])), {
+    reported: { 2020: ALL.filter((i) => i !== 'RUS' && i !== 'ARM') },
+  });
+  test('рост с 2021 года остаётся, про 2020 год сказано отдельно', async () => {
+    const s = await say(formula('A', {}, { countries: ['KAZ', 'ARM', 'KGZ', 'DEU'], years: [2020, 2022] }), late);
+    expect(s).toMatch(/С 2021 года наибольший рост: Армения/);
+    expect(s).toContain('Армения: не все годы можно сравнивать между собой, неизвестна торговля с Россией за 2020 год.');
+    expect(s).not.toContain('во всех годах');
+  });
+});
+
 describe('сумма за годы, когда у крупной строки есть пропуск', () => {
   test('по партнёрам: лидеры названы среди известных, пропавший партнёр назван', async () => {
     const s = await say(formula('СУММА_ЗА(A)', { by: 'partner' }));

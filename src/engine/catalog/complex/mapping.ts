@@ -88,7 +88,8 @@ export const productMap: Indicator = {
       return (code: string, y: number) => (place.has(code) ? g.y[place.get(code)! * width(g) + y - from] : 0);
     };
     const [X, M, W] = [at(x), at(m), at(world)];
-    const codes = [...new Set([...x.items, ...m.items].map((it) => it.id))];
+    // Мировой экспорт в знаменателе RCA считается по всем товарам, а не только по тем, которыми торгует страна
+    const codes = [...new Set([...x.items, ...m.items, ...world.items].map((it) => it.id))];
     const mapOf = (y: number) => mapping(codes.map((code) => ({ id: code, x: X(code, y), m: M(code, y), w: W(code, y) })));
     const shown = (code: string) => filter.test(Number(code) * 10 ** (6 - level) + (level < 6 ? 1 : 0));
     const now = mapOf(to);
