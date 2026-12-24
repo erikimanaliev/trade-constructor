@@ -3,16 +3,16 @@ import { loadWorldYear, RULE, type ComplexYear } from '../../calc/worldyear';
 import { row as gridRow, yearAxis } from '../../data/grid';
 import { NotAvailable } from '../../data/store';
 import { loadWorldProducts } from '../../data/world';
-import { and, count, fmt } from '../../format';
+import { and, count, fmt, NBSP } from '../../format';
 import { frac, id, num, op, paren, row, sub, sum, text } from '../../formula';
 import type { Note } from '../../outcome';
 import { makeProductFilter } from '../../products';
 import { BY_CODE, countryLabel, expandCountries, productLabel } from '../../refs';
 import { USD } from '../../unit';
 import type { Indicator } from '../types';
-import { cell, columnsOf, COUNT, during, info, mirrored, num as digits, preliminary, SHARE, span, warn } from './common';
+import { cell, columnsOf, COUNT, during, info, listed, mirrored, num as digits, pct, preliminary, SHARE, span, warn } from './common';
 
-const RULES = `Берём страны, где живёт не меньше ${fmt(RULE.people / 1e6, 0)} млн человек, а экспорт не меньше ${fmt(RULE.exports / 1e6, 0)} млрд долларов, и товары с мировым экспортом от ${fmt(RULE.world / 1e3, 0)} млн долларов. У остальных индекс скачет от случайных поставок.`;
+const RULES = `Берём страны, где живёт не меньше ${fmt(RULE.people / 1e6, 0)}${NBSP}млн человек, а экспорт не меньше ${fmt(RULE.exports / 1e6, 0)}${NBSP}млрд долларов, и товары с мировым экспортом от ${fmt(RULE.world / 1e3, 0)}${NBSP}млн долларов. У остальных индекс скачет от случайных поставок.`;
 const isoOf = (code: number) => BY_CODE.get(code)?.i ?? String(code);
 const heading = (k: number) => String(k).padStart(4, '0');
 const phiOf = new WeakMap<ComplexYear, Float64Array>();
@@ -34,7 +34,7 @@ function missing(w: ComplexYear, chosen: string[]): Note[] {
   const have = new Set(w.rows.map((i) => isoOf(w.all.countries[i])));
   const out = chosen.filter((i) => !have.has(i));
   if (!out.length) return [];
-  return [info('Не все страны попали в расчёт', `${RULES} Поэтому здесь нет: ${and(out.slice(0, 8).map((i) => countryLabel(i)))}${out.length > 8 ? ` и ещё ${out.length - 8}` : ''}.`)];
+  return [info('Не все страны попали в расчёт', `${RULES} Поэтому здесь нет: ${listed(out.map((i) => countryLabel(i)), 8)}.`)];
 }
 
 const unsure = (w: ComplexYear): Note[] =>
@@ -389,7 +389,7 @@ export const space: Indicator = {
     const close = by('density').slice(0, Math.max(20, Math.round(c.rows.length / 10)));
     const best = [...close].sort((a, b) => cell(c, b, 'pci') - cell(c, a, 'pci'))[0];
     return [
-      `Ближе всего к нынешнему экспорту ${countryLabel(p.countries[0], 'g')}: ${and(near3.map((i) => `${name(i)} (плотность ${fmt(cell(c, i, 'density') * 100, 0)} %)`))}.`,
+      `Ближе всего к нынешнему экспорту ${countryLabel(p.countries[0], 'g')}: ${and(near3.map((i) => `${name(i)} (плотность ${pct(cell(c, i, 'density'))})`))}.`,
       `Самый сложный из близких товаров ${name(best)}, его PCI ${fmt(cell(c, best, 'pci'), 2)}.`,
     ];
   },

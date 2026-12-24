@@ -49,6 +49,7 @@ const LIST: Ref[] = [
   article('laursen2015', ['Laursen K.'], 2015, 'Revealed comparative advantage and the alternatives as measures of international specialization', 'Eurasian Business Review', '5', '1', '99–115', { doi: '10.1007/s40821-015-0017-1' }),
   article('yu2009', ['Yu R.', 'Cai J.', 'Leung P.'], 2009, 'The normalized revealed comparative advantage index', 'The Annals of Regional Science', '43', '1', '267–282', { doi: '10.1007/s00168-008-0213-3' }),
   article('hoen2006', ['Hoen A.R.', 'Oosterhaven J.'], 2006, 'On the measurement of comparative advantage', 'The Annals of Regional Science', '40', '3', '677–691', { doi: '10.1007/s00168-006-0076-4' }),
+  article('dalum1998', ['Dalum B.', 'Laursen K.', 'Villumsen G.'], 1998, 'Structural Change in OECD Export Specialisation Patterns: de-specialisation and “stickiness”', 'International Review of Applied Economics', '12', '3', '423–443', { doi: '10.1080/02692179800000017' }),
   article('vollrath1991', ['Vollrath T.L.'], 1991, 'A theoretical evaluation of alternative trade intensity measures of revealed comparative advantage', 'Weltwirtschaftliches Archiv', '127', '2', '265–280', { doi: '10.1007/BF02707986' }),
   chapter('lafay1992', ['Lafay G.'], 1992, 'The measurement of revealed comparative advantages', 'International Trade Modelling', ['Dagenais M.G.', 'Muet P.-A.'], 'London', 'Chapman & Hall', '209–234'),
   paper('zaghini2003', ['Zaghini A.'], 2003, 'Trade advantages and specialisation dynamics in acceding countries', 'European Central Bank', 'Working Paper No. 249', { url: 'https://www.ecb.europa.eu/pub/pdf/scpwps/ecbwp249.pdf' }),
@@ -84,6 +85,8 @@ const LIST: Ref[] = [
   book('grubel1975', ['Grubel H.G.', 'Lloyd P.J.'], 1975, 'Intra-Industry Trade: The Theory and Measurement of International Trade in Differentiated Products', 'London', 'Macmillan'),
   article('brulhart1994', ['Brülhart M.'], 1994, 'Marginal intra-industry trade: Measurement and relevance for the pattern of industrial adjustment', 'Weltwirtschaftliches Archiv', '130', '3', '600–613', { doi: '10.1007/BF02707615' }),
   article('greenaway1995', ['Greenaway D.', 'Hine R.', 'Milner C.'], 1995, 'Vertical and Horizontal Intra-Industry Trade: A Cross Industry Analysis for the United Kingdom', 'The Economic Journal', '105', '433', '1505–1518', { doi: '10.2307/2235113' }),
+  article('greenaway1994', ['Greenaway D.', 'Hine R.', 'Milner C.'], 1994, 'Country-specific factors and the pattern of horizontal and vertical intra-industry trade in the UK', 'Weltwirtschaftliches Archiv', '130', '1', '77–100', { doi: '10.1007/BF02706010' }),
+  article('fontagne2006', ['Fontagné L.', 'Freudenberg M.', 'Gaulier G.'], 2006, 'A Systematic Decomposition of World Trade into Horizontal and Vertical IIT', 'Review of World Economics', '142', '3', '459–475', { doi: '10.1007/s10290-006-0076-6' }),
 
   // ---------- Цены и количество ----------
   book('xpi2009', ['IMF', 'ILO', 'OECD', 'UNECE', 'World Bank'], 2009, 'Export and Import Price Index Manual: Theory and Practice', 'Washington, DC', 'International Monetary Fund', { doi: '10.5089/9781589067806.069' }),
@@ -93,11 +96,24 @@ const LIST: Ref[] = [
   // ---------- Сложность экономики, динамика, сети ----------
   article('hidalgo2007', ['Hidalgo C.A.', 'Klinger B.', 'Barabási A.-L.', 'Hausmann R.'], 2007, 'The Product Space Conditions the Development of Nations', 'Science', '317', '5837', '482–487', { doi: '10.1126/science.1144581' }),
   article('hidalgo2009', ['Hidalgo C.A.', 'Hausmann R.'], 2009, 'The building blocks of economic complexity', 'Proceedings of the National Academy of Sciences', '106', '26', '10570–10575', { doi: '10.1073/pnas.0900943106' }),
+  book('hausmann2014', ['Hausmann R.', 'Hidalgo C.A.', 'Bustos S.', 'Coscia M.', 'Simoes A.', 'Yildirim M.A.'], 2014, 'The Atlas of Economic Complexity: Mapping Paths to Prosperity', 'Cambridge, MA', 'MIT Press', { doi: '10.7551/mitpress/9647.001.0001' }),
   article('hausmann2007', ['Hausmann R.', 'Hwang J.', 'Rodrik D.'], 2007, 'What you export matters', 'Journal of Economic Growth', '12', '1', '1–25', { doi: '10.1007/s10887-006-9009-4' }),
   book('leamer1970', ['Leamer E.E.', 'Stern R.M.'], 1970, 'Quantitative International Economics', 'Boston', 'Allyn and Bacon'),
   article('richardson1971', ['Richardson J.D.'], 1971, 'Constant-market-shares analysis of export growth', 'Journal of International Economics', '1', '2', '227–239', { doi: '10.1016/0022-1996(71)90058-4' }),
+  article('ahmadi2006', ['Ahmadi-Esfahani F.Z.'], 2006, 'Constant market shares analysis: uses, limitations and prospects', 'Australian Journal of Agricultural and Resource Economics', '50', '4', '510–526', { url: 'https://ageconsearch.umn.edu/record/116983/files/j.1467-8489.2006.00364.x.pdf' }),
   article('debenedictis2011', ['De Benedictis L.', 'Tajoli L.'], 2011, 'The World Trade Network', 'The World Economy', '34', '8', '1417–1454', { doi: '10.1111/j.1467-9701.2011.01360.x' }),
+  article('brin1998', ['Brin S.', 'Page L.'], 1998, 'The anatomy of a large-scale hypertextual Web search engine', 'Computer Networks and ISDN Systems', '30', '1–7', '107–117', { url: 'https://research.google/pubs/the-anatomy-of-a-large-scale-hypertextual-web-search-engine/' }),
+  article('bonacich1972', ['Bonacich P.'], 1972, 'Factoring and weighting approaches to status scores and clique identification', 'The Journal of Mathematical Sociology', '2', '1', '113–120', { doi: '10.1080/0022250X.1972.9989806' }),
   article('besedes2006', ['Besedeš T.', 'Prusa T.J.'], 2006, 'Ins, outs, and the duration of trade', 'Canadian Journal of Economics', '39', '1', '266–295', { doi: '10.1111/j.0008-4085.2006.00347.x' }),
+  article('kaplan1958', ['Kaplan E.L.', 'Meier P.'], 1958, 'Nonparametric Estimation from Incomplete Observations', 'Journal of the American Statistical Association', '53', '282', '457–481', { doi: '10.2307/2281868' }),
+  article('hess2012', ['Hess W.', 'Persson M.'], 2012, 'The duration of trade revisited: Continuous-time versus discrete-time hazards', 'Empirical Economics', '43', '3', '1083–1107', { doi: '10.1007/s00181-011-0518-4' }),
+
+  // ---------- Зависимость от поставщиков, реэкспорт ----------
+  document('ec2021', 'European Commission', 2021, 'Strategic dependencies and capacities', 'Commission Staff Working Document SWD(2021) 352 final, Brussels, 5 May 2021', { url: 'https://www.parlament.gv.at/dokument/XXVII/EU/60419/imfname_11064800.pdf' }),
+  paper('jaravel2021', ['Jaravel X.', 'Méjean I.'], 2021, 'A Data-Driven Resilience Strategy in a Globalized World', 'Conseil d’analyse économique', 'Les notes du CAE, No. 64', { url: 'https://cae-eco.fr/static/pdf/cae-note064-en.pdf' }),
+  paper('vicard2023', ['Vicard V.', 'Wibaux P.'], 2023, 'EU Strategic Dependencies: A Long View', 'CEPII', 'Policy Brief 2023-41', { url: 'https://www.cepii.fr/PDF_PUB/pb/2023/pb2023-41.pdf' }),
+  paper('chupilkin2025', ['Chupilkin M.', 'Javorcik B.', 'Plekhanov A.'], 2025, 'The Eurasian Roundabout: Trade Flows into Russia through the Caucasus and Central Asia', 'CEPR', 'Discussion Paper No. 20097', { url: 'https://ideas.repec.org/p/cpr/ceprdp/20097.html' }),
+  article('feenstra2004', ['Feenstra R.C.', 'Hanson G.H.'], 2004, 'Intermediaries in Entrepôt Trade: Hong Kong Re-Exports of Chinese Goods', 'Journal of Economics & Management Strategy', '13', '1', '3–35', { doi: '10.1111/j.1430-9134.2004.00002.x' }),
 
   // ---------- Гравитация ----------
   article('anderson2003', ['Anderson J.E.', 'van Wincoop E.'], 2003, 'Gravity with Gravitas: A Solution to the Border Puzzle', 'American Economic Review', '93', '1', '170–192', { doi: '10.1257/000282803321455214' }),
@@ -155,5 +171,5 @@ export function refShort(id: RefId): string {
 export function refFull(id: RefId): string {
   const r = ref(id);
   const link = refLink(r);
-  return `${r.authors} ${r.title}. ${r.where}. ${r.year}.${link ? ` ${link}` : ''}`;
+  return `${r.authors}${r.authors.endsWith('.') ? '' : '.'} ${r.title}. ${r.where}. ${r.year}.${link ? ` ${link}` : ''}`;
 }

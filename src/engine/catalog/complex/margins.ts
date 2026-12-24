@@ -9,7 +9,7 @@ import type { Note, TableResult } from '../../outcome';
 import type { Params } from '../../recipe';
 import { countryLabel, expandCountries } from '../../refs';
 import type { Indicator } from '../types';
-import { cell, columnsOf, COUNT, info, inFocus, mirrored, num as digits, preliminary, SHARE, span } from './common';
+import { cell, columnsOf, COUNT, info, inFocus, mirrored, num as digits, pct, preliminary, SHARE, span } from './common';
 
 export const byProduct = (g: Grid): ByProduct => new Map(g.items.map((it, n) => [it.id, g.y.subarray(n * width(g), (n + 1) * width(g))]));
 
@@ -146,12 +146,12 @@ export const marginsIndicator: Indicator = {
   say({ table: t, columns: c }, p) {
     if (c) {
       if (!c.rows.length) return [];
-      const pct = (i: number, col: string) => {
-        const v = cell(c, i, col) * 100;
-        return `${v > 0 ? '+' : ''}${fmt(v, 0)} %`;
+      const moved = (i: number, col: string) => {
+        const v = cell(c, i, col);
+        return `${v > 0 ? '+' : ''}${pct(v)}`;
       };
       const n = c.rows.length - 1;
-      const tell = (i: number) => `${c.rows[i].label}: вес на рынке ${pct(i, 'share')}, ширина ${pct(i, 'dext')}, глубина ${pct(i, 'dint')}.`;
+      const tell = (i: number) => `${c.rows[i].label}: вес на рынке ${moved(i, 'share')}, ширина ${moved(i, 'dext')}, глубина ${moved(i, 'dint')}.`;
       return n ? [tell(0), tell(n)] : [tell(0)];
     }
     if (!t) return [];
@@ -166,12 +166,12 @@ export const marginsIndicator: Indicator = {
     const digit = wide ? 0 : 2;
     const out = [
       wide
-        ? `Самый широкий набор товаров у ${countryLabel(rows[0].r.id, 'g')}: на них приходится ${fmt(rows[0].b * 100, digit)} % рынка.`
-        : `Больше всех внутри своих товаров занимает ${rows[0].r.label}: ${fmt(rows[0].b * 100, digit)} % от экспорта остальных.`,
+        ? `Самый широкий набор товаров у ${countryLabel(rows[0].r.id, 'g')}: на них приходится ${pct(rows[0].b, digit)} рынка.`
+        : `Больше всех внутри своих товаров занимает ${rows[0].r.label}: ${pct(rows[0].b, digit)} от экспорта остальных.`,
     ];
     if (rows.length > 1) {
       const by = [...rows].sort((a, b) => b.b / b.a - a.b / a.a)[0];
-      out.push(`Сильнее всех ${wide ? 'ширина' : 'глубина'} изменилась вверх у ${countryLabel(by.r.id, 'g')}: с ${fmt(by.a * 100, digit)} до ${fmt(by.b * 100, digit)} %.`);
+      out.push(`Сильнее всех ${wide ? 'ширина' : 'глубина'} изменилась вверх у ${countryLabel(by.r.id, 'g')}: с ${fmt(by.a * 100, digit)} до ${pct(by.b, digit)}.`);
     }
     return out;
   },

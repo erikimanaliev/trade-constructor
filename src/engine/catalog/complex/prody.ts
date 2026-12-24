@@ -4,16 +4,16 @@ import { known, loadWorldYear, RULE, type ComplexYear, type Macro } from '../../
 import { width, yearAxis } from '../../data/grid';
 import { NotAvailable, type Store } from '../../data/store';
 import { loadGrid } from '../../data/trade';
-import { and, count, fmt } from '../../format';
+import { count, fmt, NBSP } from '../../format';
 import { frac, id, op, paren, row, sub, sum } from '../../formula';
 import { makeProductFilter } from '../../products';
 import { BY_CODE, countryLabel, expandCountries, productLabel } from '../../refs';
 import { USD } from '../../unit';
 import type { Indicator } from '../types';
-import { cell, columnsOf, COUNT, during, info, mirrored, PPP, preliminary, SHARE, span } from './common';
+import { cell, columnsOf, COUNT, during, info, listed, mirrored, pct, PPP, preliminary, SHARE, span } from './common';
 
 const INCOME = 'wb/NY.GDP.PCAP.PP.KD.json';
-const RULES = `Берём страны, где живёт не меньше ${fmt(RULE.people / 1e6, 0)} млн человек, экспорт не меньше ${fmt(RULE.exports / 1e6, 0)} млрд долларов и Всемирный банк знает ВВП на душу по ППС.`;
+const RULES = `Берём страны, где живёт не меньше ${fmt(RULE.people / 1e6, 0)}${NBSP}млн человек, экспорт не меньше ${fmt(RULE.exports / 1e6, 0)}${NBSP}млрд долларов и Всемирный банк знает ВВП на душу по ППС.`;
 const heading = (k: number) => String(k).padStart(4, '0');
 
 interface Basket {
@@ -121,7 +121,7 @@ export const expy: Indicator = {
       notes: [
         ...(await preliminary(store, year)),
         ...(await mirrored(store, list.map((c) => c.iso), [year, year])),
-        ...(lost.length ? [info('Не все страны попали в расчёт', `${RULES} Поэтому здесь нет: ${and(lost.slice(0, 8).map((i) => countryLabel(i)))}${lost.length > 8 ? ` и ещё ${lost.length - 8}` : ''}.`)] : []),
+        ...(lost.length ? [info('Не все страны попали в расчёт', `${RULES} Поэтому здесь нет: ${listed(lost.map((i) => countryLabel(i)), 8)}.`)] : []),
       ],
       records: b.w.records,
       steps: {
@@ -135,11 +135,11 @@ export const expy: Indicator = {
     if (!c?.rows.length) return [];
     const n = c.rows.length;
     const by = [...c.rows.keys()].sort((a, b) => cell(c, b, 'gap') - cell(c, a, 'gap'));
-    const tell = (i: number) => `${countryLabel(c.rows[i].id, 'g')} (${fmt(cell(c, i, 'expy'), 0)} $)`;
-    if (n === 1) return [`EXPY ${countryLabel(c.rows[0].id, 'g')} ${fmt(cell(c, 0, 'expy'), 0)} $ при собственном доходе ${fmt(cell(c, 0, 'income'), 0)} $ на человека.`];
+    const tell = (i: number) => `${countryLabel(c.rows[i].id, 'g')} (${fmt(cell(c, i, 'expy'), 0)}${NBSP}$)`;
+    if (n === 1) return [`EXPY ${countryLabel(c.rows[0].id, 'g')} ${fmt(cell(c, 0, 'expy'), 0)}${NBSP}$ при собственном доходе ${fmt(cell(c, 0, 'income'), 0)}${NBSP}$ на человека.`];
     const over = (i: number) => {
-      const g = cell(c, i, 'gap') * 100;
-      return `на ${fmt(Math.abs(g), 0)} % ${g < 0 ? 'ниже' : 'выше'}`;
+      const g = cell(c, i, 'gap');
+      return `на ${pct(Math.abs(g))} ${g < 0 ? 'ниже' : 'выше'}`;
     };
     return [
       `Самая «богатая» корзина из выбранных у ${tell(0)}, самая «бедная» у ${tell(n - 1)}.`,
@@ -201,7 +201,7 @@ export const expyYears: Indicator = {
     const d = t.rows.map((r, n) => ({ r, a: t.y[n * w], b: t.y[(n + 1) * w - 1] })).filter((x) => x.a > 0 && x.b > 0);
     if (!d.length) return [];
     d.sort((x, z) => z.b / z.a - x.b / x.a);
-    const tell = (x: (typeof d)[0]) => `${countryLabel(x.r.id, 'g')}: ${fmt(x.a, 0)} $ в ${p.years[0]} году и ${fmt(x.b, 0)} $ в ${p.years[1]}`;
+    const tell = (x: (typeof d)[0]) => `${countryLabel(x.r.id, 'g')}: ${fmt(x.a, 0)}${NBSP}$ в ${p.years[0]} году и ${fmt(x.b, 0)}${NBSP}$ в ${p.years[1]}`;
     return d.length === 1 ? [`EXPY ${tell(d[0])}.`] : [`Сильнее всех корзина сдвинулась к «богатым» товарам у ${tell(d[0])}.`, `На другом конце ${tell(d[d.length - 1])}.`];
   },
 };
@@ -261,7 +261,7 @@ export const prody: Indicator = {
   say({ columns: c }) {
     if (!c?.rows.length) return [];
     const n = c.rows.length;
-    const name = (i: number) => `«${c.rows[i].label}» (${fmt(cell(c, i, 'prody'), 0)} $)`;
+    const name = (i: number) => `«${c.rows[i].label}» (${fmt(cell(c, i, 'prody'), 0)}${NBSP}$)`;
     return n === 1 ? [`За товаром ${name(0)} на человека.`] : [`Выше всех доход за товаром ${name(0)}, ниже всех ${name(n - 1)}.`];
   },
 };

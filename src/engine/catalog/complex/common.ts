@@ -1,6 +1,6 @@
 import type { Store } from '../../data/store';
 import { readReporting } from '../../data/trade';
-import { and, count, fmt, NBSP, years as yearList } from '../../format';
+import { and, count, fmt, NBSP, plural, years as yearList } from '../../format';
 import type { ColumnsResult, Note, Row } from '../../outcome';
 import { country, countryLabel, FOCUS } from '../../refs';
 import type { Unit } from '../../unit';
@@ -48,6 +48,10 @@ export function cell(c: ColumnsResult, rowIndex: number, col: string): number {
   return j < 0 || rowIndex < 0 || rowIndex >= c.rows.length ? NaN : c.y[rowIndex * c.cols.length + j];
 }
 
+/** «Чад, Куба и ещё 11 стран»: длинный список стран обрезаем, но говорим, сколько осталось. */
+export const listed = (names: string[], max: number): string =>
+  names.length <= max ? and(names) : `${names.slice(0, max).join(', ')} и ещё ${count(names.length - max, 'страна', 'страны', 'стран')}`;
+
 /** Год заметно беднее соседних по числу отчитавшихся стран: отчёты за него ещё приходят. */
 export async function preliminary(store: Store, year: number): Promise<Note[]> {
   const { years } = await readReporting(store);
@@ -60,7 +64,7 @@ export async function preliminary(store: Store, year: number): Promise<Note[]> {
     {
       level: 'warn',
       title: `${year} год предварительный`,
-      text: `За него отчитались ${count(now, 'страна', 'страны', 'стран')}, а обычно их около ${fmt(usual, 0)}. Торговлю остальных видно только по отчётам партнёров, поэтому цифры ещё изменятся. Для надёжного вывода проверьте ${year - 1} год.`,
+      text: `За него ${plural(now, 'отчиталась', 'отчитались', 'отчитались')} ${count(now, 'страна', 'страны', 'стран')}, а обычно их около ${fmt(usual, 0)}. Торговлю остальных видно только по отчётам партнёров, поэтому цифры ещё изменятся. Для надёжного вывода проверьте ${year - 1} год.`,
     },
   ];
 }
@@ -74,13 +78,13 @@ export async function mirrored(store: Store, who: string[], [from, to]: [number,
     return list.length ? [{ iso, list }] : [];
   });
   if (!bad.length) return [];
-  const said = bad.slice(0, 6).map((b) => (from === to ? countryLabel(b.iso) : `${countryLabel(b.iso)} (${yearList(b.list)})`));
+  const said = listed(bad.map((b) => (from === to ? countryLabel(b.iso) : `${countryLabel(b.iso)} (${yearList(b.list)})`)), 6);
   const both = to >= 2022 && who.some((i) => i === 'RUS' || i === 'BLR') ? ', например России и Беларуси с 2022 года,' : '';
   return [
     {
       level: 'warn',
       title: 'Часть торговли видна только со стороны партнёров',
-      text: `Данные в ООН${from === to ? ` за ${from} год` : ''} не передали: ${and(said)}${bad.length > 6 ? ` и ещё ${count(bad.length - 6, 'страна', 'страны', 'стран')}` : ''}. Цифры собраны по отчётам их партнёров. Торговля двух молчащих стран друг с другом${both} в расчёт не попала.`,
+      text: `Данные в ООН${from === to ? ` за ${from} год` : ''} не передали: ${said}. Цифры собраны по отчётам их партнёров. Торговля двух молчащих стран друг с другом${both} в расчёт не попала.`,
     },
   ];
 }
@@ -89,6 +93,9 @@ export const info = (title: string, text: string): Note => ({ level: 'info', tit
 export const warn = (title: string, text: string): Note => ({ level: 'warn', title, text });
 
 export const inFocus = (iso: string) => FOCUS.includes(iso);
+
+/** «42 %» из доли от 0 до 1 */
+export const pct = (v: number, digits = 0) => `${fmt(v * 100, digits)}${NBSP}%`;
 
 /** «2019–2024» или «2024» */
 export const span = ([a, b]: [number, number]) => (a === b ? String(a) : `${a}–${b}`);
