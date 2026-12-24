@@ -3751,5 +3751,6 @@
  "Насколько состав экспорта страны держится за прошлое?": "How strongly is a country’s export mix tied to its past?",
  "Динамическая панель: сколько от концентрации экспорта переходит на следующий год": "Dynamic panel: how much of export concentration carries over to the next year",
  "инерция": "persistence",
- "Столбцы 1 и 2 ошибаются в разные стороны и показывают границы. Столбцы 3 и 4 это смещение убирают, но сами неточны: на год больше или меньше в инструментах, и число заметно меняется. Верить стоит диапазону.": "Columns 1 and 2 err in opposite directions and show the bounds. Columns 3 and 4 remove this bias but are imprecise themselves: one year more or less in the instruments changes the number noticeably. Trust the range."
+ "Столбцы 1 и 2 ошибаются в разные стороны и показывают границы. Столбцы 3 и 4 это смещение убирают, но сами неточны: на год больше или меньше в инструментах, и число заметно меняется. Верить стоит диапазону.": "Columns 1 and 2 err in opposite directions and show the bounds. Columns 3 and 4 remove this bias but are imprecise themselves: one year more or less in the instruments changes the number noticeably. Trust the range.",
+ "# С эффектами решение бывает не единственным: у части групп подходит целый отрезок уровней. Поэтому стандартные ошибки могут отличаться от сайта примерно на 1 %": "# With effects the solution is not always unique: for some groups a whole range of levels fits. So standard errors may differ from the site by about 1%"
 }

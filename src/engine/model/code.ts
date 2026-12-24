@@ -82,6 +82,7 @@ const about = (p: Plan) => (p.dyn ? 'двухшаговый GMM, ошибки с
 const heading = (p: Plan) => `${p.title}: ${about(p)}${p.by.length ? ` по ${p.by.join(' и ')}` : ''}${p.m.col.se === 'hac' || p.m.col.se === 'dk' ? `, лагов ${p.lags}` : ''}. На сайте наблюдений ${p.m.out.n}`;
 
 const ALONE = '# Строки, которые одни в своей группе, ничего не говорят о коэффициентах: сайт их убирает';
+const LOOSE = '# С эффектами решение бывает не единственным: у части групп подходит целый отрезок уровней. Поэтому стандартные ошибки могут отличаться от сайта примерно на 1 %';
 
 // ---------- Python ----------
 
@@ -135,6 +136,7 @@ function pyModel(f: Frame, p: Plan, need: Set<string>): string[] {
     for (const n of ['np', 'pf', 'qr']) need.add(n);
     return [
       ...head,
+      ...(p.fe.length ? [LOOSE] : []),
       `s = d.dropna(subset=${pyList([p.y, ...p.x])})`,
       ...(p.m.out.singletons ? [ALONE, 'while True:', `    one = ${p.fe.map((k) => `(s.groupby("${k}")["${k}"].transform("size") == 1)`).join(' | ')}`, '    if not one.any():', '        break', '    s = s[~one]'] : []),
       `quantile_model(s, "${p.y}", ${pyList(p.x)}, ${tauOf(col)}, effects=${pyList(p.fe)}, groups=${pyList(p.by)})`,
@@ -284,6 +286,7 @@ function rModel(f: Frame, p: Plan, need: Set<string>): string[] {
     need.add('quantreg');
     return [
       ...head,
+      ...(p.fe.length ? [LOOSE] : []),
       whole,
       ...(p.m.out.singletons ? [ALONE, 'repeat {', `  one <- ${p.fe.map((k) => `table(s$${k})[as.character(s$${k})] == 1`).join(' | ')}`, '  if (!any(one)) break', '  s <- s[!one, ]', '}'] : []),
       `quantile_model(s, "${p.y}", ${cx(p.x)}, ${tauOf(p.m.col)}, effects = ${p.fe.length ? cx(p.fe) : 'NULL'}, groups = ${p.by.length ? cx(p.by) : 'NULL'})`,
