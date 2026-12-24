@@ -147,6 +147,7 @@ const LIST: Ref[] = [
 
   article('toda1995', ['Toda H.Y.', 'Yamamoto T.'], 1995, 'Statistical inference in vector autoregressions with possibly integrated processes', 'Journal of Econometrics', '66', '1–2', '225–250', { doi: '10.1016/0304-4076(94)01616-8' }),
   article('pesaran1998', ['Pesaran H.H.', 'Shin Y.'], 1998, 'Generalized impulse response analysis in linear multivariate models', 'Economics Letters', '58', '1', '17–29', { doi: '10.1016/S0165-1765(97)00214-0' }),
+  article('lind2010', ['Lind J.T.', 'Mehlum H.'], 2010, 'With or Without U? The Appropriate Test for a U-Shaped Relationship', 'Oxford Bulletin of Economics and Statistics', '72', '1', '109–118', { doi: '10.1111/j.1468-0084.2009.00569.x' }),
   article('bai2003', ['Bai J.', 'Perron P.'], 2003, 'Computation and analysis of multiple structural change models', 'Journal of Applied Econometrics', '18', '1', '1–22', { doi: '10.1002/jae.659' }),
 
   // ---------- Данные ----------

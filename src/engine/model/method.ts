@@ -125,6 +125,7 @@ function literature(f: Frame, fits: Fitted[]): string[] {
     ...(some((m) => m.col.se === 'hac') ? ['newey1987'] : []),
     ...(some((m) => m.col.se === 'dk') ? ['driscoll1998'] : []),
     ...(some((m) => m.cluster.length > 1) ? ['cameron2011'] : []),
+    ...(some((m) => m.turns.size > 0) ? ['lind2010'] : []),
   ];
 }
 
@@ -170,6 +171,7 @@ function steps(f: Frame, spec: ModelSpec, fits: Fitted[], names: Record<string, 
     else if (s === 'dk') out.push('Стандартные ошибки Дрисколла-Края: учитывают общие для всех стран потрясения и связь соседних лет. Значимость берётся по распределению Стьюдента с n − k степенями свободы, как в пакете linearmodels. Некоторые программы берут число лет минус один, и тогда p немного другое.');
     else out.push(`Стандартные ошибки ${SE_NAME[s]}.`);
   }
+  if (fits.some((m) => m.turns.size > 0)) out.push('Форму U или перевёрнутую U проверяет тест Линда и Мелума: наклон у нижнего и у верхнего края данных должен значимо отличаться от нуля и иметь разные знаки.');
   const lost = fits.map((m) => m.d.lost.reduce((s, l) => s + l.n, 0) + f.lost.reduce((s, l) => s + l.n, 0));
   if (Math.max(...lost) > 0) out.push(`Из-за пропусков, нулей под логарифмом и отбора в столбцы не вошло ${and(fits.map((_, k) => fmt(lost[k], 0)))} строк.`);
   void spec;

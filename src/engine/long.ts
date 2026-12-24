@@ -40,7 +40,19 @@ const INSIDE: Record<string, [string, number]> = {
   SXM: ['CUW', 2010],
   BES: ['CUW', 2010],
 };
-export const within = (iso: string, year: number): boolean => iso in INSIDE && year <= INSIDE[iso][1];
+/** Территории, которых в BACI просто нет: в эти годы ни одной записи ни у кого, хотя торговля была */
+const ABSENT: Record<string, [number, number][]> = {
+  PSE: [[1995, 1999]],
+  SMR: [[1995, 1999]],
+  ASM: [[1995, 1999]],
+  GUM: [[1995, 1999]],
+  MYT: [[1995, 1999], [2014, 9999]],
+  BLM: [[1995, 2012]],
+};
+const absent = (iso: string, year: number): boolean => !!ABSENT[iso]?.some(([a, b]) => year >= a && year <= b);
+const inside = (iso: string, year: number): boolean => iso in INSIDE && year <= INSIDE[iso][1];
+/** О торговле этой территории в этом году ничего не известно: пустая клетка это пропуск, а не ноль */
+export const within = (iso: string, year: number): boolean => inside(iso, year) || absent(iso, year);
 
 export function longStore(store: Store): Store {
   const at = (path: string) => (path.startsWith('baci/') ? `baci/long/${path.slice(5)}` : path);
@@ -170,13 +182,22 @@ export async function longNotes(store: Store, r: Recipe): Promise<Note[]> {
     });
   }
   out.push(...(await emptied(store, r)));
-  const inside = list.filter((iso) => within(iso, years[0]));
-  if (inside.length)
+  const span = Array.from({ length: years[1] - years[0] + 1 }, (_, n) => years[0] + n);
+  const part = list.filter((iso) => inside(iso, years[0]));
+  if (part.length)
     out.push({
       level: 'info',
       title: 'Раньше эти территории считались вместе с другими',
-      text: `${and(inside.map((i) => `${countryLabel(i)} (по ${INSIDE[i][1]} год внутри ${countryLabel(INSIDE[i][0], 'g')})`))}. Отдельных данных за эти годы нет.`,
-      swap: better(years, inside.flatMap((i) => Array.from({ length: Math.max(0, INSIDE[i][1] - years[0] + 1) }, (_, n) => years[0] + n))),
+      text: `${and(part.map((i) => `${countryLabel(i)} (по ${INSIDE[i][1]} год внутри ${countryLabel(INSIDE[i][0], 'g')})`))}. Отдельных данных за эти годы нет.`,
+      swap: better(years, part.flatMap((i) => span.filter((y) => inside(i, y)))),
+    });
+  const gone = list.filter((iso) => span.some((y) => absent(iso, y)));
+  if (gone.length)
+    out.push({
+      level: 'info',
+      title: 'За часть лет данных нет совсем',
+      text: `${and(gone.map((i) => `${countryLabel(i)} (${ABSENT[i].filter(([a, b]) => a <= years[1] && b >= years[0]).map(([a, b]) => (b === 9999 ? `с ${a} года` : `по ${b} год`)).join(' и ')})`))}: в BACI за эти годы нет ни одной записи. Это пропуск, а не ноль.`,
+      swap: better(years, gone.flatMap((i) => span.filter((y) => absent(i, y)))),
     });
   out.push({
     level: 'info',

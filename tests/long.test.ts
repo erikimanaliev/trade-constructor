@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { INDICATOR } from '@/engine/catalog';
 import type { Columns, Store } from '@/engine/data/store';
 import { loadGrid, readReporting, silentPair } from '@/engine/data/trade';
-import { checkGoods, longNotes, longStore, settle, storeOf, withYears } from '@/engine/long';
+import { checkGoods, longNotes, longStore, settle, storeOf, within, withYears } from '@/engine/long';
 import { inClub } from '@/engine/model/members';
 import { loadMonths } from '@/engine/model/months';
 import type { Params, Recipe } from '@/engine/recipe';
@@ -77,6 +77,15 @@ describe('пропуск не ноль', () => {
   test('Черногория до 2006 года внутри Сербии и Черногории: её торговля неизвестна, а не нулевая', async () => {
     const r = await readReporting(longStore(two()));
     expect([silentPair(r, 'MNE', 'RUS', 1996), silentPair(r, 'RUS', 'MNE', 1996), silentPair(r, 'KGZ', 'RUS', 1996)]).toEqual([true, true, false]);
+  });
+  test('территорий, которых в BACI нет до 2000 года, это тоже касается', () => {
+    expect(['PSE', 'SMR', 'ASM', 'GUM', 'MYT'].map((i) => [within(i, 1999), within(i, 2000)])).toEqual(Array(5).fill([true, false]));
+    expect([within('MYT', 2013), within('MYT', 2014), within('BLM', 2012), within('BLM', 2013)]).toEqual([false, true, true, false]);
+  });
+  test('о таких годах сказано, и предложено начать позже', async () => {
+    const n = (await longNotes(longStore(two()), trade({ countries: ['PSE'], years: [1995, 2010], long: true }))).find((x) => x.title === 'За часть лет данных нет совсем');
+    expect(n?.text).toContain('Палестина (по 1999 год)');
+    expect(n?.swap?.[0]).toMatchObject({ years: [2000, 2010] });
   });
 });
 
