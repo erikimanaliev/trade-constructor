@@ -1,6 +1,9 @@
+import { BASIC_INDICATORS } from './basic';
+import { CLASS_INDICATORS } from './classes';
 import { COMPLEX_INDICATORS } from './complex';
 import { CONCENTRATION_INDICATORS } from './concentration';
 import { FLOW_INDICATORS } from './flows';
+import { LINK_INDICATORS } from './links';
 import { MIRROR_INDICATORS, MONEY_INDICATORS } from './mirror';
 import { PAIR_INDICATORS } from './pairs';
 import { PRICE_INDICATORS } from './prices';
@@ -19,13 +22,13 @@ export const CATALOG_GROUPS: { id: CatalogGroup; name: string; what: string }[] 
   { id: 'tariffs', name: 'Пошлины', what: 'Сколько берут на границе и какие есть льготы' },
   { id: 'complexity', name: 'Сложность экономики', what: 'Чему страна научилась и что ей по силам' },
   { id: 'mirror', name: 'Две стороны и свежие месяцы', what: 'Проверка данных и последние цифры' },
-  { id: 'money', name: 'Деньги', what: 'Расчёты, курсы, ставка и нефть' },
+  { id: 'money', name: 'Деньги и экономика', what: 'ВВП, население, инфляция, курсы, расчёты и нефть' },
 ];
 
 const ORDER = new Map(CATALOG_GROUPS.map((g, i) => [g.id, i]));
 
 /** Все показатели сайта в порядке разделов каталога. */
-export const INDICATORS: Indicator[] = [...FLOW_INDICATORS, ...SPECIAL_INDICATORS, ...CONCENTRATION_INDICATORS, ...PAIR_INDICATORS, ...PRICE_INDICATORS, ...TARIFF_INDICATORS, ...COMPLEX_INDICATORS, ...MIRROR_INDICATORS, ...MONEY_INDICATORS]
+export const INDICATORS: Indicator[] = [...FLOW_INDICATORS, ...BASIC_INDICATORS, ...CLASS_INDICATORS, ...SPECIAL_INDICATORS, ...CONCENTRATION_INDICATORS, ...PAIR_INDICATORS, ...LINK_INDICATORS, ...PRICE_INDICATORS, ...TARIFF_INDICATORS, ...COMPLEX_INDICATORS, ...MIRROR_INDICATORS, ...MONEY_INDICATORS]
   .map((x, i) => ({ x, i }))
   .sort((a, b) => ORDER.get(a.x.group)! - ORDER.get(b.x.group)! || a.i - b.i)
   .map(({ x }) => x);

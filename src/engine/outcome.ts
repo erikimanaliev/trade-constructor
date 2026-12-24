@@ -39,6 +39,8 @@ export interface ColumnsResult {
   scatter?: { x: string; y: string; size?: string };
   /** Столбец, по которому отсортировано */
   sort: string;
+  /** Что рисуют столбцы, если это не тот столбец, по которому стоят строки */
+  bar?: string;
   /** Столбцы со словами: крупнейший поставщик, группа товара. По одному значению на строку */
   texts?: { id: string; label: string; v: string[] }[];
 }
@@ -120,7 +122,7 @@ export interface ModelResult {
   /** Самые большие расхождения с моделью */
   gaps?: ColumnsResult;
   /** Отклики во времени: импульсные функции или событие по годам, с доверительной полосой */
-  paths?: { title: string; x: string[]; y: number[]; lo: number[]; hi: number[]; mark?: string }[];
+  paths?: { title: string; x: string[]; y: number[]; lo: number[]; hi: number[]; mark?: string; /** Что по оси, если это не время */ over?: string }[];
   /** Код, который повторяет расчёт */
   code: { py: string; r: string; stata: string };
   /** Таблица данных модели для выгрузки */

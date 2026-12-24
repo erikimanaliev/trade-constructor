@@ -4,7 +4,10 @@ import type { FeKey, Method, ModelColumn, SeKind, Term } from '../recipe';
 import type { Cov, FitOut } from '../stats/api';
 import { fit } from '../stats/fit';
 import { panel, vif, type PanelOut } from '../stats/panel';
+import { quantile, type QuantileOut } from '../stats/quantile';
 import { design, groupIds, type Design } from './design';
+import { dynamic, gmmStats, sayPast, type Dynamic } from './dynamic';
+import { sayQuantile } from './quantiles';
 import type { Frame } from './frame';
 import { pText, sayCoef, sig, type SayContext } from './say';
 import { low } from './terms';
@@ -22,6 +25,10 @@ export interface Fitted {
   turns: Map<string, Turn>;
   /** Случайные эффекты, «между» и первые разности: свои показатели этих методов */
   panel?: PanelOut;
+  /** Динамическая панель: инструменты, проверки и границы */
+  gmm?: Dynamic;
+  /** Квантильная регрессия: то, что нужно для сравнения квантилей */
+  quant?: QuantileOut;
 }
 
 /** Методы, которым нужна панель: одни и те же страны или пары в разные годы */
@@ -47,7 +54,16 @@ export const METHOD: Record<Method, string> = {
   re: 'Случайные эффекты',
   be: 'Между странами',
   fd: 'Первые разности',
+  gmm: 'Динамическая панель (GMM)',
+  qr: 'Квантильная регрессия',
 };
+
+/** Какие фиксированные эффекты есть у квантильной регрессии: эффекты стран в короткой панели смещают квантили */
+export const QR_FE: Record<DataKind, FeKey[]> = { pairs: ['i', 'j', 't'], panel: ['t'], series: [] };
+/** Середина, если квантиль не выбран */
+export const tauOf = (c: ModelColumn) => c.tau ?? 0.5;
+/** Как метод назван над столбцом таблицы */
+export const columnMethod = (c: ModelColumn) => (c.method === 'qr' ? `Квантиль ${fmt(tauOf(c), 2)}` : c.method === 'gmm' ? (c.gmm?.system ? 'GMM системный' : 'GMM разностный') : METHOD[c.method]);
 
 export const FE_NAME: Record<DataKind, Partial<Record<FeKey, string>>> = {
   pairs: { i: 'экспортёр', j: 'импортёр', t: 'год', it: 'экспортёр-год', jt: 'импортёр-год', ij: 'пара стран' },
@@ -80,6 +96,9 @@ export const SE_NAME: Record<SeKind, string> = {
   dk: 'Дрисколл-Край',
 };
 
+/** У квантильной регрессии нет обычного «сэндвича»: разброс берут по плотности ошибок около нуля */
+export const QR_SE = 'ядерные (Пауэлл), устойчивые к разному разбросу';
+
 export function estimate(f: Frame, col: ModelColumn, names: Record<string, string>, title: string): Fitted {
   const d = design(f, col, names);
   const fe = [...new Set(col.fe)];
@@ -95,6 +114,14 @@ export function estimate(f: Frame, col: ModelColumn, names: Record<string, strin
       cov: covOf(f, d, col),
     });
     return { d, out, title, col, fe, cluster: clusterOf(f, col), turns: turns(d, out), panel: out };
+  }
+  if (col.method === 'gmm') {
+    const gmm = dynamic(f, d, col);
+    return { d, out: gmm.out, title, col, fe, cluster: clusterOf(f, col), turns: turns(d, gmm.out), gmm };
+  }
+  if (col.method === 'qr') {
+    const quant = quantile({ y: d.y, x: d.x, tau: tauOf(col), fe: fe.map((k) => ({ name: k, id: groupIds(f, d, k) })), cov: covOf(f, d, col) });
+    return { d, out: quant, title, col, fe, cluster: clusterOf(f, col), turns: turns(d, quant), quant };
   }
   const endog = new Set(col.endogenous ?? []);
   const out = fit({
@@ -160,13 +187,14 @@ export function toColumn(f: Frame, m: Fitted, names: Record<string, string>): Fi
     if (!t) return [{ ...base, label: 'Константа' }];
     const turn = m.turns.get(name);
     const squared = turn ? { linear: false, turn: turnText(turn, out.p[k], f, t.v) } : linear.has(name) ? { linear: true } : undefined;
-    return [{ ...base, label: d.labels.get(name)!, say: sayCoef(ctx, step(t), { beta: out.beta[k], p: out.p[k] }, squared) || undefined }];
+    return [{ ...base, label: d.labels.get(name)!, say: (m.gmm?.past === name ? sayPast({ ...base, label: '' }) : m.quant ? sayQuantile(ctx, t, { beta: out.beta[k], p: out.p[k] }, m.quant.tau) : sayCoef(ctx, step(t), { beta: out.beta[k], p: out.p[k] }, squared)) || undefined }];
   });
   const stats: { label: string; value: string }[] = [{ label: 'Наблюдений', value: fmt(out.n, 0) }];
   const add = (label: string, value: string | undefined) => value !== undefined && stats.push({ label, value });
   if (f.kind === 'pairs' && f.span[0] < f.span[1]) add('Пар стран', fmt(new Set(pickUnits(f, m)).size, 0));
   if (f.kind === 'panel') add('Стран', fmt(new Set(pickUnits(f, m)).size, 0));
-  if (col.method === 'ppml') add('Псевдо-R²', r2(out.r2pseudo));
+  if (col.method === 'gmm') for (const s of gmmStats(m.gmm!)) add(s.label, s.value);
+  if (col.method === 'ppml' || col.method === 'qr') add('Псевдо-R²', r2(out.r2pseudo));
   else if (col.method === 'ols') {
     add('R²', r2(out.r2));
     if (!m.fe.length) add('Скорректированный R²', r2(out.r2adj));
@@ -190,7 +218,7 @@ export function toColumn(f: Frame, m: Fitted, names: Record<string, string>): Fi
   }
   return {
     title: m.title,
-    method: METHOD[col.method],
+    method: columnMethod(col),
     y: d.yLabel,
     coefs,
     stats,
@@ -207,6 +235,8 @@ export function* pickUnits(f: Frame, m: Fitted): Generator<number> {
 }
 
 export function seText(f: Frame, m: Fitted): string {
+  if (m.gmm) return 'сгруппированы по странам, с поправкой Виндмейера';
+  if (m.quant && m.col.se !== 'cluster') return QR_SE;
   if (m.col.se === 'cluster') {
     const by = m.cluster.map((k) => FE_NAME[f.kind][k] ?? k).join(' и ');
     return `группы: ${by} (${(m.out.clusters ?? []).map((g) => fmt(g, 0)).join(' и ')})`;

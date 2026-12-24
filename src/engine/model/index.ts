@@ -5,7 +5,8 @@ import type { FitColumn, ModelResult, Note, Outcome, StepInfo, TestResult } from
 import type { ModelColumn, ModelSpec, Term } from '../recipe';
 import { codeFor } from './code';
 import { codeOf, spread } from './design';
-import { estimate, FE_NAME, isPanel, METHOD, PANEL_FE, toColumn, vifOf, type Fitted } from './estimate';
+import { gmmNotes, gmmTests, known, pastOf } from './dynamic';
+import { estimate, FE_NAME, isPanel, METHOD, PANEL_FE, QR_FE, toColumn, vifOf, type Fitted } from './estimate';
 import { hausmanTests } from './hausman';
 import { eventStudy, type EventStudy } from './event';
 import { values, type Frame } from './frame';
@@ -15,6 +16,7 @@ import { loadMonths } from './months';
 import { modelNotes } from './notes';
 import { loadPairs } from './pairs';
 import { loadPanel } from './panel';
+import { compare, process, quantileNotes } from './quantiles';
 import { hinge, hingeNote, main, sayHinge, type Hinge } from './robust';
 import { pText } from './say';
 import { breuschGodfrey } from '../stats/series';
@@ -48,6 +50,16 @@ export function checkSpec(spec: ModelSpec): void {
       if (spec.data === 'series' || spec.sample.years[0] >= spec.sample.years[1]) throw new NotAvailable(`Методу «${METHOD[c.method]}» нужны одни и те же страны за несколько лет.`, 'Возьмите больше лет или другой метод.');
       const extra = c.fe.filter((k) => !PANEL_FE[c.method as 're'].includes(k));
       if (extra.length) throw new NotAvailable(`Методу «${METHOD[c.method]}» эффекты «${extra.map((k) => FE_NAME[spec.data][k]).join(', ')}» не подходят.`, 'Постоянные отличия он учитывает сам. Уберите эти эффекты или возьмите МНК.');
+    }
+    if (c.method === 'qr') {
+      const extra = c.fe.filter((k) => !QR_FE[spec.data].includes(k));
+      if (spec.data === 'series') throw new NotAvailable('Квантильная регрессия для месячных рядов здесь не считается.', 'Возьмите обычную регрессию: у неё есть ошибки, которые учитывают связь соседних месяцев.');
+      if (extra.length) throw new NotAvailable(`Квантильной регрессии эффекты «${extra.map((k) => FE_NAME[spec.data][k]).join(', ')}» не подходят.`, 'Когда на страну или пару приходится мало лет, такие эффекты смещают квантили. Уберите их.');
+    }
+    if (c.method === 'gmm') {
+      if (spec.data !== 'panel' || spec.sample.years[1] - spec.sample.years[0] < 3) throw new NotAvailable('Динамической панели нужны одни и те же страны хотя бы за четыре года.', 'Возьмите панель стран и больше лет.');
+      if (!c.x.some((t) => sameTerm(t, pastOf(c.y)))) throw new NotAvailable('В динамической панели справа должно стоять прошлое значение того же показателя.', `Добавьте переменную «${termLabel(spec.data, pastOf(c.y))}».`);
+      if (c.fe.some((k) => k !== 't')) throw new NotAvailable('Динамическая панель убирает постоянные отличия стран сама.', 'Оставьте из эффектов только годы.');
     }
   }
 }
@@ -88,6 +100,14 @@ export async function runModel(store: Store, spec: ModelSpec, progress?: Progres
   const random = [...fits].reverse().find((m) => m.col.method === 're');
   const chosen = random && hausmanTests(f, random);
   if (chosen) tests.push(...chosen.tests);
+  const gmm = [...fits].reverse().find((m) => m.gmm);
+  if (gmm) tests.push(...gmmTests(gmm));
+  const quantiles = compare(f, fits, cols);
+  if (quantiles) tests.push(...quantiles.tests);
+  if (last.quant) {
+    progress?.('Считаю остальные квантили');
+    paths.push(...process(f, last, main(f, last, cols[cols.length - 1])));
+  }
   const alone = hingeNote(f, held, fits.length);
   const notes: Note[] = [
     ...(fake.some((p) => p !== null)
@@ -95,20 +115,22 @@ export async function runModel(store: Store, spec: ModelSpec, progress?: Progres
       : []),
     ...(alone ? [alone] : []),
     ...(chosen?.notes ?? []),
+    ...gmmNotes(fits),
+    ...quantileNotes(f, fits),
     ...modelNotes(f, spec, fits, { vif: fits.flatMap((m) => vifOf(f, m)) }),
   ];
   const model: ModelResult = {
     cols,
     tests,
-    // У «между» и первых разностей предсказываются средние и изменения, а не сами величины
-    ...(last.col.method === 'be' || last.col.method === 'fd' ? {} : { fit: scatter(f, last), gaps: potential(f, spec, last) }),
+    // Эти методы предсказывают средние, изменения или квантили, а не обычную величину: с фактом такое не сравнивают
+    ...(['be', 'fd', 'gmm', 'qr'].includes(last.col.method) ? {} : { fit: scatter(f, last), gaps: potential(f, spec, last) }),
     ...(paths.length ? { paths } : {}),
     code: codeFor(f, spec, fits),
     data: dataTable(f, fits),
   };
   return {
     title: title(f, spec),
-    say: [...shortfall(f, spec, model.gaps), ...headline(cols, fits, f, held, study)],
+    say: [...shortfall(f, spec, model.gaps), ...(quantiles?.say ?? headline(cols, fits, f, held, study))],
     notes,
     steps: stepInfo(f, spec, fits),
     sources: f.sources,
@@ -205,18 +227,18 @@ function stepInfo(f: Frame, spec: ModelSpec, fits: Fitted[]): Outcome['steps'] {
 const CELLS = 300_000;
 
 /** Все преобразованные переменные всех столбцов: ключи, потом переменные под латинскими именами. */
-function table(f: Frame, fits: { d: { rows: Int32Array }; col: ModelColumn }[]) {
+function table(f: Frame, fits: { d: { rows: Int32Array }; col: ModelColumn; gmm?: { rows: Int32Array } }[]) {
   const terms = new Map<string, Term>();
   for (const m of fits) for (const t of [m.col.y, ...spread(m.col.x), ...(m.col.instruments ?? [])]) terms.set(codeOf(f, t), t);
   const cols = [...terms].map(([name, t]) => ({ name, v: values(f, t) }));
   const mark = new Uint8Array(f.n);
-  for (const m of fits) for (const r of m.d.rows) mark[r] = 1;
+  for (const m of fits) for (const r of m.gmm?.rows ?? m.d.rows) mark[r] = 1;
   const rows = Int32Array.from({ length: mark.reduce((s, v) => s + v, 0) });
   for (let r = 0, k = 0; r < f.n; r++) if (mark[r]) rows[k++] = r;
   return { keys: f.keys, cols, rows };
 }
 
-function dataTable(f: Frame, fits: { d: { rows: Int32Array }; col: ModelColumn }[]): ModelResult['data'] {
+function dataTable(f: Frame, fits: Parameters<typeof table>[1]): ModelResult['data'] {
   const t = table(f, fits);
   const width = t.keys.length + t.cols.length;
   const n = Math.min(t.rows.length, Math.floor(CELLS / width));
@@ -234,7 +256,7 @@ function dataTable(f: Frame, fits: { d: { rows: Int32Array }; col: ModelColumn }
 export async function modelCsv(store: Store, spec: ModelSpec, progress?: Progress): Promise<string[]> {
   const f = await loadFrame(store, spec, progress);
   const { design } = await import('./design');
-  const t = table(f, spec.cols.map((col) => ({ col, d: design(f, col) })));
+  const t = table(f, spec.cols.map((col) => ({ col, d: design(f, col), ...(col.method === 'gmm' ? { gmm: { rows: known(f, col) } } : {}) })));
   const out = [[...t.keys.map((k) => k.name), ...t.cols.map((c) => c.name)].join(',') + '\n'];
   const PART = 20_000;
   for (let a = 0; a < t.rows.length; a += PART) {

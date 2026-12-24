@@ -121,7 +121,7 @@ export interface Term {
   by?: Term;
 }
 
-export type Method = 'ols' | 'ppml' | 'iv' | 're' | 'be' | 'fd';
+export type Method = 'ols' | 'ppml' | 'iv' | 're' | 'be' | 'fd' | 'gmm' | 'qr';
 /** i экспортёр, j импортёр, t период, c страна; it, jt, ij сочетания */
 export type FeKey = 'i' | 'j' | 't' | 'c' | 'it' | 'jt' | 'ij';
 export type SeKind = 'classic' | 'hc1' | 'hc3' | 'cluster' | 'hac' | 'dk';
@@ -141,6 +141,10 @@ export interface ModelColumn {
   /** Инструменты для метода iv и переменные, которые ими заменяются */
   instruments?: Term[];
   endogenous?: string[];
+  /** Квантиль для метода qr, от 0 до 1; пусто: 0,5 */
+  tau?: number;
+  /** Метод gmm: системный вариант, сколько прошлых уровней в инструментах, отдельный инструмент на каждый год */
+  gmm?: { system?: boolean; depth?: number; wide?: boolean };
 }
 
 export interface Sample {

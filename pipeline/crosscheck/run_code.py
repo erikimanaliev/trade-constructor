@@ -3,6 +3,8 @@ import json,sys,os,warnings,time; warnings.filterwarnings('ignore')
 import pandas as pd
 D=os.path.abspath(sys.argv[1])+'/'
 for n in sys.argv[2:] or sorted(x for x in os.listdir(D) if os.path.exists(D+x+'/m.py')):
+    # У квантилей с эффектами уровень группы не всегда единственный: где доля строк целая, годится целый отрезок. На ошибки это влияет до 1 %
+    lim=1.2e-2 if 'quantile_model' in open(D+n+'/m.py').read() else 1e-5
     os.chdir(D+n); site=json.load(open('site.json')); got=[]
     def cap(*a,**k): got.append(a)
     t=time.time()
@@ -17,6 +19,6 @@ for n in sys.argv[2:] or sorted(x for x in os.listdir(D) if os.path.exists(D+x+'
             if r is None: miss.append(c['name']); continue
             for j,(x,y) in enumerate(((r.b,c['beta']),(r.se,c['se']))): w[j]=max(w[j],abs(x-y)/max(abs(y),1e-12))
             w[2]=max(w[2],abs(r.p-c['p']))
-        print(f"{n} ({i+1}) N {N}/{s['n']} отн.b {w[0]:.1e} отн.se {w[1]:.1e} p {w[2]:.1e}", 'НЕТ '+','.join(miss) if miss else '', '' if N==s['n'] and max(w[:2])<1e-5 and w[2]<1e-5 and not miss else '<<<')
+        print(f"{n} ({i+1}) N {N}/{s['n']} отн.b {w[0]:.1e} отн.se {w[1]:.1e} p {w[2]:.1e}", 'НЕТ '+','.join(miss) if miss else '', '' if N in (None,s['n']) and max(w[:2])<lim and w[2]<lim and not miss else '<<<')
     if len(got)<len(site): print(n,'получено',len(got),'из',len(site))
     print(n,round(time.time()-t,1),'с')

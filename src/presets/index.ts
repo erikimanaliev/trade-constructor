@@ -15,6 +15,8 @@ const TIES = [ln('dist'), ...V('contig', 'lang', 'colony', 'fta', 'exussr')];
 const MASSES = [ln('gdp_o'), ln('gdp_d')];
 const GROWTH: Term[] = [{ v: 'NE.TRD.GNFS.ZS', lag: 1 }, ln('NY.GDP.PCAP.PP.KD', { lag: 1 }), { v: 'NE.GDI.FTOT.ZS' }, { v: 'FP.CPI.TOTL.ZG' }];
 
+const INERTIA = (c: Partial<ModelColumn>) => col({ y: ln('NE.TRD.GNFS.ZS'), x: [ln('NE.TRD.GNFS.ZS', { lag: 1 }), ln('NY.GDP.PCAP.PP.KD')], se: 'cluster', ...c });
+
 /** Готовые расчёты стартовой страницы. Каждый пересчитан независимым кодом: pipeline/crosscheck. */
 export const PRESETS: Preset[] = [
   {
@@ -238,6 +240,37 @@ export const PRESETS: Preset[] = [
         col({ y: { v: 'txk' }, x: [ln('NY.GDP.PCAP.PP.KD'), ln('NY.GDP.PCAP.PP.KD', { sq: true })], fe: ['t'], se: 'cluster', cluster: ['c'] }),
         col({ y: { v: 'txk' }, x: [ln('NY.GDP.PCAP.PP.KD'), ln('NY.GDP.PCAP.PP.KD', { sq: true }), ln('SP.POP.TOTL')], fe: ['t'], se: 'cluster', cluster: ['c'] }),
         col({ y: { v: 'txk' }, x: [ln('NY.GDP.PCAP.PP.KD'), ln('NY.GDP.PCAP.PP.KD', { sq: true })], fe: ['c', 't'], se: 'cluster', cluster: ['c'] }),
+      ],
+    }),
+  },
+  {
+    id: 'distance-quantiles',
+    group: 'econ',
+    question: 'Расстояние мешает слабым торговым связям сильнее, чем сильным?',
+    lead: 'Квантильная гравитационная модель за 2019 год: слабые связи, обычные и сильные',
+    tags: ['гравитация', 'квантили', 'расстояние'],
+    careful: 'Пары стран, которые совсем не торгуют, сюда не входят: у нуля нет логарифма. Слабая связь здесь это поток, который меньше ожидаемого при таких расстоянии, языке и соглашениях.',
+    recipe: model({
+      data: 'pairs',
+      sample: { years: [2019, 2019] },
+      cols: [0.1, 0.5, 0.9].map((tau) => col({ y: ln('v'), x: TIES, method: 'qr', tau, fe: ['i', 'j'], se: 'cluster', cluster: ['i', 'j'] })),
+    }),
+  },
+  {
+    id: 'openness-inertia',
+    group: 'econ',
+    question: 'Если торговля страны просела, быстро ли она вернётся?',
+    lead: 'Динамическая панель: какая часть отклонения открытости переходит на следующий год',
+    tags: ['GMM', 'инерция', 'открытость'],
+    careful: 'Столбцы 1 и 2 ошибаются в разные стороны и показывают границы. Столбец 3 здесь почти бесполезен: когда показатель меняется медленно, его прошлые значения плохие инструменты для изменений. Столбец 4 проходит все проверки, но его интервал включает единицу, поэтому нельзя исключить, что отклонения не исчезают совсем.',
+    recipe: model({
+      data: 'panel',
+      sample: { years: ALL, minPop: 1 },
+      cols: [
+        INERTIA({ fe: ['t'], cluster: ['c'] }),
+        INERTIA({ fe: ['c', 't'], cluster: ['c'] }),
+        INERTIA({ fe: ['t'], method: 'gmm', endogenous: ['ln_gdppc_ppp'] }),
+        INERTIA({ fe: ['t'], method: 'gmm', endogenous: ['ln_gdppc_ppp'], gmm: { system: true } }),
       ],
     }),
   },

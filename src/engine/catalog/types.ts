@@ -53,6 +53,8 @@ export interface Indicator {
   controls: Control[];
   defaults: Params;
   bands?: Band[];
+  /** Полосы, если они зависят от разновидности */
+  bandsFor?(p: Params): Band[] | undefined;
   chart: ChartKind;
   sources: SourceId[];
   /** Заголовок результата: «Доля Китая в импорте России» */
