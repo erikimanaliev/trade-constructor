@@ -6,7 +6,7 @@ import latin from '@fontsource-variable/inter/files/inter-latin-opsz-normal.woff
 import { date as day } from '@/engine/format';
 import type { Outcome } from '@/engine/outcome';
 import type { Recipe } from '@/engine/recipe';
-import { sourceLines, type ExportMeta } from '@/export/sources';
+import { seriesCodes, sourceLines, type ExportMeta } from '@/export/sources';
 import { BLUE, INK, PAPER } from '@/ui/charts/palette';
 import { textWidth } from '@/ui/hooks';
 import { ResultChart } from '@/ui/ResultChart';
@@ -82,7 +82,7 @@ export async function picture(recipe: Recipe, out: Outcome, meta: ExportMeta): P
     const legend = legendOf(host);
 
     const title = wrap(out.title, W - PAD * 2, 24, 600);
-    const lines = sourceLines(out.sources, meta.passports).map((s) => [s.name, s.period].filter(Boolean).join(', '));
+    const lines = sourceLines(out.sources, meta.passports, seriesCodes(recipe), out.long).map((s) => [s.name, s.period].filter(Boolean).join(', '));
     const foot = wrap(`Источник: ${lines.join('; ')}. Расчёт: ${meta.site.replace(/^https?:\/\//, '').replace(/\/$/, '')}, ${day(meta.date)}`, W - PAD * 2, 14);
     let y = PAD + 22;
     const parts: string[] = [];

@@ -2,6 +2,7 @@ import { densityOf, gainOf, outlookOf, proximity, standardize } from '../../calc
 import { loadWorldYear, RULE, type ComplexYear } from '../../calc/worldyear';
 import { row as gridRow, yearAxis } from '../../data/grid';
 import { NotAvailable } from '../../data/store';
+import { readMeta } from '../../data/trade';
 import { loadWorldProducts } from '../../data/world';
 import { and, count, fmt, NBSP } from '../../format';
 import { frac, id, num, op, paren, row, sub, sum, text } from '../../formula';

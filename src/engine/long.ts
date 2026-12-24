@@ -3,6 +3,7 @@ import type { Note } from './outcome';
 import type { Recipe } from './recipe';
 import { countryLabel, expandCountries, HEADINGS, LONG_HEADINGS } from './refs';
 import { NotAvailable, type Store } from './data/store';
+import { better } from './swap';
 
 /**
  * Два ряда BACI. Основной в кодах ГС 2012, с 2012 года. Длинный в кодах ГС 1992, с 1995 года.
@@ -20,6 +21,9 @@ export function withYears<T extends { years: [number, number]; long?: boolean }>
   const { long: _, ...rest } = x;
   return { ...rest, years, ...(years[0] < MAIN_FROM ? { long: true } : {}) } as T;
 }
+
+/** Правка могла добавить торговлю в расчёт, который и так начинается раньше 2012 года */
+export const settle = <T extends { years: [number, number]; long?: boolean }>(x: T): T => (x.years[0] < MAIN_FROM ? withYears(x, x.years) : x);
 
 export const isLong = (r: Recipe): boolean => !!(r.mode === 'indicator' ? r.p.long : r.mode === 'formula' ? r.sheet.long : r.model.sample.long);
 
@@ -62,44 +66,71 @@ export function checkGoods(r: Recipe): void {
   const [here, there] = isLong(r) ? [known.long, known.main] : [known.main, known.long];
   const lost = goods.find((g) => /^\d{4,6}$/.test(g) && !here.has(g) && there.has(g));
   if (!lost) return;
+  const [from, to] = yearsIn(r);
   throw isLong(r)
-    ? new NotAvailable(`Кода ${lost} в справочнике 1992 года нет, а расчёт, который начинается раньше ${MAIN_FROM} года, идёт в этих кодах.`, `Возьмите позицию из четырёх знаков или группу целиком, либо начните с ${MAIN_FROM} года.`)
-    : new NotAvailable(`Кода ${lost} в справочнике 2012 года уже нет, он есть только в кодах 1992 года.`, `Выберите другой товар или начните раньше ${MAIN_FROM} года.`);
+    ? new NotAvailable(
+        `Кода ${lost} в справочнике 1992 года нет, а расчёт, который начинается раньше ${MAIN_FROM} года, идёт в этих кодах.`,
+        `Возьмите позицию из четырёх знаков или группу целиком, либо начните с ${MAIN_FROM} года.`,
+        to > MAIN_FROM ? [{ label: `Начать с ${MAIN_FROM} года`, years: [Math.max(from, MAIN_FROM), to] }] : [],
+      )
+    : new NotAvailable(`Кода ${lost} в справочнике 2012 года уже нет, он есть только в кодах 1992 года.`, `Выберите другой товар или посчитайте по длинному ряду.`, [{ label: 'Взять длинный ряд', years: [from, to], long: true }]);
 }
+
+const yearsIn = (r: Recipe) => (r.mode === 'indicator' ? r.p : r.mode === 'formula' ? r.sheet : r.model.sample).years;
 
 /** baci/long/thin.json: за какие годы BACI видит заметно меньше торговли, чем ВТО. Доля от 0 до 1. */
 type Thin = Record<string, Partial<Record<'x' | 'm', Record<string, number>>>>;
 
+/** С этого года отчитываются почти все. О странах, которые перестали отчитываться позже, говорят другие предупреждения */
+const SETTLED = 2017;
+
 const FLOW = { x: 'экспорта', m: 'импорта' } as const;
+
+/** Чья торговля считается: страны расчёта и страны, названные в блоках формулы. */
+function whoIn(r: Recipe): string[] {
+  const list = r.mode === 'indicator' ? r.p.countries : r.mode === 'formula' ? [...r.sheet.countries, ...r.sheet.blocks.flatMap((b) => (b.kind === 'trade' ? [b.who] : []))] : (r.model.sample.countries ?? []);
+  return expandCountries(list.filter((c) => !['this', 'world', 'all'].includes(c)));
+}
+
+/** Только экспорт, только импорт или то и другое */
+function flowsIn(r: Recipe): ('x' | 'm')[] {
+  const list = r.mode === 'indicator' ? [r.p.flow] : r.mode === 'formula' ? r.sheet.blocks.flatMap((b) => (b.kind === 'trade' ? [b.flow] : [])) : [];
+  return (['x', 'm'] as const).filter((f) => !list.length || list.some((v) => v !== (f === 'x' ? 'm' : 'x')));
+}
 
 /** Что нужно знать о расчёте по длинному ряду. store здесь уже длинный. */
 export async function longNotes(store: Store, r: Recipe): Promise<Note[]> {
   const out: Note[] = [];
-  const [who, years] = r.mode === 'indicator' ? [r.p.countries, r.p.years] : r.mode === 'formula' ? [[...r.sheet.countries, ...r.sheet.blocks.flatMap((b) => (b.kind === 'trade' ? [b.who] : []))], r.sheet.years] : [r.model.sample.countries ?? [], r.model.sample.years];
-  const list = expandCountries(who.filter((c) => !['this', 'world', 'all'].includes(c)));
+  const years = yearsIn(r);
+  const list = whoIn(r);
   const thin = (await store.has('baci/thin.json')) ? await store.json<Thin>('baci/thin.json') : {};
-  const early = (iso: string) =>
-    (['x', 'm'] as const).flatMap((f) => {
-      const bad = Object.entries(thin[iso]?.[f] ?? {}).filter(([y]) => Number(y) < MAIN_FROM && Number(y) >= years[0] && Number(y) <= years[1]);
-      if (!bad.length) return [];
-      const worst = bad.reduce((a, b) => (b[1] < a[1] ? b : a));
-      return [{ iso, f, n: bad.length, year: worst[0], part: worst[1] }];
-    });
-  const found = list.flatMap(early).sort((a, b) => a.part - b.part);
-  if (found.length) {
-    const said = found.slice(0, 4).map((x) => `${countryLabel(x.iso)}, ${x.year} год: ${fmt(x.part * 100, 0)}${NBSP}% ${FLOW[x.f]}`);
+  const weak = list.flatMap((iso) =>
+    flowsIn(r).flatMap((f) => {
+      const bad = Object.entries(thin[iso]?.[f] ?? {}).map(([y, part]) => ({ year: Number(y), part })).filter((b) => b.year < SETTLED && b.year >= years[0] && b.year <= years[1]);
+      return bad.length ? [{ iso, f, years: bad.map((b) => b.year), worst: bad.reduce((a, b) => (b.part < a.part ? b : a)) }] : [];
+    }),
+  );
+  if (weak.length) {
+    const said = weak.sort((a, b) => a.worst.part - b.worst.part).slice(0, 4).map((x) => `${countryLabel(x.iso)}, ${x.worst.year} год: ${fmt(x.worst.part * 100, 0)}${NBSP}% ${FLOW[x.f]}`);
     out.push({
       level: 'warn',
-      title: 'За ранние годы видна не вся торговля',
+      title: 'За часть лет видна не вся торговля',
       text: `BACI за эти годы видит заметно меньше, чем ВТО. Самые слабые места: ${said.join('; ')}. Рост от таких лет завышен: часть его это появившиеся отчёты, а не торговля.`,
+      swap: better(years, weak.flatMap((x) => x.years)),
     });
   }
   const inside = list.filter((iso) => within(iso, years[0]));
-  if (inside.length) out.push({ level: 'info', title: 'Раньше эти территории считались вместе с другими', text: `${and(inside.map((i) => `${countryLabel(i)} (по ${INSIDE[i][1]} год внутри ${countryLabel(INSIDE[i][0], 'g')})`))}. Отдельных данных за эти годы нет.` });
+  if (inside.length)
+    out.push({
+      level: 'info',
+      title: 'Раньше эти территории считались вместе с другими',
+      text: `${and(inside.map((i) => `${countryLabel(i)} (по ${INSIDE[i][1]} год внутри ${countryLabel(INSIDE[i][0], 'g')})`))}. Отдельных данных за эти годы нет.`,
+      swap: better(years, inside.flatMap((i) => Array.from({ length: Math.max(0, INSIDE[i][1] - years[0] + 1) }, (_, n) => years[0] + n))),
+    });
   out.push({
     level: 'info',
     title: 'Расчёт идёт по длинному ряду',
-    text: `Он начинается раньше ${MAIN_FROM} года, поэтому все годы взяты из BACI в кодах товаров 1992 года. Если начать с ${MAIN_FROM} года, сайт возьмёт BACI в кодах 2012 года, и числа за те же годы будут немного другими: CEPII сводит отчёты стран для каждой версии кодов заново.`,
+    text: `${years[0] < MAIN_FROM ? `Он начинается раньше ${MAIN_FROM} года, поэтому все` : 'Все'} годы взяты из BACI в кодах товаров 1992 года. В обычном ряду, который начинается с ${MAIN_FROM} года и идёт в кодах 2012 года, числа за те же годы немного другие: CEPII сводит отчёты стран для каждой версии кодов заново.`,
   });
   return out;
 }

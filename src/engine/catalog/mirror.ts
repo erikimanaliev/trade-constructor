@@ -127,7 +127,7 @@ export const MIRROR_INDICATORS: Indicator[] = [
 
 const months = (code: string, years: [number, number], how?: string): Sheet => ({ countries: [], years, blocks: [series('A', code)], expr: how === 'yoy' ? 'РОСТ(A; 12)' : how === 'sum' ? 'СКОЛЬЗ(A; 12)*12' : 'A' });
 const HOW: Control = { k: 'variant', step: 'calc', label: 'Что показать', options: [{ id: 'sum', label: 'за 12 месяцев', what: 'Скользящая сумма: убирает сезонность' }, { id: 'level', label: 'за месяц', what: 'Как опубликовано' }, { id: 'yoy', label: 'к тому же месяцу год назад', what: 'Прирост в процентах' }] };
-const RATE: Record<string, [string, string]> = {
+export const RATE: Record<string, [string, string]> = {
   usd: ['fx.USD', 'Доллар'],
   eur: ['fx.EUR', 'Евро'],
   cny: ['fx.CNY', 'Юань'],

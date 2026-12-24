@@ -359,6 +359,23 @@ def compare(con, old: Path, fresh: Path, focus: dict[int, str], names: dict[int,
     ensure(len(many) <= len(big) * 0.01, f"старые годы сильно изменились сразу у многих стран: {len(many)} чисел из {len(big)}")
 
 
+THIN = 0.7
+"""Если BACI видит меньше такой доли от торговли страны по данным ВТО, о ранних годах предупреждаем"""
+
+
+def thin(con, focus: dict[int, str], base: int) -> dict:
+    """Годы, за которые в BACI заметно меньше торговли, чем у ВТО: страна ещё не отчитывалась, а партнёры видели не всё."""
+    out: dict = {}
+    for flow, code in (("x", "TX.VAL.MRCH.CD.WT"), ("m", "TM.VAL.MRCH.CD.WT")):
+        wto = read_json(DATA / "wb" / f"{code}.json")
+        for c, t, v in con.execute(f"select c,t,{flow} from panel order by c,t").fetchall():
+            n = t + base - wto["from"]
+            row = wto["v"].get(focus.get(c, ""), [])
+            if n < len(row) and row[n] and v * 1000 < THIN * row[n]:
+                out.setdefault(focus[c], {}).setdefault(flow, {})[str(t + base)] = round(v * 1000 / row[n], 2)
+    return out
+
+
 def cut(con, ed: Edition, url: str, work: Path, fresh: Path, focus: dict[int, str], names: dict[int, str], version: str) -> dict:
     """Один ряд целиком: загрузить, проверить, нарезать. Возвращает его описание для meta.json."""
     broad = read_json(REFS / "groups.json")["broad"]
@@ -370,6 +387,8 @@ def cut(con, ed: Edition, url: str, work: Path, fresh: Path, focus: dict[int, st
     out = fresh / ed.folder
     files = slices(con, out, focus, names) + world(con, out, years, broad, ed.base) + everyone(con, out, names, years, broad, ed.base)
     files += panel(con, out, years, names, ed.base)
+    if ed is LONG:
+        write_json(out / "thin.json", thin(con, focus, ed.base))
     return {
         "version": version,
         "released": published(url.format(hs=ed.hs)),

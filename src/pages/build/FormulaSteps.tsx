@@ -2,11 +2,13 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { normalizeId } from '@/engine/lang';
 import type { Block, Recipe, Sheet, View } from '@/engine/recipe';
 import { macroNames } from '@/engine/data/macro';
+import { SERIES_BY_ID } from '@/engine/data/series';
+import { settle, withYears } from '@/engine/long';
 import { describeBlock } from '@/engine/say';
 import { planSheet, usesThis } from '@/engine/sheet';
 import type { Unit } from '@/engine/unit';
 import { EXAMPLES } from '@/presets/formulas';
-import { useBaci, useFile } from '@/ui/data';
+import { useBaciYears, useFile } from '@/ui/data';
 import { fault, type Fault, type Live } from '@/ui/engine';
 import { Icon } from '@/ui/icons';
 import { Formula } from '@/ui/Math';
@@ -45,7 +47,7 @@ function rangeOf(blocks: Block[], baci: [number, number], macro?: MacroIndex | n
   const all = blocks.flatMap((b): [number, number][] => {
     if (b.kind === 'trade') return [baci];
     if (b.kind === 'macro') return [[macro?.[b.code]?.from ?? 1990, macro?.[b.code]?.to ?? now - 1]];
-    if (b.kind === 'series') return [[2012, now]];
+    if (b.kind === 'series') return [[SERIES_BY_ID.get(b.code)?.since ?? 2012, now]];
     if (b.kind === 'reported') return [b.freq === 'month' ? [2021, now] : [2012, now - 1]];
     return [];
   });
@@ -64,18 +66,18 @@ export function FormulaSteps({ recipe, change, live, onView }: { recipe: Formula
   const { sheet } = recipe;
   const raw = useFile<MacroIndex>('wb/index.json');
   const macro = useMemo(() => raw && macroNames(raw), [raw]);
-  const baci = useBaci()?.years ?? [2012, 2024];
+  const baci = useBaciYears();
   const [open, setOpen] = useState<string | null>(null);
-  const range = rangeOf(sheet.blocks, baci as [number, number], macro);
+  const range = rangeOf(sheet.blocks, baci, macro);
 
   const set = (patch: Partial<Sheet>, tag?: string) =>
     change((r) => {
       if (r.mode !== 'formula') return r;
-      const next = { ...r.sheet, ...patch };
+      const next = patch.years ? withYears({ ...r.sheet, ...patch }, patch.years) : settle({ ...r.sheet, ...patch });
       // Название примера после правок обманывало бы, своё название не трогаем
       return { ...r, title: KNOWN.has(r.title) ? undefined : r.title, sheet: next, view: patch.countries || patch.blocks ? { ...r.view, rows: undefined } : r.view };
     }, tag);
-  const setBlocks = (blocks: Block[], tag?: string) => set({ blocks, years: clamp(sheet.years, rangeOf(blocks, baci as [number, number], macro)) }, tag);
+  const setBlocks = (blocks: Block[], tag?: string) => set({ blocks, years: clamp(sheet.years, rangeOf(blocks, baci, macro)) }, tag);
 
   const add = (kind: Block['kind']) => {
     const taken = new Set(sheet.blocks.map((b) => normalizeId(b.id)));
@@ -103,6 +105,7 @@ export function FormulaSteps({ recipe, change, live, onView }: { recipe: Formula
           <BlockCard
             key={b.id}
             b={b}
+            long={sheet.long}
             macro={macro}
             open={open === b.id}
             onOpen={() => setOpen(open === b.id ? null : b.id)}

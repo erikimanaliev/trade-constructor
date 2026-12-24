@@ -22,8 +22,8 @@ export function inClub(club: Club, iso: string, year: number, m?: Members): bool
     case 'eu':
       return m!.eu.includes(iso) && year >= (m!.euFrom[iso] ?? 0) && year <= (m!.euTo[iso] ?? 9999);
     case 'eaeu':
-      // до 2015 года это Таможенный союз трёх стран
-      return iso === 'RUS' || iso === 'BLR' || iso === 'KAZ' || (year >= 2015 && (iso === 'ARM' || iso === 'KGZ'));
+      // с 2010 по 2014 год это Таможенный союз трёх стран
+      return (year >= 2010 && (iso === 'RUS' || iso === 'BLR' || iso === 'KAZ')) || (year >= 2015 && (iso === 'ARM' || iso === 'KGZ'));
     case 'cis':
       return CIS.has(iso);
     case 'exussr':

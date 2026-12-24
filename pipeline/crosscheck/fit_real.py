@@ -29,7 +29,7 @@ def prepare(matrix: Path, out: Path) -> None:
     d = db.sql(f"""
         select p.i::int i, p.j::int j, y.t::int t, coalesce(f.v, 0)::double v,
                ln(p.dist) * (y.t - 2018) / 10 dist_t, p.contig * (y.t - 2018) / 10 contig_t,
-               ((p.ftab >> least(y.t - 2012, 9)) & 1)::double fta
+               ((p.deals >> least(y.t - 1995, 26)) & 1)::double fta
         from read_parquet('{ROOT}/data/gravity/pairs.parquet') p
         cross join range(2012, 2025) y(t)
         left join flow f on f.i = p.i and f.j = p.j and f.t = y.t

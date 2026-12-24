@@ -14,6 +14,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
+from baci import HEIRS, LONG
 from common import DATA, SourceError, ensure, fetch_json, money, month_range, moved, previous, read_json, today, update_passport, write_json
 
 API = "https://comtradeapi.un.org/public/v1"
@@ -220,14 +221,15 @@ def annual(known: dict[str, str]) -> tuple[list[Table], str]:
 
 
 def reporting() -> dict[str, list[int]]:
-    """Какие страны мира сами отчитались за год. Нужно, чтобы отличать ноль от пропуска."""
+    """Какие страны мира сами отчитались за год. Нужно, чтобы отличать ноль от пропуска. С 1995 года, как длинный ряд BACI."""
     years: dict[str, list[int]] = {}
-    for y in range(FIRST_YEAR, int(today()[:4])):
+    for y in range(LONG.base, int(today()[:4])):
         d = call(f"{API}/getDA/C/A/HS?period={y}")
-        years[str(y)] = sorted({int(r["reporterCode"]) for r in d.get("data") or []})
+        # Прежние территории продолжают их преемники, как и в BACI
+        years[str(y)] = sorted({HEIRS.get(c, c) for r in d.get("data") or [] for c in [int(r["reporterCode"])]})
     old = previous(DATA / "refs" / "reporting.json")
     for y, have in years.items():
-        ensure(int(y) > int(today()[:4]) - 3 or len(have) > 120, f"Comtrade: за {y} год отчиталось только {len(have)} стран")
+        ensure(int(y) > int(today()[:4]) - 3 or len(have) > (120 if int(y) > 1996 else 100), f"Comtrade: за {y} год отчиталось только {len(have)} стран")
         was = set(old["years"].get(y, [])) if old else set()
         ensure(len(was - set(have)) <= 5, f"Comtrade: из списка отчитавшихся за {y} год пропало {len(was - set(have))} стран")
     print("Comtrade, отчитались:", {y: len(v) for y, v in years.items()}, flush=True)

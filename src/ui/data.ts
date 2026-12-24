@@ -54,8 +54,15 @@ export interface BaciMeta {
   years: [number, number];
   built: string;
   rows: number;
+  /** Длинный ряд в кодах 1992 года. Его может не быть: тогда сайт работает только с основным */
+  long?: { hs: string; years: [number, number]; rows: number };
 }
 export const useBaci = () => useFile<BaciMeta>('baci/meta.json');
+/** Годы, которые можно выбрать: оба ряда BACI вместе */
+export function useBaciYears(): [number, number] {
+  const m = useBaci();
+  return m ? [m.long?.years[0] ?? m.years[0], m.years[1]] : [2012, 2024];
+}
 
 /** Какие страны сами отчитались за год. Остальные годы собраны по отчётам партнёров. */
 export const useReporting = () => useFile<{ years: Record<string, number[]> }>('refs/reporting.json')?.years;

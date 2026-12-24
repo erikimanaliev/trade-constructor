@@ -38,6 +38,18 @@ class Daily(unittest.TestCase):
             with self.subTest(name), self.assertRaisesRegex(CheckError, why):
                 cbr.solid("курс", points, dt.date(2024, 3, 31))
 
+    def test_monthly_rates(self):
+        """До 2010 года часть курсов устанавливали раз в месяц, позже такой перерыв это дыра в данных."""
+        cbr.solid("курс", [("2003-01-01", 1.0), ("2003-02-01", 1.0)], dt.date(2003, 2, 28))
+        with self.assertRaisesRegex(CheckError, "между 2011-01-01 и 2011-02-01"):
+            cbr.solid("курс", [("2011-01-01", 1.0), ("2011-02-01", 1.0)], dt.date(2011, 2, 10))
+
+    def test_old_rubles(self):
+        """До 1998 года в долларе было около шести тысяч рублей: тех же денег, что потом шесть."""
+        xml = "".join(f'<Record Date="{d}"><Nominal>{n}</Nominal><Value>{v}</Value></Record>' for d, n, v in [("30.12.1997", 1, "5960,0000"), ("01.01.1998", 10, "59,6000")])
+        with mock.patch.object(cbr, "fetch", return_value=f"<ValCurs>{xml}</ValCurs>".encode()):
+            self.assertEqual(cbr.daily("R01235", "1997-12-30", "1998-01-01"), [("1997-12-30", 5.96), ("1998-01-01", 5.96)])
+
     def test_average(self):
         """Курс действует до следующего объявления: выходные считаются по пятнице."""
         points = [("2024-02-29", 100.0), ("2024-03-01", 90.0), ("2024-03-16", 60.0)]
@@ -47,14 +59,26 @@ class Daily(unittest.TestCase):
 
 class Rates(unittest.TestCase):
     def setUp(self):
-        self.points = {c: workdays("2011-12-01", "2014-03-31", lambda d: 30 + d.month / 10) for c in cbr.CURRENCIES}
+        self.points = {c: workdays("1996-12-02", "2014-03-31", lambda d: 30 + d.month / 10) for c in cbr.CURRENCIES}
         self.old = cbr.fx_doc(self.points, "2014-02", None)
 
     def test_good(self):
         doc = cbr.fx_doc(self.points, "2014-03", self.old)
         # 1 и 2 марта 2014 года выходные: действовал курс пятницы, 30,2
         self.assertEqual((doc["to"], doc["cur"]["USD"]["m"][-1]), ("2014-03", round((2 * 30.2 + 29 * 30.3) / 31, 5)))
-        self.assertEqual(list(doc["cur"]["USD"]["y"]), ["2012", "2013"])
+        self.assertEqual(list(doc["cur"]["USD"]["y"]), [str(y) for y in range(1997, 2014)])
+        self.assertEqual((doc["from"], len(doc["cur"]["USD"]["m"])), ("1997-01", 17 * 12 + 3))
+
+    def test_late_currency(self):
+        """Туркменский манат появился в списке в 2009 году: до этого пропуск, а не ноль."""
+        self.points["TMT"] = [p for p in self.points["TMT"] if p[0] >= "2009-02-02"]
+        months = cbr.fx_doc(self.points, "2014-03", None)["cur"]["TMT"]["m"]
+        self.assertEqual((months[:145], months[146] > 30), ([None] * 145, True))
+
+    def test_longer_past(self):
+        """Прежний файл начинался с 2012 года: месяцы сверяем по датам, а не по порядку."""
+        self.old = {**self.old, "from": "2012-01", "cur": {c: {**v, "m": v["m"][180:]} for c, v in self.old["cur"].items()}}
+        cbr.fx_doc(self.points, "2014-03", self.old)
 
     def test_rewritten_past(self):
         self.points["CNY"] = [(d, v * 1.01 if d.startswith("2013-05") else v) for d, v in self.points["CNY"]]
@@ -157,16 +181,16 @@ class Sheet:
 
 
 class Trade(unittest.TestCase):
-    """Файл trade.xls в миниатюре: 2012–2013 годы, экспорт 40 000, импорт 25 000 в месяц."""
+    """Файл trade.xls в миниатюре: 1997–1998 годы, экспорт 40 000, импорт 25 000 в месяц."""
 
     def setUp(self):
         blank = [""] * 14
         self.month = [blank] * 5 + [["", "", "Экспорт товаров", *[""] * 5, "Импорт товаров", *[""] * 5]] + [blank]
-        for y in (2012, 2013):
+        for y in (1997, 1998):
             for name in SHORT:
                 self.month.append([float(y), name, 40_000.0, *[""] * 5, 25_000.0, *[""] * 5])
         self.month.append(["Дата последнего обновления: 11 декабря 2026 года.", *[""] * 13])
-        self.year = [blank] * 7 + [[float(y), 480_000.0, *[""] * 5, 300_000.0, *[""] * 5, 180_000.0] for y in (2012, 2013)]
+        self.year = [blank] * 7 + [[float(y), 480_000.0, *[""] * 5, 300_000.0, *[""] * 5, 180_000.0] for y in (1997, 1998)]
         self.old, _ = self.read(None)
 
     def read(self, old):
@@ -183,7 +207,7 @@ class Trade(unittest.TestCase):
 
     def test_good(self):
         doc, released = self.read(self.old)
-        self.assertEqual((doc["to"], released, doc["y"]["2013"], len(doc["x"])), ("2013-12", "2026-12-11", [480_000.0, 300_000.0], 24))
+        self.assertEqual((doc["to"], released, doc["y"]["1998"], len(doc["x"])), ("1998-12", "2026-12-11", [480_000.0, 300_000.0], 24))
 
     def test_header(self):
         self.month[5] = [""] * 14
@@ -199,16 +223,16 @@ class Trade(unittest.TestCase):
 
     def test_year_differs(self):
         self.month[12] = [*self.month[12][:2], 60_000.0, *self.month[12][3:]]
-        self.stops("месяцы за 2012 не сходятся с годом")
+        self.stops("месяцы за 1997 не сходятся с годом")
 
     def test_past_changed(self):
         self.old = copy.deepcopy(self.old)
         self.old["m"][3] = 19_000.0
-        self.stops("импорт за старые месяцы сильно изменился: 2012-04")
+        self.stops("импорт за старые месяцы сильно изменился: 1997-04")
 
     def test_shorter(self):
-        self.old["to"] = "2014-02"
-        self.stops("новый файл кончается на 2013-12")
+        self.old["to"] = "1999-02"
+        self.stops("новый файл кончается на 1998-12")
 
 
 class Page(unittest.TestCase):
