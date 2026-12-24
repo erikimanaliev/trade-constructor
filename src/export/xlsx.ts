@@ -1,3 +1,4 @@
+import { docLang } from '@/i18n/t';
 import { strToU8, zipSync } from 'fflate';
 import { quoteSheet } from '@/engine/lang/excel';
 import { ACCENT, HEAT, INK, LINE, MUTED, themeXml } from './theme';
@@ -171,7 +172,7 @@ export interface Props {
 const APP = 'Конструктор внешней торговли';
 
 export const coreXml = (p: Props) =>
-  `${HEAD}<cp:coreProperties xmlns:cp="${PKG}/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(p.title)}</dc:title><dc:creator>${APP}</dc:creator>${p.about ? `<dc:description>${esc(p.about)}</dc:description>` : ''}<dc:language>ru-RU</dc:language><dcterms:created xsi:type="dcterms:W3CDTF">${p.date}T00:00:00Z</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${p.date}T00:00:00Z</dcterms:modified></cp:coreProperties>`;
+  `${HEAD}<cp:coreProperties xmlns:cp="${PKG}/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(p.title)}</dc:title><dc:creator>${APP}</dc:creator>${p.about ? `<dc:description>${esc(p.about)}</dc:description>` : ''}<dc:language>${docLang()}</dc:language><dcterms:created xsi:type="dcterms:W3CDTF">${p.date}T00:00:00Z</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${p.date}T00:00:00Z</dcterms:modified></cp:coreProperties>`;
 
 export const appXml = `${HEAD}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>${APP}</Application></Properties>`;
 
@@ -314,9 +315,9 @@ function drawingId(links: Links): string {
 // ---------- График ----------
 const paint = (c: string) => `<a:solidFill><a:srgbClr val="${c}"/></a:solidFill>`;
 const font = (size: number, color: string, b = false) => `sz="${size}" b="${b ? 1 : 0}"`.concat(`>${paint(color)}`);
-const txPr = (size: number, color: string) => `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr ${font(size, color)}</a:defRPr></a:pPr><a:endParaRPr lang="ru-RU"/></a:p></c:txPr>`;
+const txPr = (size: number, color: string) => `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr ${font(size, color)}</a:defRPr></a:pPr><a:endParaRPr lang="${docLang()}"/></a:p></c:txPr>`;
 const heading = (text: string, size: number, color: string, b: boolean) =>
-  `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr ${font(size, color, b)}</a:defRPr></a:pPr><a:r><a:rPr lang="ru-RU" ${font(size, color, b)}</a:rPr><a:t>${esc(text)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`;
+  `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr ${font(size, color, b)}</a:defRPr></a:pPr><a:r><a:rPr lang="${docLang()}" ${font(size, color, b)}</a:rPr><a:t>${esc(text)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`;
 
 const points = (v: (string | number | null)[]) => `<c:ptCount val="${v.length}"/>${v.map((x, i) => (x === null ? '' : `<c:pt idx="${i}"><c:v>${typeof x === 'string' ? esc(x) : x}</c:v></c:pt>`)).join('')}`;
 const strRef = (r: Ref<string>) => `<c:strRef><c:f>${esc(r.f)}</c:f><c:strCache>${points(r.v)}</c:strCache></c:strRef>`;

@@ -1,3 +1,4 @@
+import { fnNames } from '@/i18n/t';
 /**
  * Формула хранится один раз деревом и выводится четырьмя способами:
  * MathML на странице, LaTeX в Markdown, OMML в Word (там её можно править), обычный текст в Excel.
@@ -13,7 +14,7 @@ export type F =
 
 export const num = (v: string): F => ({ t: 'num', v });
 export const id = (v: string): F => ({ t: 'id', v });
-export const text = (v: string): F => ({ t: 'text', v });
+export const text = (v: string): F => ({ t: 'text', v: fnNames(v) });
 export const op = (v: string): F => ({ t: 'op', v });
 export const row = (...c: F[]): F => ({ t: 'row', c });
 export const frac = (a: F, b: F): F => ({ t: 'frac', a, b });

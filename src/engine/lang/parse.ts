@@ -1,3 +1,4 @@
+import { en, fnNames, t } from '@/i18n/t';
 import { FormulaError } from './error';
 import { findFunction, FUNCTIONS } from './functions';
 
@@ -31,6 +32,10 @@ export const normalizeId = (s: string) => [...s.toUpperCase()].map((c) => LOOK[c
 const OPS = ['>=', '<=', '<>', '+', '-', '*', '/', '^', '%', '(', ')', ';', ',', '>', '<', '='];
 const SAME: Record<string, string> = { '−': '-', '–': '-', '×': '*', '·': '*', '÷': '/', '≥': '>=', '≤': '<=', '≠': '<>', '«': '"', '»': '"', '“': '"', '”': '"' };
 
+/** ПОГОДАМ(A; "сумма") по-английски пишут TO_YEARS(A; "sum"): внутри формулы слово всегда русское. */
+const HOW = Object.entries({ сумма: ['sum'], среднее: ['average', 'mean'] });
+const russian = (s: string) => HOW.find(([, list]) => list.includes(s.trim().toLowerCase()))?.[0] ?? s;
+
 function lex(src: string): Tok[] {
   const out: Tok[] = [];
   let i = 0;
@@ -56,7 +61,7 @@ function lex(src: string): Tok[] {
       let j = i + 1;
       while (j < src.length && (SAME[src[j]] ?? src[j]) !== '"') j++;
       if (j >= src.length) throw new FormulaError('Кавычка открыта, но не закрыта', i, 1);
-      out.push({ k: 'str', v: src.slice(i + 1, j), at: i, len: j - i + 1 });
+      out.push({ k: 'str', v: russian(src.slice(i + 1, j)), at: i, len: j - i + 1 });
       i = j + 1;
       continue;
     }
@@ -200,9 +205,9 @@ const PRIORITY: Record<BinOp, number> = { '>': 0, '<': 0, '>=': 0, '<=': 0, '=':
 export function print(n: Node): string {
   switch (n.t) {
     case 'num':
-      return String(n.v).replace('.', ',');
+      return en() ? String(n.v) : String(n.v).replace('.', ',');
     case 'str':
-      return `"${n.v}"`;
+      return `"${t(n.v)}"`;
     case 'ref':
       return n.id;
     case 'neg':
@@ -210,7 +215,7 @@ export function print(n: Node): string {
     case 'pct':
       return `${n.a.t === 'bin' ? `(${print(n.a)})` : print(n.a)}%`;
     case 'call':
-      return `${n.f}(${n.args.map(print).join('; ')})`;
+      return `${fnNames(n.f)}(${n.args.map(print).join('; ')})`;
     case 'bin': {
       const own = PRIORITY[n.op];
       const left = n.a.t === 'bin' && PRIORITY[n.a.op] < own;

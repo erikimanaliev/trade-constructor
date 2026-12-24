@@ -1,3 +1,4 @@
+import { en } from '@/i18n/t';
 import type { Dimension } from '@/engine/data/grid';
 import { SERIES_BY_ID } from '@/engine/data/series';
 import { capital } from '@/engine/format';
@@ -35,7 +36,7 @@ const FLOW = { x: 'экспорт', m: 'импорт', turnover: 'оборот',
 
 function trade(b: TradeBlock, me?: string): string {
   const name = (t: string) => (t === 'this' ? (me ?? 'страна расчёта') : countryLabel(t));
-  const who = b.who === 'this' ? (me ? me : 'страны расчёта') : countryLabel(b.who, 'g');
+  const who = (en() ? 'of ' : '') + (b.who === 'this' ? (me ? me : 'страны расчёта') : countryLabel(b.who, 'g'));
   const parts = [`${FLOW[b.flow]} ${b.weight ? 'по весу ' : ''}${who}`];
   if (b.partners.length) parts.push(`${b.partners.length > 1 ? 'партнёры' : 'партнёр'}: ${some(b.partners, name)}`);
   if (b.exceptPartners.length) parts.push(`без партнёров: ${some(b.exceptPartners, name)}`);

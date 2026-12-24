@@ -1,3 +1,4 @@
+import { fmt } from '../format';
 import { NotAvailable, type Store } from '../data/store';
 import { readMeta, readReporting } from '../data/trade';
 import type { FeKey, ModelSpec } from '../recipe';
@@ -247,7 +248,7 @@ export async function loadPairs(store: Store, spec: ModelSpec, need: Set<string>
 
   const lost: Lost[] = [];
   if (unknown) lost.push({ why: 'ни одна из двух стран не отчиталась за этот год', n: unknown });
-  if (tiny) lost.push({ why: `в одной из стран меньше ${String(s.minPop).replace('.', ',')} млн жителей или нет данных о населении`, n: tiny });
+  if (tiny) lost.push({ why: `в одной из стран меньше ${fmt(s.minPop, 3)} млн жителей или нет данных о населении`, n: tiny });
   return {
     kind: 'pairs',
     n,

@@ -9,6 +9,7 @@ import { indicator } from '@/ui/engine';
 import { Icon } from '@/ui/icons';
 import { Formula, Sym } from '@/ui/Math';
 import { Literature } from '@/ui/MethodView';
+import { Title } from '@/ui/motion';
 
 export function Methods({ id }: { id: string }) {
   const one = id ? indicator(id) : undefined;
@@ -24,7 +25,7 @@ function All() {
   const found = query.trim() ? findIndicators(query) : null;
   return (
     <main className="wrap page">
-      <h1>Показатели и методы</h1>
+      <Title>Показатели и методы</Title>
       <p className="lead">
         {INDICATORS.length} {plural(INDICATORS.length, 'показатель', 'показателя', 'показателей')} с формулами, условиями применения и литературой. Любой открывается в конструкторе на настоящих данных.
       </p>
@@ -47,8 +48,10 @@ function All() {
       ) : (
         CATALOG_GROUPS.map((g) => (
           <section key={g.id} className="ms-group">
-            <h2>{g.name}</h2>
-            <p className="lead">{g.what}</p>
+            <div>
+              <h2>{g.name}</h2>
+              <p>{g.what}</p>
+            </div>
             <ul className="ms">
               {INDICATORS.filter((i) => i.group === g.id).map((i) => (
                 <Item key={i.id} i={i} />
@@ -86,7 +89,7 @@ function One({ i }: { i: Indicator }) {
         <Formula f={i.formula} size="l" />
       </div>
       <p>
-        <a className="btn btn-main" href={`#/k/i/${i.id}`}>
+        <a className="btn btn-go" href={`#/k/i/${i.id}`}>
           Посчитать
         </a>
       </p>

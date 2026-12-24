@@ -1,3 +1,4 @@
+import { en } from '@/i18n/t';
 import { eigenCentrality, pageRank, reverse } from '../../calc/network';
 import { NotAvailable, type Store } from '../../data/store';
 import { loadGrid, readMeta, readReporting, silentPair, wholeBroads } from '../../data/trade';
@@ -74,7 +75,7 @@ export const network: Indicator = {
     eq(sub(id('P'), id('i')), row(frac(row(n0('1'), op('−'), id('d')), id('N')), op('+'), id('d'), sum(id('j'), row(sub(id('P'), id('j')), op('·'), frac(sub(id('X'), id('ij')), sub(id('M'), id('j'))))))),
     op(','),
     text(' '),
-    eq(id('d'), n0('0,85')),
+    eq(id('d'), n0(fmt(0.85, 2))),
   ),
   where: [
     ['P_i', 'вес страны i как продавца, все веса в сумме дают единицу'],
@@ -177,8 +178,8 @@ export const network: Indicator = {
     const r = role(p);
     const at = (i: number, col: string) => cell(c, i, col);
     const known = c.rows.flatMap((_, i) => (Number.isNaN(at(i, 'pr')) ? [] : [i]));
-    const [, all] = c.cols.find((x) => x.id === 'place')!.label.split(' из ');
-    const nth = (v: number) => `${fmt(v, 0)}-е`;
+    const [, all] = c.cols.find((x) => x.id === 'place')!.label.split(/ из | of /);
+    const nth = (v: number) => (en() ? `no. ${fmt(v, 0)}` : `${fmt(v, 0)}-е`);
     const moved = (i: number) => {
       const w = at(i, 'was');
       return Number.isNaN(w) || !sameFor(broken, c.rows[i].id, ...p.years) ? '' : w === at(i, 'place') ? `, как и в ${p.years[0]}${NBSP}году` : ` (в ${p.years[0]}${NBSP}году ${nth(w)})`;

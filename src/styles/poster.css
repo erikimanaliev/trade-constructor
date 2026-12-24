@@ -1,0 +1,202 @@
+/* Первый экран: текст слева, контейнер свободно стоит справа, ничего друг друга не касается. */
+.brand,
+.sentence,
+.big-value,
+.q-text b,
+.q-value b,
+.q-pic,
+.all summary b,
+.chooser-now b,
+.set-value {
+  color: var(--ink);
+}
+.poster {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  align-items: center;
+  gap: clamp(32px, 6vw, 88px);
+  min-height: min(calc(100svh - var(--head)), 820px);
+  padding-block: 40px 72px;
+}
+.poster h1 {
+  font-size: clamp(2.5rem, 4.6vw, 4.125rem);
+  line-height: 1.1;
+}
+.poster-text > p {
+  max-width: 28em;
+  margin: clamp(20px, 2.1vw, 30px) 0 clamp(30px, 3.1vw, 44px);
+  font-size: clamp(1.0625rem, 1.4vw, 1.25rem);
+  line-height: 1.5;
+}
+/* Контейнер занимает в картинке 18,1–82,8 % ширины и 20,4–79,3 % высоты: поля вокруг него выносим наружу */
+.cargo {
+  position: relative;
+  aspect-ratio: 0.647 / 0.365;
+  pointer-events: none;
+}
+.cargo-in {
+  position: absolute;
+  width: 154.6%;
+  left: -28%;
+  top: -34.6%;
+}
+.cargo img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.cargo .cargo-shadow {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 68%;
+}
+.cargo-box {
+  position: relative;
+}
+.cargo-ropes {
+  position: absolute;
+  left: 0;
+}
+/* Строки выходят из-под маски: снизу запас на хвосты «р» и «у» */
+.poster .ln-mask {
+  padding-bottom: 0.13em;
+  margin-bottom: -0.13em;
+}
+@media (max-width: 859px) {
+  .poster {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 56px;
+    min-height: 0;
+    padding-block: 32px 56px;
+  }
+  /* Контейнер появляется под кнопкой, а не поверх текста */
+  .cargo-in {
+    mask-image: linear-gradient(transparent 7%, #000 20%);
+  }
+  .cargo {
+    width: min(100%, 520px);
+    margin-inline: auto;
+  }
+}
+
+/* Главное действие страницы: единственная красная кнопка */
+.btn-go {
+  background: var(--go);
+  color: #fffaf2;
+}
+.btn-go .icon {
+  transition: transform 220ms var(--ease-out);
+}
+.btn-big {
+  min-height: 68px;
+  padding: 0 32px;
+  gap: 14px;
+  border-radius: 34px;
+  font-size: 1.3125rem;
+}
+@media (max-width: 480px) {
+  .btn-big {
+    width: 100%;
+    min-height: 62px;
+    font-size: 1.1875rem;
+  }
+  .poster-text > div {
+    width: 100%;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn-go:hover:not(:disabled) {
+    background: var(--go-2);
+  }
+  .btn-go:hover .icon {
+    transform: translateX(4px);
+  }
+}
+
+/* Живое предложение */
+.hero {
+  padding-top: clamp(72px, 9vw, 136px);
+}
+.hero-lead {
+  font: 500 var(--t-14) / 1.5 var(--font);
+}
+.sentence {
+  max-width: 21em;
+  margin-top: 20px;
+  font-weight: 730;
+  line-height: 1.42;
+  letter-spacing: normal;
+}
+/* Овал: здесь можно нажать */
+.word {
+  padding: 0 0.34em 0.03em;
+  border-radius: 1em;
+  box-shadow: inset 0 0 0 0.05em var(--ink);
+  text-decoration: none;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+.word:active,
+.word[aria-expanded='true'] {
+  background: var(--ink);
+  box-shadow: inset 0 0 0 0.05em var(--ink);
+  color: var(--paper);
+}
+.word[aria-disabled] {
+  padding: 0;
+  box-shadow: none;
+}
+.word-arrow {
+  width: 0.42em;
+  height: 0.42em;
+  margin: 0 -0.08em 0 0.12em;
+  vertical-align: 0.06em;
+  opacity: 1;
+  stroke-width: 3;
+}
+.hero-say {
+  font-size: var(--t-20);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.005em;
+}
+@media (min-width: 1020px) {
+  .hero-body {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 64px;
+  }
+}
+
+/* Большое число ответа */
+.big {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 20px;
+  margin: 18px 0 0 -0.03em;
+}
+.big-value {
+  font-size: clamp(4rem, 2.4rem + 6.6vw, 8.5rem);
+  font-weight: 730;
+  line-height: 0.95;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+.big-when {
+  font: 500 var(--t-14) / 1.4 var(--font);
+}
+
+/* Название страницы */
+.title {
+  font-size: clamp(2.5rem, 4.6vw, 4.125rem);
+  line-height: 1.1;
+}
+.title + .lead,
+.title + .prose > .lead {
+  max-width: 42rem;
+  margin-top: 22px;
+  font-size: var(--t-20);
+  line-height: 1.5;
+}
