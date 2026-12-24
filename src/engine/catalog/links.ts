@@ -324,7 +324,7 @@ export const LINK_INDICATORS: Indicator[] = [
             { id: 'x', label: `Экспорт, ${year}`, unit: USD, get: (x) => x.x },
           ],
           'x',
-          { scatter: { x: 'n', y: 'p', size: 'x' } },
+          { bar: 'p' },
         ),
         ...back,
         records: rows,
@@ -419,7 +419,7 @@ export const LINK_INDICATORS: Indicator[] = [
       return {
         columns: columnsOf(
           list,
-          (n) => ({ id: String(n + 1), label: `Дольше ${count(n + 1, 'года', 'лет', 'лет')}`, country: me }),
+          (n) => ({ id: String(n + 1), label: n ? `Дольше ${count(n + 1, 'года', 'лет', 'лет')}` : 'Дольше года', country: me }),
           [
             { id: 'alive', label: 'Доля живых связей', unit: SHARE, get: (n) => life.alive[n] },
             { id: 'lo', label: `Нижняя граница, 95${NBSP}%`, unit: SHARE, get: (n) => Math.max(0, life.alive[n] - 1.96 * life.se[n]) },

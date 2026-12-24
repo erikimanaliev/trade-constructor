@@ -42,10 +42,13 @@ export function ResultChart({ out, kind, view, onView, marks, at, onAt, svg, hei
     if (kind !== 'bar') return [];
     if (out.columns) {
       const c = out.columns;
-      const k = Math.max(0, c.cols.findIndex((x) => x.id === c.sort));
-      return c.rows
+      const k = Math.max(0, c.cols.findIndex((x) => x.id === (c.bar ?? c.sort)));
+      const all = c.rows
         .map((r, i) => ({ id: r.id, label: r.label, value: c.y[i * c.cols.length + k] }))
-        .filter((b) => Number.isFinite(b.value))
+        .filter((b) => Number.isFinite(b.value));
+      // Рисуем не тот столбец, по которому выбраны строки: порядок строк уже готов
+      if (c.bar) return all.slice(0, view.top ?? 15);
+      return all
         .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
         .slice(0, view.top ?? 15)
         .sort((a, b) => b.value - a.value);
@@ -95,7 +98,7 @@ export function ResultChart({ out, kind, view, onView, marks, at, onAt, svg, hei
     return (
       <>
         {t && t.axis.labels.length > 1 && chosen && <PeriodBar labels={t.axis.labels} at={chosen.at} onChange={(i) => onView({ at: t.axis.labels[i] })} />}
-        <BarChart svg={svg} title={out.title} bars={bars} unit={t?.unit ?? out.columns!.cols.find((c) => c.id === out.columns!.sort)?.unit ?? { k: 'num' }} scale={scale} at={at?.period === p ? at.row : null} onAt={t ? (row) => onAt?.({ row, period: p }) : undefined} />
+        <BarChart svg={svg} title={out.title} bars={bars} unit={t?.unit ?? out.columns!.cols.find((c) => c.id === (out.columns!.bar ?? out.columns!.sort))?.unit ?? { k: 'num' }} scale={scale} at={at?.period === p ? at.row : null} onAt={t ? (row) => onAt?.({ row, period: p }) : undefined} />
       </>
     );
   }

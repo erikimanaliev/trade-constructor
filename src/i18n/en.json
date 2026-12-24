@@ -4186,5 +4186,6 @@
  "Лафея": "Lafay",
  "Учитывает вес товара и общий баланс страны": "Takes into account the weight of the product and the country's overall balance",
  "Проще: доля товара в экспорте минус его доля в импорте": "Simpler: the share of a product in exports minus its share in imports",
- "Индекс {0} {1}{2}, {3}": "{0} index {1}{2}, {3}"
+ "Индекс {0} {1}{2}, {3}": "{0} index {1}{2}, {3}",
+ "Дольше года": "Longer than a year"
 }
