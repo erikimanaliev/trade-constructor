@@ -21,9 +21,9 @@ const FILES: { id: Kind; label: string; what: string; icon: IconName }[] = [
   { id: 'bib', label: 'BibTeX', what: 'Источники и литература', icon: 'file' },
 ];
 const CODE: typeof FILES = [
-  { id: 'py', label: 'Код Python', what: 'Повторяет расчёт в statsmodels', icon: 'code' },
-  { id: 'r', label: 'Код R', what: 'Повторяет расчёт в fixest', icon: 'code' },
-  { id: 'stata', label: 'Код Stata', what: 'Повторяет расчёт в reghdfe и ppmlhdfe', icon: 'code' },
+  { id: 'py', label: 'Код Python', what: 'Читает CSV с этой страницы и повторяет модель', icon: 'code' },
+  { id: 'r', label: 'Код R', what: 'То же в R: lm, sandwich, fixest', icon: 'code' },
+  { id: 'stata', label: 'Код Stata', what: 'То же в Stata. Запуском этот код не проверен', icon: 'code' },
 ];
 
 export function Actions({ recipe, out, undo, redo, canUndo, canRedo }: { recipe: Recipe; out: Outcome | null; undo(): void; redo(): void; canUndo: boolean; canRedo: boolean }) {
@@ -100,7 +100,7 @@ function Save({ recipe, out }: { recipe: Recipe; out: Outcome | null }) {
       setBusy(null);
     }
   };
-  const list = out?.model ? [...FILES, ...CODE] : FILES;
+  const list = out?.model ? [...FILES, ...CODE.filter((x) => out.model!.code[x.id as 'py'])] : FILES;
   return (
     <>
       <button ref={ref} type="button" className="btn btn-main" disabled={!out} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
