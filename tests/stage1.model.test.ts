@@ -32,6 +32,18 @@ describe('«не доказано» не подменено на «нет»', ()
     expect(s).toMatch(/Перелом не доказан/);
     expect(s).not.toMatch(/не видно|можно считать/);
   });
+  test('перелом, который видит тест, но не видят критерии, назван спорным', async () => {
+    // Ряд с памятью и без перелома: устойчивые ошибки занижены, и тест ошибается
+    const r = rand(37);
+    let e = 0;
+    const m = Array.from({ length: 120 }, () => 20_000 * Math.exp((e = 0.4 * e + 0.1 * r())));
+    const file: Record<string, unknown> = { 'cbr/trade.json': { from: '2013-01', x: m, m } };
+    const s: Store = { json: async <T,>(p: string) => file[p] as T, parquet: async () => ({}), has: async (p) => p in file };
+    const o = await runModel(s, { data: 'series', task: 'break', sample: { years: [2013, 2022] }, cols: [{ y: { v: 'cbr.m', ln: true }, x: [], method: 'ols', fe: [], se: 'hac' }] });
+    expect(o.model!.tests[0].p!).toBeLessThan(0.05);
+    expect(o.say[0]).toMatch(/^Перелом под вопросом: тест указывает на/);
+    expect([...o.say, ...o.model!.tests.map((t) => t.say)].join(' ')).not.toMatch(/Перелом есть|один перелом есть/);
+  });
   test('связь Грейнджера и остатки системы', async () => {
     const s = await run('granger');
     expect(s).toMatch(/Не доказано, что/);

@@ -20,7 +20,7 @@
     "1990",
     "2025"
    ],
-   "records": 231563,
+   "records": 231459,
    "enabled": true
   },
   "comtrade": {
@@ -39,10 +39,10 @@
    "checked": "2026-12-24",
    "next": "2027-01-02",
    "period": [
-    "2012-01",
+    "1997-01",
     "2026-11"
    ],
-   "records": 2252,
+   "records": 3909,
    "enabled": true
   },
   "cbr-settlement": {
@@ -61,10 +61,10 @@
    "checked": "2026-12-24",
    "next": "2027-01-23",
    "period": [
-    "2012-01",
+    "1997-01",
     "2026-10"
    ],
-   "records": 356,
+   "records": 716,
    "enabled": true
   },
   "gravity": {

@@ -104,7 +104,7 @@ function Who({ value, onChange, onDone, world = true, only }: { value: string; o
 
 const whoText = (who: string) => (who === 'this' ? 'Из отбора' : big(countryWord(who)));
 
-function TradeRows({ b, set }: { b: TradeBlock; set(p: Partial<TradeBlock>): void }) {
+function TradeRows({ b, long, set }: { b: TradeBlock; long?: boolean; set(p: Partial<TradeBlock>): void }) {
   const mutual = b.who !== 'this';
   return (
     <>
@@ -130,7 +130,7 @@ function TradeRows({ b, set }: { b: TradeBlock; set(p: Partial<TradeBlock>): voi
         )}
       </Setting>
       <Setting label="Товары" value={goodsText(b.products, b.exceptProducts)} width={440}>
-        {(close) => <Products only={b.products} except={b.exceptProducts} onChange={(products, exceptProducts) => set({ products, exceptProducts })} onDone={close} />}
+        {(close) => <Products long={long} only={b.products} except={b.exceptProducts} onChange={(products, exceptProducts) => set({ products, exceptProducts })} onDone={close} />}
       </Setting>
       <Setting label="Разбивка" value={big(BY[b.by].n)}>
         {(close) => <List label="Разбивка" value={b.by} options={(['total', 'partner', 'product'] as const).map((id) => ({ id, label: big(BY[id].n), what: BY[id].what }))} onPick={(by) => (set({ by }), close())} />}
@@ -195,6 +195,8 @@ function ReportedRows({ b, set }: { b: ReportedBlock; set(p: Partial<ReportedBlo
 
 interface Props {
   b: Block;
+  /** Расчёт идёт по длинному ряду: товары в кодах 1992 года */
+  long?: boolean;
   macro?: MacroIndex | null;
   open: boolean;
   onOpen(): void;
@@ -207,10 +209,10 @@ interface Props {
 }
 
 /** Карточка блока: буква, что внутри, и настройки по нажатию. */
-export function BlockCard({ b, macro, open, onOpen, onChange, onRemove, check, fault, others }: Props) {
+export function BlockCard({ b, long, macro, open, onOpen, onChange, onRemove, check, fault, others }: Props) {
   const set = (p: Partial<Block>, tag?: string) => onChange({ ...b, ...p } as Block, tag && `${b.id}.${tag}`);
   let rows: ReactNode = null;
-  if (b.kind === 'trade') rows = <TradeRows b={b} set={set} />;
+  if (b.kind === 'trade') rows = <TradeRows b={b} long={long} set={set} />;
   else if (b.kind === 'reported') rows = <ReportedRows b={b} set={set} />;
   else if (b.kind === 'macro')
     rows = (

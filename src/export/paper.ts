@@ -34,7 +34,7 @@ export interface Paper {
 export const LEVEL_SAY = { info: 'К сведению', warn: 'Осторожно', stop: 'Вывод делать нельзя' };
 
 export function paperOf(o: Outcome, recipe: Recipe, meta: ExportMeta, run?: SheetRun): Paper {
-  const sources = sourceLines(o.sources, meta.passports, seriesCodes(recipe, run?.blocks));
+  const sources = sourceLines(o.sources, meta.passports, seriesCodes(recipe, run?.blocks), o.long);
   return {
     ...(run ? { expr: print(run.root) } : {}),
     blocks: run ? blockLines(run, meta) : [],

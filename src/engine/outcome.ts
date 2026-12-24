@@ -1,3 +1,4 @@
+import type { Swap } from './swap';
 import type { Axis, Dimension, Gap } from './data/grid';
 import type { F } from './formula';
 import type { Unit } from './unit';
@@ -9,6 +10,8 @@ export interface Note {
   /** Одна мысль в нескольких словах */
   title: string;
   text: string;
+  /** Чем заменить слабое место: кнопки рядом с предупреждением */
+  swap?: Swap[];
 }
 
 export interface Row {
@@ -136,6 +139,8 @@ export interface Outcome {
   notes: Note[];
   steps: { data: StepInfo; filter: StepInfo; calc: StepInfo; view: StepInfo };
   sources: SourceId[];
+  /** Посчитано по длинному ряду BACI, в кодах 1992 года */
+  long?: boolean;
   method: Method;
   bands?: Band[];
   gaps: Gap[];

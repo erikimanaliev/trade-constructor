@@ -74,7 +74,10 @@ BROKEN_YEARS = {2019}
 BROKEN = {("MDA", 2013)}
 # Фактическая пошлина России за два года не сходится с самим WITS: 5,2 вместо 7,3 % в 2010, 3,1 вместо 4,5 % в 2015.
 APPLIED = ("TM.TAX.MRCH.WM.AR.ZS", "TM.TAX.MRCH.SM.AR.ZS")
-BROKEN_APPLIED = {("RUS", 2010), ("RUS", 2015)}
+# У Узбекистана в 2015 ставка прыгнула до 8,7 % между 6,8 и 2,6, льготы почти исчезли.
+BROKEN_APPLIED = {("RUS", 2010), ("RUS", 2015), ("UZB", 2015)}
+# Бывшие республики СССР, кроме Балтии: с начала 1990-х торгуют между собой без пошлин, поэтому льготы у них есть всегда
+FREE_TRADE = "RUS KAZ BLR KGZ ARM TJK UZB MDA UKR AZE GEO TKM".split()
 
 # Как Всемирный банк называет страны, у которых в ответе нет кода ISO3
 NAMES = {"Taiwan, China": "TWN", "Cook Islands": "COK", "Anguilla": "AIA", "Niue": "NIU", "Kosovo": "XKX"}
@@ -108,11 +111,14 @@ def lost_preferences(mfn: dict, applied: dict) -> set[tuple[str, int]]:
 
     Так у Казахстана в 2015 году: в расчёт не попал ввоз из России и Беларуси. Льгота в этот год меньше 45 % от
     меньшей из соседних, а соседние не дальше четырёх лет друг от друга и обе больше одного пункта. Аргументы это
-    {страна: {год: ставка}}, средние с весами.
+    {страна: {год: ставка}}, средние с весами. У бывших республик СССР, кроме Балтии, льготы ровно ноль это тоже ошибка.
     """
     out = set()
     for iso, row in applied.items():
         gap = {y: mfn[iso][y] - v for y, v in row.items() if y in mfn.get(iso, {})}
+        if iso in FREE_TRADE:
+            out |= {(iso, y) for y, g in gap.items() if g < 0.005}
+            gap = {y: g for y, g in gap.items() if g >= 0.005}
         years = sorted(gap)
         for a, y, b in zip(years, years[1:], years[2:]):
             low = min(gap[a], gap[b])

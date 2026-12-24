@@ -1,3 +1,4 @@
+import type { Swap } from '../swap';
 import { parquetRead } from 'hyparquet';
 import { compressors } from 'hyparquet-compressors';
 
@@ -53,6 +54,8 @@ export class NotAvailable extends Error {
     readonly what: string,
     /** Что поменять, чтобы расчёт получился */
     readonly hint = '',
+    /** Готовая замена одним нажатием */
+    readonly swap: Swap[] = [],
   ) {
     super(hint ? `${what} ${hint}` : what);
     this.name = 'NotAvailable';

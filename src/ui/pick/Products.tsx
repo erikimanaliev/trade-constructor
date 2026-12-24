@@ -1,6 +1,6 @@
 import { useDeferredValue, useMemo, useState } from 'react';
 import { count } from '@/engine/format';
-import { BROADS, CHAPTERS, HEADINGS, productLabel } from '@/engine/refs';
+import { BROADS, CHAPTERS, HEADINGS, LONG_HEADINGS, productLabel } from '@/engine/refs';
 import { useNames6 } from '../data';
 import { Icon } from '../icons';
 import { Segmented } from '../Segmented';
@@ -16,6 +16,8 @@ interface Props {
   deepest?: 2 | 4 | 6;
   single?: boolean;
   max?: number;
+  /** Коды длинного ряда: справочник 1992 года */
+  long?: boolean;
 }
 
 interface Node {
@@ -26,10 +28,10 @@ interface Node {
 }
 
 const chaptersOf = (b: string) => CHAPTERS.filter((c) => c.broad === b);
-const headingsOf = (c: string) => HEADINGS.filter((h) => h.code.startsWith(c));
 
 /** Товары: десять крупных групп, внутри группы ТН ВЭД, внутри позиции и субпозиции. Идём вглубь, как по папкам. */
-export function Products({ only, except, onChange, onDone, deepest = 6, single, max = 12 }: Props) {
+export function Products({ only, except, onChange, onDone, deepest = 6, single, max = 12, long }: Props) {
+  const headings = long ? LONG_HEADINGS : HEADINGS;
   const [mode, setMode] = useState<'only' | 'except'>(except.length && !only.length ? 'except' : 'only');
   const [path, setPath] = useState<string[]>([]);
   const [q, setQ] = useState('');
@@ -52,13 +54,16 @@ export function Products({ only, except, onChange, onDone, deepest = 6, single, 
   };
 
   const rows: Node[] | null = useMemo(() => {
+    const headingsOf = (c: string) => headings.filter((h) => h.code.startsWith(c));
+    // У части кодов 1992 года своего названия на сайте нет: показываем название всей позиции
+    const sixOf = (h: string) => (headings.find((x) => x.code === h)?.six ?? []).map((id) => ({ id, name: names6?.h6[id]?.[0] ?? productLabel(h) }));
     if (query) {
       const hit = (id: string, name: string) => norm(name).includes(query) || (id.startsWith(query) && /^\d+$/.test(query));
-      const six = /^\d{6}$/.test(query) && names6?.h6[query] ? [{ id: query, name: names6.h6[query][0] }] : [];
+      const six = /^\d{6}$/.test(query) && names6 ? sixOf(query.slice(0, 4)).filter((x) => x.id === query) : [];
       return [
         ...BROADS.filter((b) => hit('', b.name)).map((b) => ({ id: `b:${b.id}`, name: b.name })),
         ...CHAPTERS.filter((c) => hit(c.code, c.name)),
-        ...(deepest >= 4 ? HEADINGS.filter((h) => hit(h.code, h.name)) : []),
+        ...(deepest >= 4 ? headings.filter((h) => hit(h.code, h.name)) : []),
       ]
         .map((x) => ('code' in x ? { id: x.code, name: x.name } : x))
         .concat(deepest >= 6 ? six : [])
@@ -68,10 +73,8 @@ export function Products({ only, except, onChange, onDone, deepest = 6, single, 
     if (at.startsWith('b:')) return chaptersOf(at.slice(2)).map((c) => ({ id: c.code, name: c.name, inside: deepest >= 4 ? count(headingsOf(c.code).length, 'позиция', 'позиции', 'позиций') : undefined }));
     if (at.length === 2) return headingsOf(at).map((h) => ({ id: h.code, name: h.name, inside: deepest >= 6 ? 'подробнее' : undefined }));
     if (names6 === undefined) return null;
-    return Object.entries(names6?.h6 ?? {})
-      .filter(([k]) => k.startsWith(at))
-      .map(([id, [name]]) => ({ id, name }));
-  }, [query, at, names6, deepest]);
+    return sixOf(at);
+  }, [query, at, names6, deepest, headings]);
 
   return (
     <div className="picker" {...nav}>

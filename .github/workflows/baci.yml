@@ -44,7 +44,7 @@ jobs:
           cache-dependency-path: pipeline/requirements.txt
       - run: pip install -q -r pipeline/requirements.txt
 
-      # Два архива по гигабайту, около десяти минут. Нужно 12 ГБ диска и 6 ГБ памяти
+      # Три архива, 4,5 ГБ, около двадцати минут. Нужно 12 ГБ диска и 10 ГБ памяти
       - name: Скачать, проверить, сравнить с прежним
         id: check
         env:
@@ -64,7 +64,7 @@ jobs:
           tag="baci-$version"
           n=1
           while gh release view "$tag" > /dev/null 2>&1; do n=$((n + 1)); tag="baci-$version-$n"; done
-          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf "build/$tag.tar" -C build/baci c f w meta.json
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf "build/$tag.tar" -C build/baci c f long w meta.json
           gh release create "$tag" "build/$tag.tar" --title "BACI $version, куски для сайта" --notes "Торговля стран мира из базы BACI (CEPII), версия $version, лицензия Etalab Open Licence 2.0: https://www.cepii.fr/CEPII/en/bdd_modele/bdd_modele_item.asp?id=37. Данные нарезаны и сложены скриптом pipeline/baci.py, состав файлов описан в docs/architecture.md. Отсюда архив берёт публикация сайта."
           python pipeline/baci.py --point "build/$tag.tar" --tag "$tag"
           echo "message=BACI: новая сборка $tag" >> "$GITHUB_OUTPUT"

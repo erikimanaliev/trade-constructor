@@ -17,7 +17,7 @@ export interface Passports {
   /** data/sources.json */
   sources: Record<string, Passport>;
   /** baci/meta.json */
-  baci?: { version: string; hs: string; years: [number, number]; released?: string; built?: string };
+  baci?: { version: string; hs: string; years: [number, number]; released?: string; built?: string; long?: { hs: string; years: [number, number] } };
   /** Названия показателей Всемирного банка по коду */
   macro?: Record<string, string>;
 }
@@ -140,12 +140,12 @@ export interface SourceLine extends Card {
   checked: string;
 }
 
-/** Источники расчёта с версиями и датами. */
-export function sourceLines(ids: SourceId[], p: Passports, codes: string[] = []): SourceLine[] {
+/** Источники расчёта с версиями и датами. long: расчёт шёл по длинному ряду BACI */
+export function sourceLines(ids: SourceId[], p: Passports, codes: string[] = [], long = false): SourceLine[] {
   return ids.flatMap((id): SourceLine[] => {
     const card = CARDS[id];
     if (id === 'baci') {
-      const m = p.baci;
+      const m = p.baci && { ...p.baci, ...(long ? p.baci.long : {}) };
       return [{ ...card, version: m ? `версия ${m.version}, ${m.hs}` : '', period: m ? m.years.join('–') : '', checked: '' }];
     }
     const keys: [string, string][] = id === 'cbr' ? CBR.filter(([re]) => !codes.length || codes.some((c) => re.test(c))).map(([, k, name]) => [k, name]) : [[id, '']];

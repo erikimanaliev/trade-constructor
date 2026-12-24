@@ -103,6 +103,7 @@ class Parse(unittest.TestCase):
     def test_lost_preferences(self):
         mfn = {"KAZ": {2014: 6.58, 2015: 5.62, 2016: 5.39}, "CHN": {2014: 5, 2015: 5, 2016: 5}, "CHL": {2005: 6, 2010: 6, 2015: 6}}
         applied = {"KAZ": {2014: 3.46, 2015: 4.85, 2016: 2.55}, "CHN": {2014: 4.5, 2015: 5, 2016: 4.4}, "CHL": {2005: 1, 2010: 6, 2015: 1}}
+        self.assertEqual(lost_preferences({"KGZ": {2003: 4.31, 2006: 3.91}, "USA": {2003: 2}}, {"KGZ": {2003: 4.31, 2006: 1.18}, "USA": {2003: 2}}), {("KGZ", 2003)})
         self.assertEqual(lost_preferences(mfn, applied), {("KAZ", 2015)})  # у Китая льготы малы, у Чили соседние годы далеко
 
 

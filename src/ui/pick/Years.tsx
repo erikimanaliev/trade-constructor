@@ -1,4 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { MAIN_FROM } from '@/engine/long';
 import { Icon } from '../icons';
 
 interface Props {
@@ -97,6 +98,11 @@ export function Years({ value, range, onChange, single, min = 1, mirror = [] }: 
           <button type="button" className="chip" aria-pressed={a === from && b === to} onClick={() => onChange([from, to])}>
             Все годы
           </button>
+          {from < MAIN_FROM && MAIN_FROM < to && (
+            <button type="button" className="chip" aria-pressed={a === MAIN_FROM && b === to} onClick={() => onChange([MAIN_FROM, to])}>
+              {`С ${MAIN_FROM} года`}
+            </button>
+          )}
           {[10, 5].map(
             (n) =>
               n >= min &&

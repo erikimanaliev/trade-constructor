@@ -1,6 +1,9 @@
-"""BACI (CEPII): годовая торговля в кодах ГС 2012 на уровне шести знаков.
+"""BACI (CEPII): годовая торговля стран на уровне шести знаков.
 
-Архив весит больше гигабайта, в браузер его не отдать. Скрипт режет его на куски под запросы конструктора.
+Рядов два. Основной в кодах ГС 2012, с 2012 года. Длинный в кодах ГС 1992, с 1995 года, лежит рядом в папке long и устроен
+так же. Их нигде не склеиваем: CEPII сводит отчёты стран для каждой версии кодов заново, и числа за один год чуть разные.
+
+Архивы весят больше гигабайта, в браузер их не отдать. Скрипт режет их на куски под запросы конструктора.
 Куски лежат одним файлом в релизе репозитория, публикация раскладывает их рядом с сайтом.
 
 По расписанию работает update(): если вышла новая версия, собирает куски в build/baci. Дальше baci.yml кладёт их в релиз
@@ -23,6 +26,7 @@ import tarfile
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import Iterator, NamedTuple
 
 import duckdb
 import numpy as np
@@ -39,8 +43,32 @@ BUILD = ROOT / "build"
 # Насколько может измениться закрытый год при выходе новой версии. Между 202501 и 202601 мировой итог сдвинулся
 # не больше чем на 0,5 %, итоги наших стран не больше чем на 23 % (импорт Киргизии), сильнее 40 % изменилось одно число из 3700
 WORLD_SHIFT, COUNTRY_SHIFT = 0.03, 0.4
-# В версии 202601 142 млн строк, в 202501 было 130 млн
+# В версии 202601 142 млн строк, в 202501 было 130 млн. В длинном ряду 270 млн
 FEW_ROWS = 100_000_000
+
+
+class Edition(NamedTuple):
+    """Ряд BACI в одной версии кодов."""
+
+    hs: str
+    name: str
+    base: int
+    folder: str
+    """Где лежат куски внутри сборки"""
+    codes: str
+    """Справочник товаров в pipeline/refs"""
+    low: float
+    """Меньше стольких миллиардов долларов мировая торговля за год быть не может"""
+
+
+MAIN = Edition("HS12", "HS2012", BASE_YEAR, "", "hs12_codes.csv", 12_000)
+LONG = Edition("HS92", "HS1992", 1995, "long", "hs92_codes.csv", 4_000)
+# Статистические территории, которых больше нет, продолжаем их преемниками. Годы старого и нового кода не пересекаются.
+# 58 Бельгия с Люксембургом (до 1998), 711 Южноафриканский таможенный союз (до 1999), 736 Судан вместе с Южным (до 2011),
+# 891 Сербия и Черногория (до 2005), 530 Нидерландские Антилы (до 2010)
+HEIRS = {58: 56, 711: 710, 736: 729, 891: 688, 530: 531}
+# «Прочие острова США в Тихом океане» и «ЕАСТ, прочие»: не страны, вместе меньше 0,01 % мировой торговли
+NOWHERE = (849, 697)
 
 
 def latest_version() -> str:
@@ -66,32 +94,44 @@ def countries() -> dict[int, str]:
         return {int(r["code"]): r["iso3"] for r in csv.DictReader(f)}
 
 
-def rows_from(url: str, hs: str, work: Path) -> str:
-    """Скачивает архив CEPII и отдаёт SQL, который читает из него строки t,i,j,k,v,q."""
+def yearly(url: str, hs: str, work: Path) -> Iterator[str]:
+    """Скачивает архив CEPII и год за годом отдаёт SQL со строками t,i,j,k,v,q. На диске всегда распакован только один год."""
     zipped = work / f"{hs}.zip"
     download(url.format(hs=hs), zipped)
     with zipfile.ZipFile(zipped) as z:
-        names = [n for n in z.namelist() if re.search(rf"BACI_{hs}_Y\d{{4}}_V\w+\.csv$", n)]
+        names = sorted(n for n in z.namelist() if re.search(rf"BACI_{hs}_Y\d{{4}}_V\w+\.csv$", n))
         ensure(len(names) >= 7, f"в архиве BACI {hs} всего {len(names)} годовых файлов")
         for n in names:
-            with z.open(n) as s, open(work / Path(n).name, "wb") as d:
+            path = work / Path(n).name
+            with z.open(n) as s, open(path, "wb") as d:
                 shutil.copyfileobj(s, d, 1 << 22)
+            yield (
+                "select t,i,j,k,try_cast(trim(v) as decimal(18,3)) v,try_cast(trim(q) as decimal(18,3)) q "
+                f"from read_csv('{path}',header=true,"
+                "columns={'t':'INTEGER','i':'INTEGER','j':'INTEGER','k':'VARCHAR','v':'VARCHAR','q':'VARCHAR'})"
+            )
+            path.unlink()
     zipped.unlink()
-    return (
-        "select t,i,j,k,try_cast(trim(v) as decimal(18,3)) v,try_cast(trim(q) as decimal(18,3)) q "
-        f"from read_csv('{work}/BACI_{hs}_Y*.csv',header=true,"
-        "columns={'t':'INTEGER','i':'INTEGER','j':'INTEGER','k':'VARCHAR','v':'VARCHAR','q':'VARCHAR'})"
-    )
 
 
-def load(con: duckdb.DuckDBPyConnection, src: str) -> None:
+def load(con: duckdb.DuckDBPyConnection, parts: Iterator[str], base: int = BASE_YEAR) -> None:
     """В архиве у чисел три знака после запятой. Складываем их точно, иначе округление сумм зависит от порядка строк."""
-    con.execute(
-        f"""create table b as
-        select (t-{BASE_YEAR})::utinyint t, i::usmallint i, j::usmallint j, k::integer k,
-               (k::integer//10000)::utinyint h, v, q
-        from ({src}) where v is not null"""
-    )
+    con.execute("create or replace table b (t utinyint, i usmallint, j usmallint, k integer, h utinyint, v decimal(18,3), q decimal(18,3))")
+    for src in parts:
+        con.execute(f"insert into b select t-{base}, i, j, k::integer, k::integer//10000, v, q from ({src}) where v is not null")
+
+
+def succeed(con) -> None:
+    """Длинный ряд: прежние территории записываем на преемников, а то, что не страна, убираем."""
+    heir = lambda c: f"(case {c} {' '.join(f'when {a} then {b}' for a, b in HEIRS.items())} else {c} end)::usmallint"
+    both = con.execute(
+        f"""select count(*) from (select t, {heir('c')} n, count(distinct c) from
+        (select distinct t, i c from b union select distinct t, j from b) group by all having count(distinct c)>1)"""
+    ).fetchone()[0]
+    ensure(both == 0, "в длинном ряду старый и новый код одной страны встретились в одном году")
+    lost, all_ = con.execute(f"select sum(v) filter(where i in {NOWHERE} or j in {NOWHERE}), sum(v) from b").fetchone()
+    ensure((lost or 0) <= all_ / 10_000, "в длинном ряду слишком много торговли с территориями, которых нет в списке стран")
+    con.execute(f"create or replace table b as select t, {heir('i')} i, {heir('j')} j, k, h, v, q from b where i not in {NOWHERE} and j not in {NOWHERE}")
 
 
 def put(con, sql: str, path: Path) -> None:
@@ -139,16 +179,16 @@ def broad_case(broad: list[dict]) -> str:
     return f"(case {whens} end)::utinyint"
 
 
-def world(con, out: Path, years: list[int], broad: list[dict]) -> int:
+def world(con, out: Path, years: list[int], broad: list[dict], base: int = BASE_YEAR) -> int:
     put(con, "select k,t,sum(v)::float v from b group by all order by k,t", out / "w" / "products.parquet")
     put(con, "select i,h,t,sum(v)::float v from b group by all order by h,i,t", out / "w" / "exporters-hs2.parquet")
     put(con, "select j,h,t,sum(v)::float v from b group by all order by h,j,t", out / "w" / "importers-hs2.parquet")
     for y in years:
-        put(con, f"select i,j,{broad_case(broad)} g,sum(v)::float v from b where t={y - BASE_YEAR} group by all order by i,j,g", out / "w" / "matrix" / f"{y}.parquet")
+        put(con, f"select i,j,{broad_case(broad)} g,sum(v)::float v from b where t={y - base} group by all order by i,j,g", out / "w" / "matrix" / f"{y}.parquet")
     return 3 + len(years)
 
 
-def everyone(con, out: Path, names: dict[int, str], years: list[int], broad: list[dict]) -> int:
+def everyone(con, out: Path, names: dict[int, str], years: list[int], broad: list[dict], base: int = BASE_YEAR) -> int:
     """Все страны мира: товары по четырём знакам и партнёры по укрупнённым группам. Хватает для RCA, сложности и доли на рынке."""
     con.execute(
         """create or replace temp table c4 as
@@ -164,7 +204,7 @@ def everyone(con, out: Path, names: dict[int, str], years: list[int], broad: lis
         ) group by all"""
     )
     for y in years:
-        put(con, f"select c,k4 k,x::float x,m::float m from c4 where t={y - BASE_YEAR} order by c,k", out / "w" / "hs4" / f"{y}.parquet")
+        put(con, f"select c,k4 k,x::float x,m::float m from c4 where t={y - base} order by c,k", out / "w" / "hs4" / f"{y}.parquet")
     have = [r[0] for r in con.execute("select distinct c from c4 order by 1").fetchall()]
     for c in have:
         put(con, f"select k4 k,t,x::float x,m::float m from c4 where c={c} order by k,t", out / "c" / names[c] / "products.parquet")
@@ -202,7 +242,7 @@ def complexity(x: np.ndarray, rows: np.ndarray, cols: np.ndarray) -> np.ndarray:
     return out
 
 
-def panel(con, out: Path, years: list[int], names: dict[int, str]) -> int:
+def panel(con, out: Path, years: list[int], names: dict[int, str], base: int = BASE_YEAR) -> int:
     """Одна строка на страну и год: объёмы и индексы для панельных моделей. Определения расписаны в docs/data.md."""
     con.execute("create or replace temp table px as select c,p,t,sum(x) x,sum(m) m from cp group by all")
     con.execute("create or replace temp table wk as select k4,t,sum(x) w from c4 group by all having sum(x)>0")
@@ -231,7 +271,7 @@ def panel(con, out: Path, years: list[int], names: dict[int, str]) -> int:
     people = read_json(DATA / "wb" / "SP.POP.TOTL.json")
     con.execute("create or replace temp table eci (c usmallint, t utinyint, eci double)")
     for y in years:
-        t = y - BASE_YEAR
+        t = y - base
         got = con.execute(f"select c,k4,x::double x from c4 where t={t} and x>0 order by c,k4").fetchnumpy()
         cs, ci = np.unique(got["c"], return_inverse=True)
         ks, ki = np.unique(got["k4"], return_inverse=True)
@@ -261,16 +301,18 @@ def panel(con, out: Path, years: list[int], names: dict[int, str]) -> int:
     return 1
 
 
-def other_codes(con, src: str, out: Path, focus: dict[int, str]) -> int:
+def other_codes(con, parts: Iterator[str], out: Path, focus: dict[int, str]) -> int:
     """Итоги тех же пар стран в BACI на кодах ГС 2017. По ним видно, насколько цифра зависит от версии кодов."""
-    con.execute(f"create or replace temp table alt as select (t-{BASE_YEAR})::utinyint t,i::integer i,j::integer j,sum(v) v from ({src}) group by all")
+    con.execute("create or replace temp table alt (t utinyint, i integer, j integer, v decimal(38,3))")
+    for src in parts:
+        con.execute(f"insert into alt select t-{BASE_YEAR},i,j,sum(v) from ({src}) group by all")
     for code, iso in focus.items():
         for flow, me, other in (("x", "i", "j"), ("m", "j", "i")):
             put(con, f"select {other}::usmallint p,t,round(v)::integer v from alt where {me}={code} and v>=0.5 order by p,t", out / "f" / iso / flow / "partners-hs17.parquet")
     return 2 * len(focus)
 
 
-def validate(con, years: list[int], focus: dict[int, str], names: dict[int, str]) -> dict:
+def validate(con, years: list[int], focus: dict[int, str], names: dict[int, str], ed: Edition = MAIN) -> dict:
     """Сломанную выгрузку отсекаем здесь: сайт останется на прошлой версии."""
     rows, negative, own = con.execute("select count(*), count(*) filter(where v<0), count(*) filter(where i=j) from b").fetchone()
     ensure(rows > FEW_ROWS, f"в BACI всего {money(rows)} строк, обычно больше 100 млн")
@@ -281,21 +323,21 @@ def validate(con, years: list[int], focus: dict[int, str], names: dict[int, str]
     ensure(twice == 0, f"в BACI {money(twice)} повторяющихся строк")
     codes = {r[0] for r in con.execute("select distinct i from b union select distinct j from b").fetchall()}
     ensure(codes <= set(names), f"в BACI новые коды стран: {sorted(codes - set(names))}. Добавьте их в pipeline/refs/countries.csv")
-    with open(REFS / "hs12_codes.csv", encoding="utf-8", newline="") as f:
+    with open(REFS / ed.codes, encoding="utf-8", newline="") as f:
         goods = {int(r["code"]) for r in csv.DictReader(f)}
     strange = {r[0] for r in con.execute("select distinct k from b").fetchall()} - goods
-    ensure(not strange, f"в BACI товары, которых нет в справочнике: {sorted(strange)[:10]}. Добавьте их в pipeline/refs/hs12_codes.csv")
-    ensure(years == list(range(BASE_YEAR, years[-1] + 1)), f"годы идут с пропуском: {years}")
-    totals = {y + BASE_YEAR: v for y, v in con.execute("select t, sum(v)/1e6 from b group by t order by t").fetchall()}
+    ensure(not strange, f"в BACI товары, которых нет в справочнике: {sorted(strange)[:10]}. Добавьте их в pipeline/refs/{ed.codes}")
+    ensure(years == list(range(ed.base, years[-1] + 1)), f"годы идут с пропуском: {years}")
+    totals = {y + ed.base: v for y, v in con.execute("select t, sum(v)/1e6 from b group by t order by t").fetchall()}
     for y, v in totals.items():
-        ensure(12_000 < v < 45_000, f"мировая торговля за {y} год {money(v)} млрд $, такого не бывает")
-    have = {r[0] for r in con.execute(f"select distinct i from b where t={years[-1] - BASE_YEAR}").fetchall()}
+        ensure(ed.low < v < 45_000, f"мировая торговля за {y} год {money(v)} млрд $, такого не бывает")
+    have = {r[0] for r in con.execute(f"select distinct i from b where t={years[-1] - ed.base}").fetchall()}
     lost = [iso for c, iso in focus.items() if c not in have]
     ensure(not lost, f"в последнем году нет экспорта стран: {', '.join(lost)}")
     return {"rows": rows, "worldBn": {str(y): round(v, 1) for y, v in totals.items()}}
 
 
-def compare(con, old: Path, fresh: Path, focus: dict[int, str], names: dict[int, str]) -> None:
+def compare(con, old: Path, fresh: Path, focus: dict[int, str], names: dict[int, str], base: int = BASE_YEAR) -> None:
     """Новая версия против той, что на сайте. Два последних года старой версии CEPII дополняет, остальные меняются слабо."""
     was, now = read_json(old / "meta.json"), read_json(fresh / "meta.json")
     ensure(now["years"][1] >= was["years"][1], f"последний год {now['years'][1]}, на сайте уже есть {was['years'][1]}")
@@ -305,7 +347,7 @@ def compare(con, old: Path, fresh: Path, focus: dict[int, str], names: dict[int,
 
     def sums(folder: Path) -> dict[tuple[int, int, str], float]:
         table = f"read_parquet('{folder}/w/panel.parquet')"
-        return {(c, t + BASE_YEAR, f): v for c, t, x, m in con.execute(f"select c,t,x,m from {table}").fetchall() for f, v in (("экспорт", x), ("импорт", m))}
+        return {(c, t + base, f): v for c, t, x, m in con.execute(f"select c,t,x,m from {table}").fetchall() for f, v in (("экспорт", x), ("импорт", m))}
 
     before, after = sums(old), sums(fresh)
     big = {k: v for k, v in before.items() if k[1] in settled and v >= 1e6}
@@ -315,6 +357,50 @@ def compare(con, old: Path, fresh: Path, focus: dict[int, str], names: dict[int,
     shifted = [k for k in many if k[0] in focus]
     ensure(not shifted, "сильно изменились старые годы: " + "; ".join(f"{names[c]}, {f} {y}: было {before[c, y, f] / 1e6:.1f}, стало {after[c, y, f] / 1e6:.1f} млрд $" for c, y, f in shifted[:6]))
     ensure(len(many) <= len(big) * 0.01, f"старые годы сильно изменились сразу у многих стран: {len(many)} чисел из {len(big)}")
+
+
+THIN = 0.7
+"""Если BACI видит меньше такой доли от торговли страны по данным ВТО, о ранних годах предупреждаем"""
+
+
+def thin(con, focus: dict[int, str], base: int) -> dict:
+    """Годы, за которые в BACI заметно меньше торговли, чем у ВТО: страна ещё не отчитывалась, а партнёры видели не всё."""
+    out: dict = {}
+    for flow, code in (("x", "TX.VAL.MRCH.CD.WT"), ("m", "TM.VAL.MRCH.CD.WT")):
+        wto = read_json(DATA / "wb" / f"{code}.json")
+        for c, t, v in con.execute(f"select c,t,{flow} from panel order by c,t").fetchall():
+            n = t + base - wto["from"]
+            row = wto["v"].get(focus.get(c, ""), [])
+            if n < len(row) and row[n] and v * 1000 < THIN * row[n]:
+                out.setdefault(focus[c], {}).setdefault(flow, {})[str(t + base)] = round(v * 1000 / row[n], 2)
+    return out
+
+
+def cut(con, ed: Edition, url: str, work: Path, fresh: Path, focus: dict[int, str], names: dict[int, str], version: str) -> dict:
+    """Один ряд целиком: загрузить, проверить, нарезать. Возвращает его описание для meta.json."""
+    broad = read_json(REFS / "groups.json")["broad"]
+    load(con, yearly(url, ed.hs, work), ed.base)
+    if ed is LONG:
+        succeed(con)
+    years = [r[0] + ed.base for r in con.execute("select distinct t from b order by 1").fetchall()]
+    facts = validate(con, years, focus, names, ed)
+    out = fresh / ed.folder
+    files = slices(con, out, focus, names) + world(con, out, years, broad, ed.base) + everyone(con, out, names, years, broad, ed.base)
+    files += panel(con, out, years, names, ed.base)
+    if ed is LONG:
+        write_json(out / "thin.json", thin(con, focus, ed.base))
+    return {
+        "version": version,
+        "released": published(url.format(hs=ed.hs)),
+        "hs": ed.name,
+        "years": [years[0], years[-1]],
+        "baseYear": ed.base,
+        "unit": "тыс. долларов США, вес в тоннах",
+        "files": files,
+        "bytes": 0,
+        "built": today(),
+        **facts,
+    }
 
 
 def build(version: str, url: str, out: Path, old: Path | None, memory: str = "10GB") -> None:
@@ -329,36 +415,27 @@ def build(version: str, url: str, out: Path, old: Path | None, memory: str = "10
         work = Path(tmp)
         con = duckdb.connect(str(work / "b.duckdb"))
         con.execute(f"set memory_limit='{memory}'; set temp_directory='{work}/tmp'")
-        load(con, rows_from(url, "HS12", work))
-        for f in work.glob("*.csv"):
-            f.unlink()
-        years = [r[0] + BASE_YEAR for r in con.execute("select distinct t from b order by 1").fetchall()]
-        facts = validate(con, years, focus, names)
 
         # Режем в соседнюю папку и подменяем в самом конце: недоделанных кусков никто не увидит
         fresh = work / "fresh"
-        files = slices(con, fresh, focus, names) + world(con, fresh, years, groups["broad"]) + everyone(con, fresh, names, years, groups["broad"])
-        files += panel(con, fresh, years, names)
-        files += other_codes(con, rows_from(url, "HS17", work), fresh, focus)
-        meta = {
-            "version": version,
-            "released": published(url.format(hs="HS12")),
-            "hs": "HS2012",
-            "years": [years[0], years[-1]],
-            "baseYear": BASE_YEAR,
-            "unit": "тыс. долларов США, вес в тоннах",
-            "files": files,
-            "bytes": sum(f.stat().st_size for f in fresh.rglob("*.parquet")),
-            "built": today(),
-            **facts,
-        }
-        write_json(fresh / "meta.json", meta)
+        size = lambda: sum(f.stat().st_size for f in fresh.rglob("*.parquet"))
+        meta = cut(con, MAIN, url, work, fresh, focus, names, version)
+        meta["files"] += other_codes(con, yearly(url, "HS17", work), fresh, focus)
+        meta["bytes"] = size()
+        long = cut(con, LONG, url, work, fresh, focus, names, version)
+        long["bytes"] = size() - meta["bytes"]
+        ensure(long["years"][1] == meta["years"][1], f"ряды кончаются в разные годы: {long['years'][1]} и {meta['years'][1]}")
+        write_json(fresh / LONG.folder / "meta.json", long)
+        # По этой записи страница узнаёт, что длинный ряд есть и с какого он года
+        write_json(fresh / "meta.json", {**meta, "long": {k: long[k] for k in ("hs", "years", "baseYear", "rows")}})
         if old:
             compare(con, old, fresh, focus, names)
+            if (old / LONG.folder / "meta.json").exists():
+                compare(con, old / LONG.folder, fresh / LONG.folder, focus, names, LONG.base)
         if out.exists():
             os.rename(out, work / "replaced")
         os.rename(fresh, out)
-        print(f"BACI {version}: {money(meta['rows'])} строк, {files} файлов, {meta['bytes'] / 1e6:.0f} МБ")
+        print(f"BACI {version}: {money(meta['rows'])} и {money(long['rows'])} строк, {meta['files'] + long['files']} файлов, {(meta['bytes'] + long['bytes']) / 1e6:.0f} МБ")
 
 
 def last_build(pointer: dict) -> Path | None:

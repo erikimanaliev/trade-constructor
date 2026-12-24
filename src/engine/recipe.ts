@@ -74,6 +74,8 @@ export interface Sheet {
   /** Для каких стран считать. Пусто, если в блоках нет 'this' */
   countries: string[];
   years: [number, number];
+  /** Считать по длинному ряду BACI (ГС 1992, с 1995 года). Ставит withYears, если первый год раньше 2012 */
+  long?: boolean;
   blocks: Block[];
   /** Формула ответа */
   expr: string;
@@ -85,6 +87,8 @@ export interface Sheet {
 export interface Params {
   countries: string[];
   years: [number, number];
+  /** Считать по длинному ряду BACI (ГС 1992, с 1995 года). Ставит withYears, если первый год раньше 2012 */
+  long?: boolean;
   flow?: Flow;
   by?: 'total' | 'partner' | 'product';
   level?: Level;
@@ -149,6 +153,8 @@ export interface ModelColumn {
 
 export interface Sample {
   years: [number, number];
+  /** Считать по длинному ряду BACI (ГС 1992, с 1995 года). Ставит withYears, если первый год раньше 2012 */
+  long?: boolean;
   /** Пары стран: экспортёры и импортёры, пусто: все */
   from?: string[];
   to?: string[];

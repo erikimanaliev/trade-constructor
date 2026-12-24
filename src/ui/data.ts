@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DATA } from '@/config';
 import { heard, type Reporting } from '@/engine/data/reporting';
+import { MAIN_FROM } from '@/engine/long';
+import type { Swap } from '@/engine/swap';
 import { toldAll } from '@/i18n/data';
 import { en } from '@/i18n/t';
 
@@ -55,13 +57,26 @@ export interface BaciMeta {
   years: [number, number];
   built: string;
   rows: number;
+  /** Длинный ряд в кодах 1992 года. Его может не быть: тогда сайт работает только с основным */
+  long?: { hs: string; years: [number, number]; rows: number };
 }
 export const useBaci = () => useFile<BaciMeta>('baci/meta.json');
+/** Годы, которые можно выбрать: оба ряда BACI вместе */
+export function useBaciYears(): [number, number] {
+  const m = useBaci();
+  return m ? [m.long?.years[0] ?? m.years[0], m.years[1]] : [2012, 2024];
+}
 
-/** Какие страны сами отчитались за год. Остальные годы собраны по отчётам партнёров. */
-export const useReporting = () => {
+/** Замены, которые можно выполнить: без длинного ряда в данных его не предлагаем */
+export function usePossible(): (list?: Swap[]) => Swap[] {
+  const long = !!useBaci()?.long;
+  return (list = []) => (long ? list : list.filter((s) => !s.long && s.years[0] >= MAIN_FROM));
+}
+
+/** Какие страны сами отчитались за год. Остальные годы собраны по отчётам партнёров. В длинный ряд входят и отчёты в старых кодах. */
+export const useReporting = (long = false) => {
   const r = useFile<Reporting>('refs/reporting.json');
-  return useMemo(() => r && heard(r).years, [r]);
+  return useMemo(() => r && (long ? r : heard(r)).years, [r, long]);
 };
 
 export interface CheckRow {

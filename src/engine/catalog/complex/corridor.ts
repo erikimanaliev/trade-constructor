@@ -65,7 +65,7 @@ async function oneSided(store: Store, vias: string[], dest: string, { before: b,
 }
 
 /** Одна и та же торговля в двух версиях BACI и в отчётах обеих сторон. Называем страны, где числа расходятся сильно. */
-async function disputed(store: Store, vias: string[], origin: string, year: number): Promise<Note[]> {
+async function disputed(store: Store, vias: string[], origin: string, year: number, codes: number): Promise<Note[]> {
   const { baseYear } = await readMeta(store);
   const inBaci = async (path: string) => {
     if (!(await store.has(path))) return NaN;
@@ -95,14 +95,14 @@ async function disputed(store: Store, vias: string[], origin: string, year: numb
   const from = countryLabel(origin, 'g');
   const said = wide.slice(0, 3).map(({ iso, v12, v17, sent, got }) => {
     const parts = [
-      `${usd(v12)} в BACI по кодам 2012 года`,
+      `${usd(v12)} в BACI по кодам ${codes} года`,
       v17 > 0 ? `${usd(v17)} по кодам 2017 года` : '',
       got > 0 ? `${usd(got)} по отчёту самой страны` : '',
       sent > 0 ? `${usd(sent)} по отчёту ${from}` : '',
     ];
     return `${countryLabel(iso)}: ${parts.filter(Boolean).join(', ')}.`;
   });
-  return [warn(`Ввоз из ${from}: источники расходятся`, `Один и тот же ввоз за ${year} год по разным источникам. ${said.join(' ')} В расчёте взяты коды 2012 года. Если вывод держится на такой стране, проверьте его и по остальным источникам.`)];
+  return [warn(`Ввоз из ${from}: источники расходятся`, `Один и тот же ввоз за ${year} год по разным источникам. ${said.join(' ')} В расчёте взяты коды ${codes} года. Если вывод держится на такой стране, проверьте его и по остальным источникам.`)];
 }
 
 export const corridorIndicator: Indicator = {
@@ -215,7 +215,7 @@ export const corridorIndicator: Indicator = {
       notes: [
         warn('Совпадение потоков ещё не реэкспорт', `Таблица показывает, по каким товарам ввоз из ${from} и вывоз ${to} выросли одновременно. Страна могла ввезти товар для себя, а вывезти свой такой же. Доказать реэкспорт можно только документами о происхождении и движении товара.`),
         ...unknown(all, dest, when),
-        ...(await disputed(store, got.map((r) => r.via), origin, a[1])),
+        ...(await disputed(store, got.map((r) => r.via), origin, a[1], p.long ? 1992 : 2012)),
         ...(await oneSided(store, got.map((r) => r.via), dest, when)),
         ...(await preliminary(store, a[1])),
         ...notes,

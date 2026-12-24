@@ -5,6 +5,7 @@ import { connect } from '@/engine/client';
 import type { Explained } from '@/engine/lang/explain';
 import type { Outcome } from '@/engine/outcome';
 import type { Recipe } from '@/engine/recipe';
+import type { Swap } from '@/engine/swap';
 
 export const engine = connect(DATA);
 export const indicator = (id: string) => INDICATOR.get(id);
@@ -20,13 +21,15 @@ export interface Fault {
   len?: number;
   /** Промежуточная формула, в которой ошибка */
   block?: string;
+  /** Чем заменить, чтобы расчёт получился */
+  swap?: Swap[];
 }
 
 /** Ошибка понятными словами: что случилось и что сделать. */
 export function fault(e: unknown): Fault {
-  const x = e as { name?: string; message?: string; at?: number; len?: number; block?: string; what?: string; fix?: string; hint?: string; status?: number; path?: string };
+  const x = e as { name?: string; message?: string; at?: number; len?: number; block?: string; what?: string; fix?: string; hint?: string; swap?: Swap[]; status?: number; path?: string };
   if (typeof x?.status === 'number') return { title: x.status ? 'Файл данных не загрузился' : 'Нет связи с сайтом', text: x.status ? `${x.message}. Попробуйте ещё раз; если не поможет, данные сейчас обновляются.` : 'Проверьте интернет и повторите. Уже загруженные расчёты продолжают работать.' };
-  if (x?.what) return { title: x.what, text: x.fix ?? x.hint ?? '' };
+  if (x?.what) return { title: x.what, text: x.fix ?? x.hint ?? '', swap: x.swap };
   return { title: 'Расчёт не получился', text: x?.message ?? String(e), at: x?.at, len: x?.len, block: x?.block };
 }
 

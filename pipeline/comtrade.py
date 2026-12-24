@@ -14,6 +14,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
+from baci import HEIRS, LONG
 from common import DATA, SourceError, ensure, fetch_json, money, month_range, moved, previous, read_json, today, update_passport, write_json
 
 API = "https://comtradeapi.un.org/public/v1"
@@ -221,23 +222,25 @@ def annual(known: dict[str, str]) -> tuple[list[Table], str]:
 
 
 def reporting() -> dict[str, dict[str, list[int]]]:
-    """Какие страны мира сами отчитались за год. Нужно, чтобы отличать ноль от пропуска.
+    """Какие страны мира сами отчитались за год. Нужно, чтобы отличать ноль от пропуска. С 1995 года, как длинный ряд BACI.
 
     old: кто отчитался только в кодах старше HS2012. CEPII переводит отчёты лишь в более старые коды,
-    поэтому в BACI HS2012 этих отчётов нет."""
+    поэтому в BACI HS2012 этих отчётов нет. В длинный ряд, в кодах 1992 года, входят все."""
     years: dict[str, list[int]] = {}
     late: dict[str, list[int]] = {}
-    for y in range(FIRST_YEAR, int(today()[:4])):
+    for y in range(LONG.base, int(today()[:4])):
         d = call(f"{API}/getDA/C/A/HS?period={y}")
         codes: dict[int, set[str]] = {}
         for r in d.get("data") or []:
-            codes.setdefault(int(r["reporterCode"]), set()).add(r["classificationCode"])
+            # Прежние территории продолжают их преемники, как и в BACI
+            c = int(r["reporterCode"])
+            codes.setdefault(HEIRS.get(c, c), set()).add(r["classificationCode"])
         years[str(y)] = sorted(codes)
-        if only_old := sorted(c for c, used in codes.items() if used <= OLD_CODES):
+        if y >= FIRST_YEAR and (only_old := sorted(c for c, used in codes.items() if used <= OLD_CODES)):
             late[str(y)] = only_old
     old = previous(DATA / "refs" / "reporting.json")
     for y, have in years.items():
-        ensure(int(y) > int(today()[:4]) - 3 or len(have) > 120, f"Comtrade: за {y} год отчиталось только {len(have)} стран")
+        ensure(int(y) > int(today()[:4]) - 3 or len(have) > (120 if int(y) > 1996 else 100), f"Comtrade: за {y} год отчиталось только {len(have)} стран")
         was = set(old["years"].get(y, [])) if old else set()
         ensure(len(was - set(have)) <= 5, f"Comtrade: из списка отчитавшихся за {y} год пропало {len(was - set(have))} стран")
     print("Comtrade, отчитались:", {y: len(v) for y, v in years.items()}, "в старых кодах:", {y: len(v) for y, v in late.items()}, flush=True)

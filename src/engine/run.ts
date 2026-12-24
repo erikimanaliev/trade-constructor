@@ -6,12 +6,13 @@ import { LoadError, NotAvailable, type Store } from './data/store';
 import { capital, count, fmt, NBSP } from './format';
 import { explain, symbolic, type Explained } from './lang/explain';
 import { runModel } from './model';
-import { EMPTY, sheetNotes } from './notes';
+import { EMPTY, offerOnce, sheetNotes } from './notes';
 import type { ColumnsResult, Method, Note, Outcome, StepInfo, TableResult } from './outcome';
 import type { Params, Recipe, Sheet, TradeBlock } from './recipe';
 import { sheetCountries, runSheet } from './sheet';
 import type { SheetRun } from './sheetrun';
 import { countriesPhrase, describeBlock, end, sayTable } from './say';
+import { checkGoods, isLong, longNotes, longStore } from './long';
 import { damageOf, evenOut } from './unseen';
 
 /** Готовый ответ и лист, из которого он получен: по листу объясняются числа и собираются живые формулы Excel. */
@@ -47,8 +48,19 @@ export function indicatorOf(id: string): Indicator {
   return ind;
 }
 
-/** Считает рецепт целиком. */
+/** Считает рецепт целиком: по тому ряду BACI, который в нём записан. */
 export async function runRecipe(store: Store, r: Recipe, progress?: Progress): Promise<Done> {
+  checkGoods(r);
+  if (!isLong(r)) return calculate(store, r, progress);
+  const long = longStore(store);
+  const d = await calculate(long, r, progress);
+  if (!d.outcome.sources.includes('baci')) return d;
+  const notes = [...d.outcome.notes, ...(await longNotes(long, r))];
+  const rank = { stop: 0, warn: 1, info: 2 };
+  return { ...d, outcome: { ...d.outcome, long: true, notes: offerOnce(notes.sort((a, b) => rank[a.level] - rank[b.level])) } };
+}
+
+async function calculate(store: Store, r: Recipe, progress?: Progress): Promise<Done> {
   if (r.mode === 'model') {
     const o = await runModel(store, r.model, progress);
     return { outcome: r.title ? { ...o, title: r.title } : o };
@@ -56,7 +68,7 @@ export async function runRecipe(store: Store, r: Recipe, progress?: Progress): P
   if (r.mode === 'formula') return fromSheet(store, r.sheet, { title: r.title || `Своя формула: ${r.sheet.expr}` }, progress);
   const ind = indicatorOf(r.id);
   const p = paramsOf(ind, r.p);
-  if (ind.sheet) return fromSheet(store, ind.sheet(p), { title: r.title || ind.title(p), ind, p }, progress);
+  if (ind.sheet) return fromSheet(store, { ...ind.sheet(p), ...(p.long ? { long: true } : {}) }, { title: r.title || ind.title(p), ind, p }, progress);
   progress?.('Загружаю данные и считаю');
   const s = await ind.compute!(store, p).catch((e: unknown) => {
     const year = yearMissing(e);

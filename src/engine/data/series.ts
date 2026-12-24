@@ -15,6 +15,8 @@ export interface SeriesInfo {
   source: SourceId;
   /** Как сворачивать месяцы в год: объёмы складывать, цены и ставки усреднять */
   agg: 'sum' | 'mean';
+  /** С какого года есть данные */
+  since: number;
 }
 
 const PERCENT: Unit = { k: 'percent' };
@@ -22,38 +24,38 @@ const TRADE_RU = 'Торговля России';
 const SETTLE = 'Валюта расчётов';
 const RATES = 'Курсы и ставка';
 
-const fx = (cur: string, gen: string, unit: string, digits = 2): SeriesInfo => ({
-  id: `fx.${cur}`, label: `Курс ${gen}`, group: RATES, unit: { k: 'num', label: `₽ за ${unit}`, digits }, source: 'cbr', agg: 'mean',
+const fx = (cur: string, gen: string, unit: string, since: number, digits = 2): SeriesInfo => ({
+  id: `fx.${cur}`, label: `Курс ${gen}`, group: RATES, unit: { k: 'num', label: `₽ за ${unit}`, digits }, source: 'cbr', agg: 'mean', since,
   what: `Рублей за ${unit}, официальный курс Банка России, среднее за месяц.`,
 });
 const settle = (flow: 'x' | 'm', cur: string, label: string, whose: string): SeriesInfo => ({
-  id: `set.${flow}.${cur}`, label: `${label}: расчёты за ${flow === 'x' ? 'экспорт' : 'импорт'}`, group: SETTLE, unit: PERCENT, source: 'cbr', agg: 'mean',
+  id: `set.${flow}.${cur}`, label: `${label}: расчёты за ${flow === 'x' ? 'экспорт' : 'импорт'}`, group: SETTLE, unit: PERCENT, source: 'cbr', agg: 'mean', since: 2019,
   what: `Доля ${whose} в ${flow === 'x' ? 'поступлениях за экспорт' : 'перечислениях за импорт'} товаров и услуг России, Банк России.`,
 });
 
 export const SERIES: SeriesInfo[] = [
-  { id: 'cbr.x', label: 'Экспорт товаров России', group: TRADE_RU, what: 'Экспорт товаров по методологии платёжного баланса, Банк России.', unit: USD, source: 'cbr', agg: 'sum' },
-  { id: 'cbr.m', label: 'Импорт товаров России', group: TRADE_RU, what: 'Импорт товаров по методологии платёжного баланса, Банк России.', unit: USD, source: 'cbr', agg: 'sum' },
-  { id: 'cbr.b', label: 'Торговый баланс России', group: TRADE_RU, what: 'Экспорт минус импорт товаров, Банк России.', unit: USD, source: 'cbr', agg: 'sum' },
-  fx('USD', 'доллара США', 'доллар'),
-  fx('EUR', 'евро', 'евро'),
-  fx('CNY', 'юаня', 'юань'),
-  fx('KZT', 'тенге', 'тенге', 4),
-  fx('BYN', 'белорусского рубля', 'белорусский рубль'),
-  fx('AMD', 'армянского драма', 'драм', 4),
-  fx('KGS', 'киргизского сома', 'сом', 4),
-  fx('UZS', 'узбекского сума', 'сум', 5),
-  fx('TJS', 'таджикского сомони', 'сомони'),
-  fx('TMT', 'туркменского маната', 'туркменский манат'),
-  fx('AZN', 'азербайджанского маната', 'азербайджанский манат'),
-  fx('MDL', 'молдавского лея', 'лей'),
-  { id: 'key', label: 'Ключевая ставка', group: RATES, what: 'Ключевая ставка Банка России в среднем за месяц.', unit: PERCENT, source: 'cbr', agg: 'mean' },
+  { id: 'cbr.x', label: 'Экспорт товаров России', group: TRADE_RU, what: 'Экспорт товаров по методологии платёжного баланса, Банк России.', unit: USD, source: 'cbr', agg: 'sum', since: 1997 },
+  { id: 'cbr.m', label: 'Импорт товаров России', group: TRADE_RU, what: 'Импорт товаров по методологии платёжного баланса, Банк России.', unit: USD, source: 'cbr', agg: 'sum', since: 1997 },
+  { id: 'cbr.b', label: 'Торговый баланс России', group: TRADE_RU, what: 'Экспорт минус импорт товаров, Банк России.', unit: USD, source: 'cbr', agg: 'sum', since: 1997 },
+  fx('USD', 'доллара США', 'доллар', 1997),
+  fx('EUR', 'евро', 'евро', 1999),
+  fx('CNY', 'юаня', 'юань', 1997),
+  fx('KZT', 'тенге', 'тенге', 1997, 4),
+  fx('BYN', 'белорусского рубля', 'белорусский рубль', 2016),
+  fx('AMD', 'армянского драма', 'драм', 1997, 4),
+  fx('KGS', 'киргизского сома', 'сом', 1997, 4),
+  fx('UZS', 'узбекского сума', 'сум', 1997, 5),
+  fx('TJS', 'таджикского сомони', 'сомони', 2000),
+  fx('TMT', 'туркменского маната', 'туркменский манат', 2009),
+  fx('AZN', 'азербайджанского маната', 'азербайджанский манат', 2006),
+  fx('MDL', 'молдавского лея', 'лей', 1997),
+  { id: 'key', label: 'Ключевая ставка', group: RATES, what: 'Ключевая ставка Банка России в среднем за месяц.', unit: PERCENT, source: 'cbr', agg: 'mean', since: 2013 },
   ...(['x', 'm'] as const).flatMap((f) => [
     settle(f, 'rub', 'Рубль', 'рубля'),
     settle(f, 'unf', 'Валюты недружественных стран', 'доллара, евро и других валют недружественных стран'),
     settle(f, 'oth', 'Прочие валюты', 'юаня и других валют'),
   ]),
-  { id: 'brent', label: 'Нефть Brent', group: 'Сырьё', what: 'Цена барреля нефти Brent, среднее за месяц.', unit: { k: 'num', label: '$ за баррель', digits: 1 }, source: 'brent', agg: 'mean' },
+  { id: 'brent', label: 'Нефть Brent', group: 'Сырьё', what: 'Цена барреля нефти Brent, среднее за месяц.', unit: { k: 'num', label: '$ за баррель', digits: 1 }, source: 'brent', agg: 'mean', since: 1990 },
 ];
 
 export const SERIES_BY_ID = new Map(SERIES.map((s) => [s.id, s]));

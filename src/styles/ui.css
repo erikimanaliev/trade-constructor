@@ -619,6 +619,13 @@
   font-size: var(--t-15);
   line-height: 1.5;
 }
+/* Замена, которую предлагает сайт */
+.note-swap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 0 14px 32px;
+}
 .turn {
   transition: transform 220ms var(--ease-out);
 }
