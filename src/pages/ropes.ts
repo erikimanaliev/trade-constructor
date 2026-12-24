@@ -118,8 +118,11 @@ export function slings(lift: number, apex: number) {
       };
       for (let n = 0; n < 24; n++) {
         for (let i = 1; i < N; i++) pull(nodes[i - 1], nodes[i], rest, 1);
-        // Стальной трос жёсткий: не складывается углом
-        for (let i = 2; i < N; i++) pull(nodes[i - 2], nodes[i], rest * 1.9, 0.12, true);
+        // Стальной трос жёсткий: не складывается углом, а у обжатых концов почти не гнётся
+        for (let i = 2; i < N; i++) {
+          const near = i < 5 || i > N - 4;
+          pull(nodes[i - 2], nodes[i], rest * (near ? 1.99 : 1.96), near ? 0.6 : 0.3, true);
+        }
         if (t > LAND)
           for (const q of nodes) {
             if (!q.w || q.x < roof[0].x || q.x > roof[1].x) continue;
@@ -141,131 +144,109 @@ export function slings(lift: number, apex: number) {
   };
 }
 
-type Ctx = Pick<CanvasRenderingContext2D, 'beginPath' | 'moveTo' | 'lineTo' | 'stroke' | 'fill' | 'arc' | 'save' | 'restore' | 'translate' | 'rotate' | 'closePath' | 'quadraticCurveTo' | 'ellipse'> & {
-  strokeStyle: unknown;
-  fillStyle: unknown;
-  lineWidth: number;
-  lineCap: string;
-  lineJoin: string;
-};
-const STEEL = { edge: '#4d586b', body: '#8e99ab', light: '#d5dae2', strand: '#5f6b80', dark: '#2f3b52' };
-const WIDTH = 8.5;
+type Ctx = Pick<CanvasRenderingContext2D, 'save' | 'restore' | 'translate' | 'rotate' | 'scale' | 'drawImage'>;
 
-/** Плавная кривая по точкам, шаг по длине 3: по ней ложатся и тело троса, и пряди. */
-function curve(nodes: P[]): (P & { nx: number; ny: number })[] {
-  const out: (P & { nx: number; ny: number })[] = [];
+/** Лист с такелажем из scripts/rig.py: все детали сняты в Blender с тем же светом, что и контейнер. Размеры в точках картинки, на листе их вдвое больше. */
+const PX = 2;
+const SHEET = {
+  /** Начало координат на нижней дуге кольца. Последние две точки ширины не берём: дальше на листе начинается трос */
+  hook: { x: 0, y: 0, w: 78, h: 210, ox: 40, oy: 200 },
+  /** Строка на каждые 10° поворота троса, в строке два шага свивки */
+  rope: { x: 80, y: 0, h: 14, lay: 66, turns: 18 },
+  /** Кадр на каждые 30° поворота. Петля для крюка, под ней петля со скобой для угла */
+  end: { x: 0, y: 252, w: 48, h: 102, ox: 24, oy: 90, turns: 12 },
+};
+/** Расстояние от конца стропы до середины обжимной втулки: в ней трос и кончается. */
+const FERRULE = 74;
+/** Канаты крана расходятся по краям шкива. */
+const SHEAVE = 22;
+
+/** Плавная кривая по точкам с шагом по длине около 6. */
+function curve(nodes: P[]): P[] {
+  const out: P[] = [];
   for (let i = 0; i < nodes.length - 1; i++) {
     const [a, b, c, d] = [nodes[Math.max(0, i - 1)], nodes[i], nodes[i + 1], nodes[Math.min(nodes.length - 1, i + 2)]];
-    const k = Math.max(2, Math.round(Math.hypot(c.x - b.x, c.y - b.y) / 3));
+    const k = Math.max(2, Math.round(Math.hypot(c.x - b.x, c.y - b.y) / 6));
     for (let j = 0; j < k; j++) {
       const u = j / k;
       const at = (p: number, q: number, r: number, s: number) => 0.5 * (2 * q + (r - p) * u + (2 * p - 5 * q + 4 * r - s) * u * u + (3 * q - p - 3 * r + s) * u ** 3);
-      const by = (p: number, q: number, r: number, s: number) => 0.5 * (r - p + 2 * (2 * p - 5 * q + 4 * r - s) * u + 3 * (3 * q - p - 3 * r + s) * u * u);
-      const [dx, dy] = [by(a.x, b.x, c.x, d.x), by(a.y, b.y, c.y, d.y)];
-      const l = Math.hypot(dx, dy) || 1;
-      // Нормаль всегда к свету, вверх и влево
-      const s = dx / l - dy / l > 0 ? 1 : -1;
-      out.push({ x: at(a.x, b.x, c.x, d.x), y: at(a.y, b.y, c.y, d.y), nx: (dy / l) * s, ny: (-dx / l) * s });
+      out.push({ x: at(a.x, b.x, c.x, d.x), y: at(a.y, b.y, c.y, d.y) });
     }
   }
   return out;
 }
 
-function wire(c: Ctx, pts: ReturnType<typeof curve>, w: number) {
-  const run = (off: number, width: number, color: string) => {
-    c.beginPath();
-    pts.forEach((p, i) => (i ? c.lineTo(p.x + p.nx * off, p.y + p.ny * off) : c.moveTo(p.x + p.nx * off, p.y + p.ny * off)));
-    c.lineWidth = width;
-    c.strokeStyle = color;
-    c.stroke();
-  };
-  c.lineCap = 'round';
-  c.lineJoin = 'round';
-  run(0, w, STEEL.edge);
-  run(w * 0.08, w * 0.7, STEEL.body);
-  run(w * 0.2, w * 0.24, STEEL.light);
-  // Пряди навиты наискосок
-  c.beginPath();
-  for (let i = 0; i + 2 < pts.length; i += 3) {
-    const [a, b] = [pts[i], pts[i + 2]];
-    c.moveTo(a.x - a.nx * w * 0.42, a.y - a.ny * w * 0.42);
-    c.lineTo(b.x + b.nx * w * 0.42, b.y + b.ny * w * 0.42);
-  }
-  c.lineWidth = 1.5;
-  c.strokeStyle = STEEL.strand;
-  c.stroke();
-}
+const mod = (a: number, n: number) => ((a % n) + n) % n;
 
-function bent(c: Ctx, draw: () => void, w: number) {
-  for (const [k, color] of [
-    [1, STEEL.dark],
-    [0.62, STEEL.body],
-    [0.2, STEEL.light],
-  ] as const) {
-    c.beginPath();
-    draw();
-    c.lineWidth = w * k;
-    c.strokeStyle = color;
-    c.stroke();
+/** Кладёт снимок троса вдоль линии. Строку выбирает по наклону куска: блик остаётся со стороны света, как бы трос ни качался. */
+function wire(c: Ctx, art: CanvasImageSource, pts: P[], thick = 1) {
+  const { x, y, h, lay, turns } = SHEET.rope;
+  let at = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [a, b] = [pts[i - 1], pts[i]];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (!len) continue;
+    // Трос не отличить от перевёрнутого на 180°, поэтому хватает половины круга. Перевёрнутый кусок читается с конца
+    const deg = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+    const row = Math.round(mod(deg, 180) / (180 / turns)) % turns;
+    const back = Math.abs(mod(deg - row * (180 / turns) + 90, 360) - 90) > 90;
+    const from = back ? b : a;
+    // Кусок чуть длиннее шага, чтобы на изгибе не было щелей
+    const cut = len / thick + 0.7;
+    const phase = mod(back ? -(at + len) / thick : at / thick, lay);
+    c.save();
+    c.translate(from.x, from.y);
+    c.rotate(((deg + (back ? 180 : 0)) * Math.PI) / 180);
+    c.drawImage(art, (x + phase) * PX, (y + row * h) * PX, cut * PX, h * PX, 0, (-h / 2) * thick, cut * thick, h * thick);
+    c.restore();
+    at += len;
   }
 }
 
-/** Скоба на конце стропы: петля троса, дуга и палец. */
-function shackle(c: Ctx, end: P, from: P) {
+/** Конец стропы: петля и втулка, у контейнера ещё и скоба. */
+function fitting(c: Ctx, art: CanvasImageSource, end: P, from: P, bolted: boolean, thick: number) {
+  const { x, y, w, h, ox, oy, turns } = SHEET.end;
+  const turn = Math.atan2(end.y - from.y, end.x - from.x) - Math.PI / 2;
+  const k = mod(Math.round((turn / Math.PI / 2) * turns), turns);
   c.save();
   c.translate(end.x, end.y);
-  c.rotate(Math.atan2(end.y - from.y, end.x - from.x) - Math.PI / 2);
-  bent(c, () => c.ellipse(0, -30, 7, 13, 0, 0, Math.PI * 2), 5.5);
-  bent(c, () => (c.moveTo(-9, 2), c.lineTo(-9, -10), c.quadraticCurveTo(-9, -22, 0, -22), c.quadraticCurveTo(9, -22, 9, -10), c.lineTo(9, 2)), 7);
-  bent(c, () => (c.moveTo(-14, 2), c.lineTo(14, 2)), 7.5);
+  c.rotate(turn);
+  c.scale(thick, thick);
+  c.drawImage(art, (x + k * w) * PX, (y + (bolted ? h : 0)) * PX, w * PX, h * PX, -ox, -oy, w, h);
   c.restore();
 }
 
 /** Крюковая подвеска: два каната вверх, блок, крюк и кольцо, на котором сидят стропы. */
-function block(c: Ctx, h: P, tilt: number, top: number) {
+function block(c: Ctx, art: CanvasImageSource, h: P, tilt: number, top: number) {
+  const { x, y, w, h: tall, ox, oy } = SHEET.hook;
   c.save();
   c.translate(h.x, h.y);
   c.rotate(tilt);
-  const up = curve([{ x: 0, y: top - h.y - 200 }, { x: 0, y: -150 }]);
-  for (const x of [-15, 15]) wire(c, up.map((p) => ({ ...p, x: p.x + x })), WIDTH);
-  bent(c, () => (c.moveTo(0, -70), c.lineTo(0, -46), c.quadraticCurveTo(26, -34, 24, -10), c.quadraticCurveTo(18, 12, -2, 11), c.quadraticCurveTo(-20, 9, -21, -9)), 15);
-  c.beginPath();
-  c.moveTo(-27, -160);
-  c.quadraticCurveTo(0, -178, 27, -160);
-  c.lineTo(32, -92);
-  c.quadraticCurveTo(0, -60, -32, -92);
-  c.closePath();
-  c.fillStyle = STEEL.dark;
-  c.fill();
-  c.beginPath();
-  c.moveTo(-20, -154);
-  c.quadraticCurveTo(-8, -163, 0, -164);
-  c.lineTo(-6, -80);
-  c.quadraticCurveTo(-18, -84, -25, -94);
-  c.closePath();
-  c.fillStyle = '#46546f';
-  c.fill();
-  c.beginPath();
-  c.arc(0, -122, 9, 0, Math.PI * 2);
-  c.fillStyle = STEEL.body;
-  c.fill();
-  c.beginPath();
-  c.arc(-2, -124, 3.5, 0, Math.PI * 2);
-  c.fillStyle = STEEL.light;
-  c.fill();
-  bent(c, () => c.ellipse(0, 10, 15, 13, 0, 0, Math.PI * 2), 6.5);
+  for (const s of [-SHEAVE, SHEAVE]) {
+    const pts: P[] = [];
+    for (let q = -160; q > top - h.y - 100; q -= 60) pts.push({ x: s, y: q });
+    wire(c, art, pts);
+  }
+  c.drawImage(art, x * PX, y * PX, w * PX, tall * PX, -ox, -oy, w, tall);
   c.restore();
 }
 
-/** Весь такелаж в точках картинки. top: верхний край холста. */
-export function drawRig(c: Ctx, s: ReturnType<typeof slings>, lift: number, top: number) {
+/** Весь такелаж в точках картинки. art: лист из scripts/rig.py, top: верхний край холста. */
+export function drawRig(c: Ctx, art: CanvasImageSource, s: ReturnType<typeof slings>, lift: number, top: number) {
   const t = s.time();
   const h = s.ropes[0].nodes[0];
-  for (const { nodes } of s.ropes) {
+  s.ropes.forEach(({ nodes }, k) => {
+    // Ближние стропы ложатся поверх крюка и чуть толще дальних
+    if (k === 2) block(c, art, h, pose(t, lift).tilt, top);
+    const thick = k < 2 ? 0.92 : 1.04;
     const pts = curve(nodes);
-    // Трос входит в петлю скобы, а не кончается точно в углу
-    wire(c, pts.slice(3, Math.max(8, pts.length - 13)), WIDTH);
-    shackle(c, nodes[N - 1], pts[Math.max(0, pts.length - 14)]);
-  }
-  block(c, h, pose(t, lift).tilt, top);
+    const end = nodes[N - 1];
+    const far = (a: P) => (q: P) => Math.hypot(q.x - a.x, q.y - a.y) >= FERRULE * thick;
+    const a = pts.findIndex(far(h));
+    const b = pts.findLastIndex(far(end));
+    if (a < 0 || b <= a) return;
+    wire(c, art, pts.slice(a, b + 1), thick);
+    fitting(c, art, h, pts[a], false, thick);
+    fitting(c, art, end, pts[b], true, thick);
+  });
 }
