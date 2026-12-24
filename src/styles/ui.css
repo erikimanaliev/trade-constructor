@@ -127,7 +127,7 @@
   background: var(--paper);
   border-radius: 20px;
   box-shadow:
-    0 0 0 1px rgb(20 33 27 / 0.06),
+    0 0 0 1px rgb(26 26 26 / 0.06),
     var(--shadow-pop);
   transition:
     opacity 150ms ease,
@@ -154,7 +154,7 @@
   position: fixed;
   inset: 0;
   z-index: 59;
-  background: rgb(20 33 27 / 0.36);
+  background: rgb(26 26 26 / 0.36);
   transition: opacity 280ms ease;
 }
 @starting-style {
@@ -592,8 +592,8 @@
   border-radius: 50%;
   background: var(--paper);
   box-shadow:
-    0 0 0 1px rgb(20 33 27 / 0.08),
-    0 2px 6px rgb(20 33 27 / 0.2);
+    0 0 0 1px rgb(26 26 26 / 0.08),
+    0 2px 6px rgb(26 26 26 / 0.2);
   transition: transform 120ms var(--ease-out);
 }
 .range::-moz-range-thumb {
@@ -603,8 +603,8 @@
   border-radius: 50%;
   background: var(--paper);
   box-shadow:
-    0 0 0 1px rgb(20 33 27 / 0.08),
-    0 2px 6px rgb(20 33 27 / 0.2);
+    0 0 0 1px rgb(26 26 26 / 0.08),
+    0 2px 6px rgb(26 26 26 / 0.2);
 }
 .range:active::-webkit-slider-thumb {
   transform: scale(1.12);

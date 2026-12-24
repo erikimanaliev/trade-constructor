@@ -17,24 +17,24 @@
 :root {
   color-scheme: light;
 
-  --ink: #14211b;
-  --ink-2: #45534c;
-  --ink-3: #5f6c66;
+  --ink: #1a1a1a;
+  --ink-2: #4a4a4a;
+  --ink-3: #696969;
   --paper: #ffffff;
-  --fog: #f3f6f5;
-  --fog-2: #e8edeb;
-  --fog-3: #dbe2df;
-  --line: #dfe5e2;
-  --line-2: #c3cdc8;
+  --fog: #f5f5f5;
+  --fog-2: #ebebeb;
+  --fog-3: #dedede;
+  --line: #e5e5e5;
+  --line-2: #c8c8c8;
 
-  --accent: #0b6b4a;
-  --accent-2: #095439;
-  --tint: #e4f1ea;
-  --tint-2: #cde4d9;
-  --tint-line: #9cc8b5;
+  --accent: #d63a06;
+  --accent-2: #ad2e04;
+  --tint: #fdece5;
+  --tint-2: #fbd5c6;
+  --tint-line: #f0a88d;
 
   /* Минус на графиках */
-  --neg: #d9803f;
+  --neg: #2a7bd1;
 
   --amber: #855600;
   --amber-ink: #6f4800;
@@ -67,8 +67,8 @@
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
-  --shadow-pop: 0 1px 2px rgb(20 33 27 / 0.06), 0 12px 40px -8px rgb(20 33 27 / 0.22);
-  --shadow-pill: 0 1px 2px rgb(20 33 27 / 0.1), 0 2px 8px -2px rgb(20 33 27 / 0.12);
+  --shadow-pop: 0 1px 2px rgb(26 26 26 / 0.06), 0 12px 40px -8px rgb(26 26 26 / 0.22);
+  --shadow-pill: 0 1px 2px rgb(26 26 26 / 0.1), 0 2px 8px -2px rgb(26 26 26 / 0.12);
 
   --page: 1240px;
   --gutter: clamp(16px, 4vw, 40px);

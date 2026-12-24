@@ -439,7 +439,7 @@ export function aboutSheet(s: Sheet, o: Outcome, p: Paper, meta: ExportMeta, she
   const part = (name: string, rows: (string | [string | Cell, Cell?])[], style?: Cell['s']) => {
     rows.forEach((r, i) => {
       const [text, link] = typeof r === 'string' ? [r] : r;
-      const top = i ? {} : { top: 'DFE5E2' };
+      const top = i ? {} : { top: 'E5E5E5' };
       const cell = typeof text === 'string' ? { v: text, s: { ...TEXT, ...top } } : { ...text, s: { ...text.s, ...top } };
       pen.line({ v: i ? undefined : name, s: { ...(style ?? NAME), ...top } }, cell, link ? { ...link, s: { ...LINK, ...top } } : { s: top });
     });
@@ -555,7 +555,7 @@ export function columnsSheet(title: string, c: ColumnsResult, name: string, used
   s.set(2, 1, { v: what, s: SUB });
   [{ v: 'Строка' }, { v: 'Код' }, ...c.cols.map((x) => ({ v: x.label })), ...texts.map((x) => ({ v: x.label }))].forEach((x, i) => s.set(HEAD_AT, i + 1, { ...x, s: i > 1 && i < 2 + w ? { ...HEAD_W, h: 'right', bottom: undefined } : { ...HEAD_W, bottom: undefined } }));
   const units = ['', '', ...c.cols.map((x) => [x.unit.k === 'num' && !x.unit.label ? '' : unitText(x.unit), x.what].filter(Boolean).join(', ')), ...texts.map(() => '')];
-  units.forEach((x, i) => s.set(HEAD_AT + 1, i + 1, { v: x || undefined, s: { ...HEAD_W, font: { color: '5F6C66', size: 9 }, ...(i > 1 && i < 2 + w ? { h: 'right' as const } : {}) } }));
+  units.forEach((x, i) => s.set(HEAD_AT + 1, i + 1, { v: x || undefined, s: { ...HEAD_W, font: { color: '696969', size: 9 }, ...(i > 1 && i < 2 + w ? { h: 'right' as const } : {}) } }));
   const style = c.cols.map((x, j) => ({ num: numberFormat(x.unit, c.rows.map((_, i) => c.y[i * w + j])) }));
   c.rows.forEach((r, i) => {
     const row = HEAD_AT + 2 + i;

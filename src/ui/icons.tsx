@@ -53,14 +53,14 @@ export function Icon({ name, size = 20, className }: { name: IconName; size?: nu
   );
 }
 
-/** Знак деления: любой показатель здесь начинается с отношения. */
-export function Logo({ size = 28 }: { size?: number }) {
+/** Знак: контейнеры в два ряда. Чёрные и красные блоки зеркальны, как экспорт и импорт. */
+export function Logo() {
   return (
-    <svg className="logo-mark" width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" focusable="false">
-      <rect width="64" height="64" rx="18" fill="#0b6b4a" />
-      <circle cx="32" cy="17.5" r="5.5" fill="#fff" />
-      <rect x="13" y="28.5" width="38" height="7" rx="3.5" fill="#fff" />
-      <circle cx="32" cy="46.5" r="5.5" fill="#fff" />
+    <svg className="logo-mark" width={34} height={28} viewBox="0 0 34 28" aria-hidden="true" focusable="false">
+      <rect width="11" height="13" rx="1.5" fill="#1a1a1a" />
+      <rect x="13" width="21" height="13" rx="1.5" fill="#d63a06" />
+      <rect y="15" width="21" height="13" rx="1.5" fill="#d63a06" />
+      <rect x="23" y="15" width="11" height="13" rx="1.5" fill="#1a1a1a" />
     </svg>
   );
 }

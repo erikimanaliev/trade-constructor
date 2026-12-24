@@ -2,17 +2,17 @@ import { useRef } from 'react';
 
 /**
  * Цвета рядов. Порядок закреплён: соседние различимы и при нарушениях цветового зрения
- * (проверено validate_palette.js: соседние ΔE 14.2, первые четыре между собой 9.6).
+ * (проверено validate_palette.js: соседние ΔE не ниже 6.8, поэтому ряды ещё и подписаны).
  */
-export const CAT = ['#0b7350', '#2a7bd1', '#c99200', '#d9548f', '#e8772e', '#1b9fb5', '#d84a45', '#7d4a96'];
+export const CAT = ['#d63a06', '#2a7bd1', '#c99200', '#7d4a96', '#1b9fb5', '#d9548f', '#4a7a2c', '#5b6fd6'];
 /** «Прочие» и фон, который не спорит с главным */
-export const REST = '#aeb9b4';
-export const INK = '#14211b';
-export const INK2 = '#45534c';
-export const INK3 = '#5f6c66';
-export const GRID = '#e4e9e7';
-export const AXIS = '#c3cdc8';
-export const FOG = '#f3f6f5';
+export const REST = '#b4b4b4';
+export const INK = '#1a1a1a';
+export const INK2 = '#4a4a4a';
+export const INK3 = '#696969';
+export const GRID = '#e5e5e5';
+export const AXIS = '#c8c8c8';
+export const FOG = '#f5f5f5';
 export const PAPER = '#ffffff';
 export const FACE = "'Golos Text Variable', 'Golos Text', Arial, sans-serif";
 
@@ -27,9 +27,9 @@ const ramp = (stops: string[]) => (t: number) => {
   return mix(stops[i], stops[i + 1], p - i);
 };
 /** Величина: один оттенок от светлого к тёмному. */
-export const seq = ramp(['#eef5f1', '#cfe6da', '#9fcdb7', '#62ad8c', '#2d8a65', '#0b6b4a', '#074a33']);
-/** Знак: тёплое ниже нуля, зелёное выше, середина серая. */
-export const div = ramp(['#a8400f', '#d9803f', '#f2c9a6', '#eff1f0', '#a9d3bf', '#3f9a76', '#0b5239']);
+export const seq = ramp(['#fdf0ea', '#fbd3c2', '#f6a98a', '#ef7d52', '#e4561f', '#c23405', '#7c2002']);
+/** Знак: синее ниже нуля, красное выше, середина серая. */
+export const div = ramp(['#14508f', '#4a8fd8', '#b4d2f0', '#f0f0f0', '#f8c3ad', '#e8663a', '#a92c03']);
 
 /** Цвет закреплён за строкой: если часть строк скрыть, остальные не перекрашиваются. */
 export function useColors(ids: string[]): (id: string) => string {

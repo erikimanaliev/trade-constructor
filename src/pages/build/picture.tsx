@@ -85,13 +85,13 @@ export async function picture(recipe: Recipe, out: Outcome, meta: ExportMeta): P
     const foot = wrap(`Источник: ${lines.join('; ')}. Расчёт: ${meta.site.replace(/^https?:\/\//, '').replace(/\/$/, '')}, ${day(meta.date)}`, W - PAD * 2, 14);
     let y = PAD + 22;
     const parts: string[] = [];
-    title.forEach((t) => (parts.push(`<text x="${PAD}" y="${y}" font-size="24" font-weight="600" fill="#14211b">${esc(t)}</text>`), (y += 31)));
+    title.forEach((t) => (parts.push(`<text x="${PAD}" y="${y}" font-size="24" font-weight="600" fill="#1a1a1a">${esc(t)}</text>`), (y += 31)));
     y += 2;
     let x = PAD;
     for (const l of legend) {
       const w = textWidth(l.text, 14) + 42;
       if (x + w > W - PAD && x > PAD) (x = PAD), (y += 22);
-      parts.push(`<rect x="${x}" y="${y - 9}" width="11" height="11" rx="3" fill="${l.color}"/><text x="${x + 18}" y="${y}" font-size="14" fill="#45534c">${esc(l.text)}</text>`);
+      parts.push(`<rect x="${x}" y="${y - 9}" width="11" height="11" rx="3" fill="${l.color}"/><text x="${x + 18}" y="${y}" font-size="14" fill="#4a4a4a">${esc(l.text)}</text>`);
       x += w;
     }
     if (legend.length) y += 14;
@@ -102,7 +102,7 @@ export async function picture(recipe: Recipe, out: Outcome, meta: ExportMeta): P
     chart.querySelectorAll('[style]').forEach((e) => e.removeAttribute('style'));
     parts.push(new XMLSerializer().serializeToString(chart));
     y += ch + 34;
-    foot.forEach((t) => (parts.push(`<text x="${PAD}" y="${y}" font-size="14" fill="#5f6c66">${esc(t)}</text>`), (y += 20)));
+    foot.forEach((t) => (parts.push(`<text x="${PAD}" y="${y}" font-size="14" fill="#696969">${esc(t)}</text>`), (y += 20)));
     const H = Math.ceil(y + PAD - 18);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="'Golos Text Variable','Golos Text',Arial,sans-serif"><style>${await face()}text{font-variant-numeric:tabular-nums}</style><rect width="${W}" height="${H}" fill="#fff"/>${parts.join('')}</svg>`;
     return { svg, width: W, height: H, png: () => raster(svg, W, H) };

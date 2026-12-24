@@ -62,7 +62,7 @@ function tableSheet(o: Outcome, m: ModelResult, used: Set<string>): Sheet {
   pen.line({ v: 'Метод', s: { ...SUB, bottom: LINE } }, ...t.cols.map((c) => ({ v: c.method, s: { ...RIGHT, bottom: LINE } })));
   for (const r of t.rows) {
     pen.line({ v: r.label }, ...r.cells.map((c): Cell => (c ? known(c.beta, { num: beta(r.digits, c.stars) }) : {})));
-    pen.line({}, ...r.cells.map((c): Cell => (c ? known(c.se, { num: error(r.digits), font: { color: '5F6C66' } }) : {})));
+    pen.line({}, ...r.cells.map((c): Cell => (c ? known(c.se, { num: error(r.digits), font: { color: '696969' } }) : {})));
   }
   t.stats.forEach((x, i) => pen.line({ v: x.label, s: i ? TEXT : { ...TEXT, top: INK } }, ...x.values.map((v) => stat(v, i ? RIGHT : { ...RIGHT, top: INK }))));
   pen.skip();
