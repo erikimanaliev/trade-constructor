@@ -46,8 +46,9 @@ export function ResultChart({ out, kind, view, onView, marks, at, onAt, svg, hei
       return c.rows
         .map((r, i) => ({ id: r.id, label: r.label, value: c.y[i * c.cols.length + k] }))
         .filter((b) => Number.isFinite(b.value))
-        .sort((a, b) => b.value - a.value)
-        .slice(0, view.top ?? 15);
+        .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
+        .slice(0, view.top ?? 15)
+        .sort((a, b) => b.value - a.value);
     }
     return t && chosen ? chosen.rows.map((i) => ({ id: t.rows[i].id, label: t.rows[i].label, value: rowOf(t, i)[chosen.at] })) : [];
   }, [kind, out, t, chosen, view.top]);
