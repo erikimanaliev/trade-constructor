@@ -47,6 +47,19 @@ describe.skipIf(!existsSync('.baci'))('код модели', () => {
     expect((await all({ ...pairs({ x, fe: ['ij', 't'], cluster: ['ij'] }), ...years })).py).not.toContain('iwls_tol');
     expect((await all({ ...pairs({ x }), ...years })).py).toContain('iwls_tol=1e-10');
   }, 60_000);
+  test('метод инструментов не теряет инструменты ни при каких ошибках и заменах', async () => {
+    const L = (v: string, lag = 0) => ({ v, ln: true, ...(lag ? { lag } : {}) });
+    const col = { y: L('NY.GDP.PCAP.PP.KD'), x: [L('NE.TRD.GNFS.ZS'), L('SP.POP.TOTL')], method: 'iv' as const, fe: ['c' as const], instruments: [L('NE.TRD.GNFS.ZS', 1), L('SP.POP.TOTL', 1)] };
+    const spec = (more: object): ModelSpec => ({ data: 'panel', sample: { years: [2010, 2020] }, cols: [{ ...col, se: 'dk', endogenous: ['NE.TRD.GNFS.ZS'], ...more }] });
+    const dk = await all(spec({}));
+    // Раньше Python и Stata молча считали здесь обычный МНК
+    for (const text of [dk.py, dk.r, dk.stata]) expect(text.slice(text.indexOf('(1)'))).toContain('l1_ln_open');
+    expect(dk.stata).not.toContain('xtscc ln');
+    // pyfixest принимает только одну заменяемую переменную
+    const two = await all(spec({ se: 'hc1', endogenous: ['NE.TRD.GNFS.ZS', 'SP.POP.TOTL'] }));
+    expect(two.py).not.toMatch(/pf\.feols\("[^"]*\| ln_open \+ ln_pop ~/);
+    expect(two.py).toContain('.predict()');
+  }, 60_000);
   test.each(['hc1', 'dk', 'cluster', 'classic'] as const)('Stata, случайные эффекты, %s: ошибки не подменяются группировкой по стране', async (se) => {
     const { stata } = await all(panel({ method: 're', se }));
     expect(stata).not.toMatch(/xtreg .*vce\(/);

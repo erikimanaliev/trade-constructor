@@ -175,7 +175,8 @@ export function covariance(s: Scores, cov: Cov, normal: boolean): Covariance {
   const inside = s.fe.filter((f) => by.some((g) => nested(f, g)));
   const free = k - inside.reduce((t, f) => t + f.size, 0) + inside.length;
   const f = (G / (G - 1)) * ((n - 1) / (n - free));
-  return { vcov: positive(sandwich(spreadOf(score, cov, s.rows), f)), df: normal ? Infinity : G - 1, clusters: by.map((g) => g.size) };
+  const V = sandwich(spreadOf(score, cov, s.rows), f);
+  return { vcov: by.length > 1 ? positive(V) : V, df: normal ? Infinity : G - 1, clusters: by.map((g) => g.size) };
 }
 
 /** Вес наблюдения в собственном предсказании, h = w·x'(X'WX)^-1·x плюс доля в своём эффекте. */
@@ -199,13 +200,14 @@ export function leverage(s: Pick<Scores, 'X' | 'bread' | 'w' | 'fe' | 'u'>): Vec
 }
 
 /**
- * Двусторонняя кластеризация может дать отрицательную дисперсию. Тогда, как в fixest,
- * отрицательные собственные числа матрицы заменяются нулём (Cameron, Gelbach, Miller, 2011).
+ * Матрица от двусторонней кластеризации может получиться не положительной. Тогда, как в fixest и reghdfe,
+ * отрицательные собственные числа заменяются нулём (Cameron, Gelbach, Miller, 2011). Смотреть только на дисперсии
+ * мало: все они могут быть больше нуля, а ошибки всё равно занижены.
  */
 function positive(V: Matrix): Matrix {
-  if (V.every((row, a) => row[a] > 0)) return V;
   const { values, vectors } = eigen(V);
-  return V.map((_, a) => V.map((_, b) => values.reduce((s, v, q) => s + Math.max(v, 1e-10) * vectors[a][q] * vectors[b][q], 0)));
+  if (values.every((v) => v > 0)) return V;
+  return V.map((_, a) => V.map((_, b) => values.reduce((s, v, q) => s + Math.max(v, 1e-16) * vectors[a][q] * vectors[b][q], 0)));
 }
 
 /** Собственные числа симметричной матрицы вращениями Якоби. */

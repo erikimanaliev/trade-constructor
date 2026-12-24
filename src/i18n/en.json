@@ -3594,5 +3594,9 @@
  "Таблица, данные и живые формулы там, где они есть": "Table, data and live formulas where there are any",
  "Отчёты в старых кодах сюда не вошли": "Reports filed in old codes are not included",
  "В кодах старше 2012 года отчитались: {0}. BACI с кодами HS2012 такие отчёты не берёт, и числа собраны по отчётам партнёров. Сверка с BACI в кодах 1992 года показала: экспорт за такие годы обычно занижен примерно на пятую часть, импорт на четверть, поэтому рост от них завышен.": "Reported in codes older than 2012: {0}. BACI in HS2012 codes does not take such reports, so the numbers come from partners’ reports. A check against BACI in 1992 codes showed that for such years exports are typically understated by about a fifth and imports by a quarter, so growth measured from them is overstated.",
- "{0}: не все годы можно сравнивать между собой, {1}": "{0}: not all years can be compared with each other, {1}"
+ "{0}: не все годы можно сравнивать между собой, {1}": "{0}: not all years can be compared with each other, {1}",
+ "# С двумя группировками сайт, fixest и reghdfe исправляют матрицу ошибок, если она вышла не положительной. pyfixest этого не делает, и его ошибки тогда меньше": "# With two-way clustering the site, fixest and reghdfe repair the covariance matrix when it is not positive definite. pyfixest does not, so its errors are then smaller",
+ "  # Отрицательные собственные числа матрицы заменяются нулём (Cameron, Gelbach, Miller, 2011)": "  # Negative eigenvalues of the matrix are replaced with zero (Cameron, Gelbach, Miller, 2011)",
+ "# Первый шаг: предсказания по инструментам. Второй: обычный МНК на предсказаниях": "# First stage: predictions from the instruments. Second: ordinary OLS on the predictions",
+ "# Остатки должны быть от настоящих переменных, а не от предсказаний, поэтому y сдвигается. Коэффициенты от этого не меняются": "# Residuals must come from the actual variables, not the predictions, so y is shifted. The coefficients do not change"
 }
