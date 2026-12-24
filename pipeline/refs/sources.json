@@ -34,6 +34,11 @@
   "url": "https://github.com/datasets/oil-prices",
   "manual": "Скачивать руками ничего не нужно: цены берутся за все годы сразу, пропущенный месяц доберётся при следующей проверке."
  },
+ "macmap": {
+  "name": "CEPII MAcMap-HS6",
+  "url": "https://www.cepii.fr/CEPII/en/bdd_modele/bdd_modele_item.asp?id=12",
+  "manual": "Делать ничего не нужно: пошлины 2010–2019 годов не устаревают, сайт спокойно живёт на версии 2024 года."
+ },
  "gravity": {
   "name": "CEPII Gravity",
   "url": "https://www.cepii.fr/CEPII/en/bdd_modele/bdd_modele_item.asp?id=8",

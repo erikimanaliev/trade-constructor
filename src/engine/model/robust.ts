@@ -26,7 +26,7 @@ export interface Hinge {
   breaks: boolean;
 }
 
-const FIRST = ['event', 'dist', 'distw', 'eaeu', 'fta', 'cis', 'exussr'];
+const FIRST = ['event', 'tariff', 'dist', 'distw', 'eaeu', 'fta', 'cis', 'exussr'];
 
 /** Коэффициенты, по которым делают вывод: событие, расстояние, союзы, а для остальных данных первые переменные. */
 export function main(f: Frame, m: Fitted, c: FitColumn): Coef[] {

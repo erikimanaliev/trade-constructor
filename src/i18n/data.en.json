@@ -206,5 +206,7 @@
  "Главный тест на перелом, sup F, ошибки Ньюи-Веста": "Main break test, sup F, Newey–West errors",
  "R, пакет sandwich 3.1.0": "R, sandwich package 3.1.0",
  "Главный тест на перелом, p-value": "Main break test, p-value",
- "Статистика совпала, а вероятность считается по-разному: strucchange берёт приближение Хансена {0} года, сайт решает уравнение Эстреллы {1} года. Прямая имитация, 48 тысяч повторов, дала 0,0083 ± 0,0008, это ближе к сайту. Вывод в обоих случаях один: перелом есть.": "The statistic matches, but the probability is calculated differently: strucchange uses Hansen's {0} approximation, the site solves Estrella's {1} equation. A direct simulation with 48 thousand repetitions gave 0.0083 ± 0.0008, which is closer to the site. The conclusion is the same in both cases: there is a break."
+ "Статистика совпала, а вероятность считается по-разному: strucchange берёт приближение Хансена {0} года, сайт решает уравнение Эстреллы {1} года. Прямая имитация, 48 тысяч повторов, дала 0,0083 ± 0,0008, это ближе к сайту. Вывод в обоих случаях один: перелом есть.": "The statistic matches, but the probability is calculated differently: strucchange uses Hansen's {0} approximation, the site solves Estrella's {1} equation. A direct simulation with 48 thousand repetitions gave 0.0083 ± 0.0008, which is closer to the site. The conclusion is the same in both cases: there is a break.",
+ "Импортный тариф для членов ВТО (РНБ), средневзвешенный": "MFN import tariff, weighted mean",
+ "Импортный тариф для членов ВТО (РНБ), простое среднее": "MFN import tariff, simple mean"
 }

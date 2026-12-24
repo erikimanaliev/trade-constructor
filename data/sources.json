@@ -88,6 +88,17 @@
    ],
    "records": 443,
    "enabled": true
+  },
+  "macmap": {
+   "version": "2024-02",
+   "checked": "2026-12-24",
+   "next": "2027-01-21",
+   "period": [
+    "2010",
+    "2019"
+   ],
+   "records": 112612,
+   "enabled": true
   }
  }
 }

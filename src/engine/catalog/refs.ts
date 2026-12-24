@@ -45,6 +45,8 @@ const document = (id: RefId, owner: string, year: number, title: string, where: 
 
 const LIST: Ref[] = [
   // ---------- Сравнительные преимущества ----------
+  article('guimbard2012', ['Guimbard H.', 'Jean S.', 'Mimouni M.', 'Pichot X.'], 2012, 'MAcMap-HS6 2007, an exhaustive and consistent measure of applied protection in 2007', 'International Economics', '130', '', '99–122', { url: 'https://ideas.repec.org/a/cii/cepiie/2012-q2-130-5.html' }),
+  article('fontagne2022', ['Fontagné L.', 'Guimbard H.', 'Orefice G.'], 2022, 'Tariff-based product-level trade elasticities', 'Journal of International Economics', '137', '', '103593', { doi: '10.1016/j.jinteco.2022.103593' }),
   article('balassa1965', ['Balassa B.'], 1965, 'Trade Liberalisation and “Revealed” Comparative Advantage', 'The Manchester School', '33', '2', '99–123', { doi: '10.1111/j.1467-9957.1965.tb00050.x' }),
   article('laursen2015', ['Laursen K.'], 2015, 'Revealed comparative advantage and the alternatives as measures of international specialization', 'Eurasian Business Review', '5', '1', '99–115', { doi: '10.1007/s40821-015-0017-1' }),
   article('yu2009', ['Yu R.', 'Cai J.', 'Leung P.'], 2009, 'The normalized revealed comparative advantage index', 'The Annals of Regional Science', '43', '1', '267–282', { doi: '10.1007/s00168-008-0213-3' }),

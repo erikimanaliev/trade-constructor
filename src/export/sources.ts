@@ -100,6 +100,16 @@ export const CARDS: Record<SourceId, Card> = {
     paper: 'conte2022',
     bib: { key: 'gravity', author: 'CEPII', title: 'The CEPII Gravity Database', publisher: 'CEPII' },
   },
+  macmap: {
+    id: 'macmap',
+    name: 'CEPII MAcMap-HS6',
+    what: 'Пошлины между парами стран с учётом соглашений и льгот. Мы берём простое среднее по 5 052 товарам.',
+    url: 'https://www.cepii.fr/CEPII/en/bdd_modele/bdd_modele_item.asp?id=12',
+    licence: 'Лицензия CC BY-NC-SA: можно использовать с указанием источника, но не в коммерческих целях. Производные файлы распространяются на тех же условиях.',
+    cite: 'CEPII. MAcMap-HS6',
+    paper: 'guimbard2012',
+    bib: { key: 'macmap', author: 'CEPII', title: 'MAcMap-HS6', publisher: 'CEPII' },
+  },
   brent: {
     id: 'brent',
     name: 'Нефть Brent, EIA',

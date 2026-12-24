@@ -1,4 +1,4 @@
-import { and, count, fmt, NBSP } from '../format';
+import { and, count, fmt, NBSP, years } from '../format';
 import type { Note } from '../outcome';
 import type { ModelSpec } from '../recipe';
 import { countryLabel } from '../refs';
@@ -99,6 +99,12 @@ export function modelNotes(f: Frame, spec: ModelSpec, fits: Fitted[], extra: { v
         level: 'info',
         title: `Соглашения известны по ${FTA_LAST} год`,
         text: `CEPII ведёт список торговых соглашений до ${FTA_LAST} года, для следующих лет держим значение ${FTA_LAST} года. В списке только соглашения, о которых уведомили ВТО: например, соглашения ЕАЭС с Вьетнамом и Сербией у пар с Россией там нет.`,
+      });
+    if (f.tariffs?.length)
+      out.push({
+        level: 'info',
+        title: `Годы, за которые есть пошлины: ${years(f.tariffs)}`,
+        text: `CEPII считает их раз в три года, поэтому остальные годы выпадают из столбцов с пошлиной${where(cols(some((m) => m.col.x.some((t) => parts(t).includes('tariff'))), fits))}. Это простое среднее по всем товарам. Антидемпинговых и ответных пошлин и санкций в нём нет.`,
       });
     if (f.silent?.length)
       out.push({
