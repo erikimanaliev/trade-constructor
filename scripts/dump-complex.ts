@@ -14,6 +14,7 @@ import { diskStore, resolveData } from './node-store';
 const EXTRA: Record<string, Partial<Params>[]> = {
   eci: [{ countries: ['all'], years: [2023, 2023] }, { countries: ['all'], years: [2012, 2012] }],
   corridor: [{ countries: ['g:cis'], variant: 'countries' }, { countries: ['KAZ'], level: 6, years: [2017, 2024], base: 2019 }],
+  iit: [{ by: 'product' }, { countries: ['BLR', 'KAZ', 'ARM', 'KGZ', 'UZB'], variant: 'gl' }, { countries: ['CHN'], partner: 'world', n: 25 }],
   space: [{ countries: ['RUS'], years: [2016, 2021] }, { countries: ['CHN'] }],
 };
 
