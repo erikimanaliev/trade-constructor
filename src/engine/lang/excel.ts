@@ -1,7 +1,11 @@
 import { width, type Val } from '../data/grid';
 import type { Env } from './evaluate';
 import { lagSize, pick } from './explain';
+import { EDGE, type PriceSums } from './functions';
 import { refs, type Node } from './parse';
+
+/** Так на листах данных записан пропуск. Пустая клетка значит другое: такой строки в блоке нет, для торговли это ноль. */
+export const HOLE = 'н/д';
 
 /** Где на листах Excel лежат блоки данных. Строки всех блоков с одной разбивкой идут в одном порядке. */
 export interface Sheets {
@@ -219,8 +223,9 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
         return x.f === 'ТЕЙЛ' ? { s: `LN(${b ? cell(b, at).s : counted(a, at).s})+${e.s}`, p: 1 } : { s: `-${wrap(e, 2)}`, p: 2 };
       }
       case 'ДЖИНИ': {
-        const r = a.t === 'ref' && v.items.length <= PAIRS ? area(a, at) : no();
-        const m = `COUNTIF(${r},">0")`;
+        const all = a.t === 'ref' && v.items.length <= PAIRS ? area(a, at) : no();
+        const r = column(a, at).some(Number.isNaN) ? `IF(ISNUMBER(${all}),${all},0)` : all;
+        const m = `COUNTIF(${all},">0")`;
         const n = b ? wrap(cell(b, at), 3) : m;
         array = true;
         const s = `SUM((${r}>0)*(TRANSPOSE(${r})>0)*ABS(${r}-TRANSPOSE(${r})))/(2*${n}*${fold('SUM', a, at, true).s})`;
@@ -342,7 +347,7 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
 
   /** Сумма s·ln(s) по долям s */
   function plogp(x: Node, at: string): S {
-    if (x.t === 'ref' && !column(x, at).some((v) => v < 0)) {
+    if (x.t === 'ref' && !column(x, at).some((v) => v < 0 || Number.isNaN(v))) {
       const r = area(x, at);
       return atom(`SUMPRODUCT(${r}/SUM(${r}),LN(${r}/SUM(${r})+(${r}<=0)))`);
     }
@@ -359,10 +364,13 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
     switch (x.t) {
       case 'ref': {
         const s = c.sheets[x.id] ?? no();
-        // Пустая ячейка в арифметике Excel это ноль. Для торговли так и надо, для остального строку исключаем
-        const holes = column(x, at).some(Number.isNaN) || (Number.isNaN(v.fill) && v.items.length <= s.last - s.first);
-        areas.add(area(x, at));
-        return plain(atom(area(x, at)), holes ? [`ISNUMBER(${area(x, at)})`] : []);
+        const r = area(x, at);
+        const absent = v.items.length <= s.last - s.first;
+        const holes = column(x, at).some(Number.isNaN);
+        areas.add(r);
+        // Пустая ячейка в арифметике Excel это ноль. Для торговли так и надо, а строку с пропуском исключаем
+        if (absent && !Number.isNaN(v.fill)) return plain(atom(r), holes ? [`ISNONTEXT(${r})`] : []);
+        return plain(atom(r), holes || absent ? [`ISNUMBER(${r})`] : []);
       }
       case 'neg': {
         const a = range(x.a, at);
@@ -429,14 +437,14 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
 }
 
 /**
- * Суммы для цепного индекса цен между соседними периодами: v стоимость, q вес, 0 прошлый период, 1 текущий.
+ * Те же суммы, что priceSums в functions.ts, формулами Excel: v стоимость, q вес, 0 прошлый период, 1 текущий.
  * Входят только товары, у которых всё это известно и чья цена изменилась не больше чем в cut раз.
  */
-export function priceSums(v0: string, v1: string, q0: string, q1: string, cut: number) {
+export function excelPriceSums(v0: string, v1: string, q0: string, q1: string, cut: number): Record<keyof PriceSums, string> {
   // Ноль в знаменателе заменён единицей: такая строка всё равно не участвует, зато нет деления на ноль
   const safe = (r: string) => `(${r}+(${r}<=0))`;
   const jump = `${v1}/${safe(q1)}/(${safe(v0)}/${safe(q0)})`;
-  const keep = `(${v0}>0)*(${v1}>0)*(${q0}>0)*(${q1}>0)${Number.isFinite(cut) ? `*(${jump}<=${cut})*(${jump}>=1/${cut})` : ''}`;
+  const keep = `(${v0}>0)*(${v1}>0)*(${q0}>0)*(${q1}>0)${Number.isFinite(cut) ? `*(${jump}<=${cut * EDGE})*(${jump}>=1/${cut * EDGE})` : ''}`;
   return {
     p0q0: `SUMPRODUCT(${keep}*${v0})`,
     p1q0: `SUMPRODUCT(${keep}*${v1}/${safe(q1)}*${q0})`,

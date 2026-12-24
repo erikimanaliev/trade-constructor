@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from 'fflate';
 import { quoteSheet } from '@/engine/lang/excel';
-import { ACCENT, INK, LINE, MUTED, themeXml } from './theme';
+import { ACCENT, HEAT, INK, LINE, MUTED, themeXml } from './theme';
 
 export { quoteSheet };
 
@@ -9,7 +9,7 @@ export { quoteSheet };
  * графики Excel, которые можно править. Порядок элементов в XML важен: Excel строже других программ.
  */
 export interface Style {
-  font?: { b?: boolean; i?: boolean; u?: boolean; size?: number; color?: string };
+  font?: { b?: boolean; i?: boolean; u?: boolean; size?: number; color?: string; /** Моноширинный: для кода и формул */ mono?: boolean };
   fill?: string;
   /** Числовой формат в английской записи: Excel сам покажет его по-русски */
   num?: string;
@@ -81,6 +81,8 @@ export interface SheetOptions {
   filter?: string;
   /** Где числа нарочно записаны текстом (годы в шапке): без зелёных уголков */
   texts?: string;
+  /** Диапазон, который Excel сам закрасит по величине: чем больше число, тем темнее */
+  heat?: string;
 }
 
 export function column(n: number): string {
@@ -208,7 +210,7 @@ class Styles {
   }
 
   private make({ font: f, fill, num, h, v, wrap, indent, top, bottom }: Style): number {
-    const font = f ? this.add('font', `<font>${f.b ? '<b/>' : ''}${f.i ? '<i/>' : ''}${f.u ? '<u/>' : ''}<sz val="${f.size ?? 11}"/>${f.color ? `<color rgb="FF${f.color}"/>` : ''}<name val="Calibri"/><family val="2"/><charset val="204"/></font>`) : 0;
+    const font = f ? this.add('font', `<font>${f.b ? '<b/>' : ''}${f.i ? '<i/>' : ''}${f.u ? '<u/>' : ''}<sz val="${f.size ?? 11}"/>${f.color ? `<color rgb="FF${f.color}"/>` : ''}<name val="${f.mono ? 'Consolas' : 'Calibri'}"/><family val="${f.mono ? 3 : 2}"/><charset val="204"/></font>`) : 0;
     const paint = fill ? this.add('fill', `<fill><patternFill patternType="solid"><fgColor rgb="FF${fill}"/><bgColor indexed="64"/></patternFill></fill>`) : 0;
     const side = (tag: string, c?: string) => (c ? `<${tag} style="thin"><color rgb="FF${c}"/></${tag}>` : `<${tag}/>`);
     const border = top || bottom ? this.add('border', `<border><left/><right/>${side('top', top)}${side('bottom', bottom)}<diagonal/></border>`) : 0;
@@ -284,6 +286,7 @@ function sheetXml(s: Sheet, first: boolean, styles: Styles, strings: Strings, li
     (o.widths?.length ? `<cols>${o.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>` : '') +
     `<sheetData>${rows.join('')}</sheetData>` +
     (o.filter ? `<autoFilter ref="${o.filter}"/>` : '') +
+    (o.heat ? `<conditionalFormatting sqref="${o.heat}"><cfRule type="colorScale" priority="1"><colorScale><cfvo type="min"/><cfvo type="max"/><color rgb="FFFFFFFF"/><color rgb="FF${HEAT}"/></colorScale></cfRule></conditionalFormatting>` : '') +
     (hyper.length ? `<hyperlinks>${hyper.join('')}</hyperlinks>` : '') +
     `<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="${o.portrait ? 'portrait' : 'landscape'}" fitToHeight="0"/>` +
     `<headerFooter><oddFooter>&amp;L${esc(s.name.replace(/&/g, '&&'))}&amp;R&amp;P / &amp;N</oddFooter></headerFooter>` +

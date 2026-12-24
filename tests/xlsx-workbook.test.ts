@@ -46,7 +46,7 @@ describe('книга с живыми формулами', () => {
     expect(b).toMatchObject({ live: 6, fixed: 0 });
   });
   test('несколько стран: у каждой свой кусок листа, мировой блок один', async () => {
-    const b = await book(['KGZ', 'KAZ'], [block('A', { flow: 'm', by: 'partner' }), block('W', { who: 'world', flow: 'x', by: 'partner' })], 'ДОЛЯ(A)/ДОЛЯ(W)');
+    const b = await book(['KGZ', 'KAZ'], [block('A', { flow: 'm', by: 'partner' }), block('W', { who: 'world', flow: 'm', by: 'partner' })], 'ДОЛЯ(A)/ДОЛЯ(W)');
     expect(line(b, 'Данные A', 4).slice(0, 3)).toEqual(['Страна', 'Партнёр', 'Код']);
     expect(line(b, 'Данные W', 4).slice(0, 2)).toEqual(['Партнёр', 'Код']);
     const a = get(b, 'Данные A');
@@ -61,7 +61,7 @@ describe('книга с живыми формулами', () => {
   test('промежуточная формула живёт на своём листе', async () => {
     const b = await book(['KGZ', 'KAZ'], [block('A'), block('B', { flow: 'm' }), { id: 'R', kind: 'calc', expr: 'A/B', name: 'Покрытие' }], 'R*100');
     expect(names(b)).toContain('Формула R');
-    expect(line(b, 'Формула R', 5)).toEqual(['Киргизия', 'KGZ', "='Данные A'!C5/'Данные B'!C5", "='Данные A'!D5/'Данные B'!D5", "='Данные A'!E5/'Данные B'!E5"]);
+    expect(line(b, 'Формула R', 5)).toEqual(['Кыргызстан', 'KGZ', "='Данные A'!C5/'Данные B'!C5", "='Данные A'!D5/'Данные B'!D5", "='Данные A'!E5/'Данные B'!E5"]);
     expect(line(b, 'Результат', 6)[2]).toBe("='Формула R'!C5*100");
   });
   test('пропуск: пустая ячейка и на листе данных, и в ответе', async () => {
@@ -93,7 +93,7 @@ describe('лист «О расчёте»', () => {
   test('вопрос, формула, источники с версией, предупреждения, ссылка на модель', async () => {
     const b = await book(['KGZ'], [block('A', { by: 'partner' })], 'ДОЛЯ(A)');
     const t = texts(b, 'О расчёте');
-    for (const s of ['Доля партнёров', 'Больше всего уходит в Россию.', 'ДОЛЯ(A)', 'Экспорт Киргизии; все товары; по партнёрам', 'версия 202601', 'Etalab', 'Мало лет', 'Это не причина.']) expect(t).toContain(s);
+    for (const s of ['Доля партнёров', 'Больше всего уходит в Россию.', 'ДОЛЯ(A)', 'Экспорт Кыргызстана; все товары; по партнёрам', 'версия 202601', 'Etalab', 'Мало лет', 'Это не причина.']) expect(t).toContain(s);
     expect(get(b, 'О расчёте').rows.flat().some((c) => c?.link === META.link)).toBe(true);
   });
 });

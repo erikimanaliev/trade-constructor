@@ -95,40 +95,52 @@ const pooled = (f: string, how: (x: number[]) => number) => (a: Arg[]) => {
 const lagOf = (v: Val) => (v.axis.kind === 'month' ? 12 : 1);
 const change = (v: Val, k: number, f: (now: number, was: number) => number, unit: Unit) => along(v, (r, t) => (t >= k ? f(r[t], r[t - k]) : NaN), unit);
 
-type Links = { link: number; covered: number }[];
+/** Запас у порога цены: товар, подорожавший ровно в cut раз, входит всегда, а не по воле округления. */
+export const EDGE = 1 + 1e-9;
 
-/** Цепной индекс по товарам, которые есть в обоих соседних периодах. Цена товара это стоимость, делённая на вес. */
-export function priceLinks(v: Val, q: Val, kind: 'L' | 'P' | 'F', cut: number): Links {
+export interface PriceSums {
+  p0q0: number;
+  p1q0: number;
+  p0q1: number;
+  p1q1: number;
+  /** Вся стоимость периода вместе с несопоставимыми товарами */
+  all: number;
+}
+
+/** Суммы по товарам, которые есть в периоде и в прошлом: из них собирается звено индекса. Первый период пустой. */
+export function priceSums(v: Val, q: Val, cut: number): PriceSums[] {
   const pair = zip([v, q], (a) => a, v.unit);
   const Q = zip([v, q], (_, b) => b, q.unit);
   const w = width(pair);
   const n = pair.items.length;
-  const out: Links = [{ link: NaN, covered: NaN }];
-  for (let t = 1; t < w; t++) {
-    let p1q0 = 0;
-    let p0q0 = 0;
-    let p1q1 = 0;
-    let p0q1 = 0;
-    let all = 0;
-    for (let i = 0; i < n; i++) {
+  const top = cut * EDGE;
+  return Array.from({ length: w }, (_, t) => {
+    const s: PriceSums = { p0q0: 0, p1q0: 0, p0q1: 0, p1q1: 0, all: 0 };
+    for (let i = 0; t && i < n; i++) {
       const v0 = pair.y[i * w + t - 1];
       const v1 = pair.y[i * w + t];
       const q0 = Q.y[i * w + t - 1];
       const q1 = Q.y[i * w + t];
-      if (v1 > 0) all += v1;
+      if (v1 > 0) s.all += v1;
       if (!(v0 > 0 && v1 > 0 && q0 > 0 && q1 > 0)) continue;
       const jump = v1 / q1 / (v0 / q0);
-      if (jump > cut || jump < 1 / cut) continue;
-      p0q0 += v0;
-      p1q1 += v1;
-      p1q0 += (v1 / q1) * q0;
-      p0q1 += (v0 / q0) * q1;
+      if (jump > top || jump < 1 / top) continue;
+      s.p0q0 += v0;
+      s.p1q1 += v1;
+      s.p1q0 += (v1 / q1) * q0;
+      s.p0q1 += (v0 / q0) * q1;
     }
-    const L = p1q0 / p0q0;
-    const P = p1q1 / p0q1;
-    out.push({ link: kind === 'L' ? L : kind === 'P' ? P : Math.sqrt(L * P), covered: p1q1 / all });
-  }
-  return out;
+    return s;
+  });
+}
+
+/** Цепной индекс по товарам, которые есть в обоих соседних периодах. Цена товара это стоимость, делённая на вес. */
+export function priceLinks(v: Val, q: Val, kind: 'L' | 'P' | 'F', cut: number): { link: number; covered: number }[] {
+  return priceSums(v, q, cut).map((s) => {
+    const L = s.p1q0 / s.p0q0;
+    const P = s.p1q1 / s.p0q1;
+    return { link: kind === 'L' ? L : kind === 'P' ? P : Math.sqrt(L * P), covered: s.p1q1 / s.all };
+  });
 }
 
 const priceIndex = (name: string, kind: 'L' | 'P' | 'F') => (a: Arg[]): Val => {

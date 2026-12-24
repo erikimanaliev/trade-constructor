@@ -5,6 +5,8 @@ export const LINE = 'DFE5E2';
 export const FOG = 'F3F6F5';
 export const ACCENT = '0B6B4A';
 export const MINT = 'E4F1EA';
+/** Самая тёмная клетка тепловой карты: чёрные цифры на ней ещё читаются */
+export const HEAT = '63B58F';
 /** Синим в финансовых моделях пишут исходные данные, чёрным формулы */
 export const INPUT = '1F5FA8';
 export const WARN = '855600';

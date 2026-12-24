@@ -1,0 +1,66 @@
+import { ref, type Ref } from '@/engine/catalog/refs';
+import { normalizeId, print } from '@/engine/lang';
+import { count, period, years } from '@/engine/format';
+import type { Outcome } from '@/engine/outcome';
+import type { Recipe } from '@/engine/recipe';
+import { countryLabel } from '@/engine/refs';
+import type { SheetRun } from '@/engine/sheetrun';
+import { blockText, unitText } from './describe';
+import { seriesCodes, sourceLines, type ExportMeta, type SourceLine } from './sources';
+
+/** Что файлы рассказывают о расчёте словами. Excel, Word и Markdown берут это отсюда, поэтому текст везде один. */
+export interface BlockLine {
+  id: string;
+  text: string;
+  unit: string;
+  /** Текст промежуточной формулы */
+  expr?: string;
+}
+
+export interface Paper {
+  /** Формула, как её написал человек */
+  expr?: string;
+  /** Блоки, на которые ссылается формула: данные и промежуточные расчёты */
+  blocks: BlockLine[];
+  /** Для кого и за какие годы */
+  scope: string;
+  sources: SourceLine[];
+  refs: Ref[];
+  /** Пары стран, о торговле которых ничего не известно: чья торговля (если стран несколько), с кем, за какие годы */
+  gaps: { who?: string; partner: string; code: string; years: string }[];
+}
+
+export function paperOf(o: Outcome, recipe: Recipe, meta: ExportMeta, run?: SheetRun): Paper {
+  const sources = sourceLines(o.sources, meta.passports, seriesCodes(recipe, run?.blocks));
+  return {
+    ...(run ? { expr: print(run.root) } : {}),
+    blocks: run ? blockLines(run, meta) : [],
+    scope: scope(o, run),
+    sources,
+    refs: [...new Set([...o.method.refs, ...sources.flatMap((s) => s.paper ?? [])])].map(ref),
+    gaps: o.gaps.map((g) => ({ ...(g.who ? { who: countryLabel(g.who) } : {}), partner: countryLabel(g.partner), code: g.partner, years: years(g.years) })),
+  };
+}
+
+function blockLines(run: SheetRun, meta: ExportMeta): BlockLine[] {
+  const [first] = run.runs;
+  const me = run.runs.length === 1 && first.id ? countryLabel(first.id, 'g') : undefined;
+  return run.blocks.flatMap((b) => {
+    const id = normalizeId(b.id);
+    const v = first.env[id];
+    // Блок есть на листе, но формула на него не ссылается
+    if (!v) return [];
+    return [{ id, text: blockText(b, meta.passports, me), unit: unitText(v.unit), ...(run.calc[id] ? { expr: print(run.calc[id]) } : {}) }];
+  });
+}
+
+/** «Беларусь (2022–2024)» или «Россия и Беларусь (2022–2024)» */
+export const gapText = (g: Paper['gaps'][number]) => `${g.who ? `${g.who} и ` : ''}${g.partner} (${g.years})`;
+
+function scope(o: Outcome, run?: SheetRun): string {
+  const who = (run?.runs ?? []).map((r) => r.label).filter(Boolean);
+  const names = who.length > 12 ? count(who.length, 'страна', 'страны', 'стран') : who.join(', ');
+  const labels = o.table?.axis.labels ?? [];
+  const when = labels.length > 1 ? `${period(labels[0])}–${period(labels[labels.length - 1])}` : (labels[0] ?? '');
+  return [names, when].filter(Boolean).join('; ');
+}

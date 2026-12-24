@@ -144,4 +144,5 @@ export function toPlain(f: F): string {
   }
 }
 
-const wrap = (f: F) => (f.t === 'row' && f.c.length > 1 ? `(${toPlain(f)})` : toPlain(f));
+/** Дробь внутри дроби тоже берётся в скобки: a / b / (c / d) иначе прочтут неверно */
+const wrap = (f: F) => ((f.t === 'row' && f.c.length > 1) || f.t === 'frac' ? `(${toPlain(f)})` : toPlain(f));

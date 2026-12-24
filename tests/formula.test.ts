@@ -22,6 +22,7 @@ describe('одна формула, четыре вывода', () => {
   test('простой текст для подсказок и Excel', () => {
     expect(toPlain(share)).toBe('d_t = V_Китай / Σ_p V_p · 100');
     expect(toPlain(sup(paren(frac(id('a'), id('b'))), num('2')))).toBe('(a / b)^2');
+    expect(toPlain(frac(frac(id('a'), id('b')), frac(id('c'), id('d'))))).toBe('(a / b) / (c / d)');
   });
   test('спецсимволы не ломают разметку', () => {
     expect(toMathML(text('A & B < C'))).toContain('A &amp; B &lt; C');

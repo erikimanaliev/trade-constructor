@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { Val } from '@/engine/data/grid';
 import { evaluate, parse, type Env } from '@/engine/lang';
-import { excelFormula, priceSums, type Sheets } from '@/engine/lang/excel';
+import { excelFormula, excelPriceSums, type Sheets } from '@/engine/lang/excel';
 
 const LABELS = ['2021', '2022', '2023'];
 const val = (dim: Val['dim'], rows: Record<string, number[]>, fill = 0, labels = LABELS): Val => ({
@@ -20,6 +20,8 @@ const env: Env = {
   // Есть пропуск
   H: val('partner', { CHN: [1, 2, NaN], DEU: [3, 4, 5], KAZ: [1, 1, 1] }, NaN),
   R: val('total', { total: [100, 200, 400] }),
+  // Торговля с пропуском: Беларусь молчит
+  N: val('partner', { CHN: [1, 2, 3], BLR: [1, 1, NaN] }),
 };
 const cols = new Map([['2021', 'C'], ['2022', 'D'], ['2023', 'E']]);
 const rowsOf = (...ids: string[]) => new Map(ids.map((id) => [id, { CHN: 5, DEU: 6, KAZ: 7, USA: 8 }[id]!]));
@@ -29,6 +31,7 @@ const sheets: Sheets = {
   S: { name: 'S', row: rowsOf('CHN', 'DEU', 'KAZ'), first: 5, last: 8, col: cols },
   H: { name: 'H', row: rowsOf('CHN', 'DEU', 'KAZ'), first: 5, last: 8, col: cols },
   R: { name: 'R', row: new Map([['total', 5]]), first: 5, last: 5, col: cols },
+  N: { name: 'N', row: new Map([['CHN', 5], ['BLR', 9]]), first: 5, last: 9, col: cols },
 };
 function xl(s: string, item = 'CHN', t = 2) {
   const n = parse(s);
@@ -64,6 +67,12 @@ describe('формулы Excel: свёртка строк', () => {
   });
   test('пропуск в данных не превращается в ноль', () => {
     expect(xl('СУММА(S-H)', 'total')).toEqual(array('SUM(IF(ISNUMBER(H!E$5:E$8),S!E$5:E$8-H!E$5:E$8,""))'));
+  });
+  test('пропуск в торговле и строка, которой нет, различаются: первый исключаем, вторая это ноль', () => {
+    expect(xl('СУММА(N*2)', 'total', 1)).toEqual(plain('SUMPRODUCT(N!D$5:D$9*2)'));
+    expect(xl('СУММА(N*2)', 'total', 2)).toEqual(array('SUM(IF(ISNONTEXT(N!E$5:E$9),N!E$5:E$9*2,""))'));
+    expect(xl('СУММА(N)', 'total', 2)).toEqual(plain('SUM(N!E$5:E$9)'));
+    expect(xl('ЭНТРОПИЯ(N)', 'total', 2)!.f).toContain('IF(ISNONTEXT(N!E$5:E$9),');
   });
   test('строка, которой нет ни в одном из блоков, в среднем не участвует', () => {
     // В листе четыре строки, а у S их три: USA пустая
@@ -103,9 +112,9 @@ describe('формулы Excel: время и цены', () => {
     expect(excelFormula(n, { sheets, env, memo }, 'total', 2)).toBeNull();
   });
   test('суммы индекса цен берут товары, у которых всё известно в обоих периодах', () => {
-    const s = priceSums('V0', 'V1', 'Q0', 'Q1', Infinity);
+    const s = excelPriceSums('V0', 'V1', 'Q0', 'Q1', Infinity);
     expect(s.p0q0).toBe('SUMPRODUCT((V0>0)*(V1>0)*(Q0>0)*(Q1>0)*V0)');
     expect(s.p1q0).toBe('SUMPRODUCT((V0>0)*(V1>0)*(Q0>0)*(Q1>0)*V1/(Q1+(Q1<=0))*Q0)');
-    expect(priceSums('V0', 'V1', 'Q0', 'Q1', 5).p0q0).toContain('<=5)');
+    expect(excelPriceSums('V0', 'V1', 'Q0', 'Q1', 5).p0q0).toContain('<=5.000000005)');
   });
 });
