@@ -13,7 +13,7 @@ import { choose, kindOf, restOf } from '@/ui/view';
 import { gost } from './bib';
 import { CODE, EMPTY, HEAD, HEAD_R, HEAD_W, LEVEL, LINK, look, MONO, numberFormat, Pen, SUB, TEXT, TITLE, type Look } from './cells';
 import { DIM, unitText } from './describe';
-import { gapText, paperOf, type Paper } from './paper';
+import { gapText, LEVEL_SAY, paperOf, type Paper } from './paper';
 import { citeModel, type ExportMeta } from './sources';
 import { REST, SERIES } from './theme';
 import { addr, column, quoteSheet, Sheet, sheetName, type Cell, type Chart, type Series } from './xlsx';
@@ -430,7 +430,6 @@ function tableChart(o: Outcome, t: TableResult, view: View, used: Set<string>, a
 
 // ---------- О расчёте ----------
 const NAME = LEVEL.info;
-const SAY = { info: 'К сведению', warn: 'Осторожно', stop: 'Вывод делать нельзя' };
 
 /** Первый лист: что посчитано, из чего, каким способом и чему не стоит верить. */
 export function aboutSheet(s: Sheet, o: Outcome, p: Paper, meta: ExportMeta, sheets: Sheet[], what: Map<string, string>, extra: { notes?: string[]; dictionary?: string[] } = {}): void {
@@ -451,8 +450,8 @@ export function aboutSheet(s: Sheet, o: Outcome, p: Paper, meta: ExportMeta, she
   pen.line({ v: [p.scope, `выгружено ${day(meta.date)}`].filter(Boolean).join('; '), s: SUB });
   pen.skip();
   part('Ответ', o.say);
-  for (const x of extra.notes ?? []) part(SAY.warn, [x], LEVEL.warn);
-  for (const x of o.notes) part(SAY[x.level], [`${x.title}. ${x.text}`], LEVEL[x.level]);
+  for (const x of extra.notes ?? []) part(LEVEL_SAY.warn, [x], LEVEL.warn);
+  for (const x of o.notes) part(LEVEL_SAY[x.level], [`${x.title}. ${x.text}`], LEVEL[x.level]);
   part('Формула', [...(p.expr ? [[{ v: p.expr, s: { ...MONO, wrap: true, v: 'top' } }] as [Cell]] : []), ...o.method.formulas.map((f) => `${f.title ? `${f.title}: ` : ''}${toPlain(f.f)}`)]);
   part('Что в формуле', p.blocks.map((b): [string, Cell?] => {
     const sheet = what.get(b.id);

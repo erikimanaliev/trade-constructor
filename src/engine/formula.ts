@@ -26,13 +26,18 @@ export const eq = (...parts: F[]): F => row(...parts.flatMap((p, i) => (i ? [op(
 
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+/** Имена функций печатают прямым шрифтом */
+const FUNCTION = new Set(['ln', 'exp', 'min', 'max']);
+/** «ij» это два индекса подряд, их печатают курсивом. «DIST» это имя переменной, его печатают прямо */
+const isIndex = (v: string) => /^[a-z]{2,3}$/.test(v) && !FUNCTION.has(v);
+
 // ---------- MathML ----------
 function mathml(f: F): string {
   switch (f.t) {
     case 'num':
       return `<mn>${xml(f.v)}</mn>`;
     case 'id':
-      return `<mi>${xml(f.v)}</mi>`;
+      return isIndex(f.v) ? `<mrow>${[...f.v].map((c) => `<mi>${c}</mi>`).join('')}</mrow>` : `<mi>${xml(f.v)}</mi>`;
     case 'text':
       return `<mtext>${xml(f.v)}</mtext>`;
     case 'op':
@@ -56,20 +61,29 @@ function mathml(f: F): string {
 export const toMathML = (f: F) => `<math xmlns="http://www.w3.org/1998/Math/MathML" display="block">${mathml(f)}</math>`;
 
 // ---------- LaTeX ----------
-const GREEK: Record<string, string> = { β: '\\beta', ε: '\\varepsilon', α: '\\alpha', μ: '\\mu', π: '\\pi', Δ: '\\Delta' };
+const GREEK: Record<string, string> = {
+  α: '\\alpha', β: '\\beta', γ: '\\gamma', δ: '\\delta', ε: '\\varepsilon', θ: '\\theta', λ: '\\lambda', μ: '\\mu', π: '\\pi', ρ: '\\rho', σ: '\\sigma', τ: '\\tau', φ: '\\varphi', χ: '\\chi',
+  Δ: '\\Delta', Σ: '\\Sigma',
+};
 const texText = (s: string) => s.replace(/\\/g, '\\textbackslash{}').replace(/([%&#$_{}])/g, '\\$1');
-const OPS: Record<string, string> = { '·': '\\cdot', '×': '\\times', '−': '-', '≤': '\\le', '≥': '\\ge', '≈': '\\approx' };
+const OPS: Record<string, string> = { '·': '\\cdot', '×': '\\times', '−': '-', '≤': '\\le', '≥': '\\ge', '≈': '\\approx', '∈': '\\in', '%': '\\%' };
+
+function texId(v: string): string {
+  const [, base, primes] = /^(.*?)([′″]*)$/.exec(v)!;
+  const letter = GREEK[base] ?? (FUNCTION.has(base) ? `\\${base}` : base.length > 1 && !isIndex(base) ? `\\mathrm{${base}}` : base);
+  return letter + primes.replace(/″/g, "''").replace(/′/g, "'");
+}
 
 export function toLatex(f: F): string {
   switch (f.t) {
     case 'num':
       return f.v.replace(/[\u202f\u00a0]/g, '\\,').replace(/,(?=\d)/g, '{,}').replace(/%/g, '\\%');
     case 'id':
-      return GREEK[f.v] ?? (f.v.length > 1 ? `\\mathrm{${f.v}}` : f.v);
+      return texId(f.v);
     case 'text':
       return `\\text{${texText(f.v)}}`;
     case 'op':
-      return OPS[f.v] ?? f.v;
+      return OPS[f.v] ?? (FUNCTION.has(f.v) ? `\\${f.v}` : f.v);
     case 'row':
       return f.c.map(toLatex).join(' ');
     case 'frac':
@@ -97,9 +111,10 @@ function omml(f: F): string {
     case 'text':
       return run(f.v, true);
     case 'op':
-      return run(` ${f.v} `, true);
+      // Отступы вокруг знаков Word ставит сам, а слову вроде ln нужны тонкие пробелы
+      return run(/^\p{L}+$/u.test(f.v) ? `\u2009${f.v}\u2009` : f.v, true);
     case 'id':
-      return run(f.v, f.v.length > 1);
+      return run(f.v, f.v.replace(/[′″*]/g, '').length > 1 && !isIndex(f.v));
     case 'row':
       return f.c.map(omml).join('');
     case 'frac':

@@ -24,6 +24,22 @@ describe('одна формула, четыре вывода', () => {
     expect(toPlain(sup(paren(frac(id('a'), id('b'))), num('2')))).toBe('(a / b)^2');
     expect(toPlain(frac(frac(id('a'), id('b')), frac(id('c'), id('d'))))).toBe('(a / b) / (c / d)');
   });
+  test('имена функций прямые, индексы курсивом, греческие буквы командами', () => {
+    const f = eq(sub(id('X'), id('ij')), row(sub(id('β'), num('1')), op('ln'), sub(id('DIST'), id('ij')), op('+'), sub(id('χ'), id('j')), op('+'), id('min'), id('V″')));
+    expect(toLatex(f)).toBe("X_{ij} = \\beta_{1} \\ln \\mathrm{DIST}_{ij} + \\chi_{j} + \\min V''");
+    // Две буквы индекса это два индекса, а не слово
+    expect(toMathML(sub(id('X'), id('ij')))).toContain('<msub><mi>X</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub>');
+    const run = (t: string) => new RegExp(`<m:r>(<m:rPr><m:sty m:val="p"/></m:rPr>)?<w:rPr>[^/]*/></w:rPr><m:t xml:space="preserve">${t}</m:t>`).exec(toOmml(f));
+    expect(run('ij')![1]).toBeUndefined();
+    expect(run('DIST')![1]).toBeDefined();
+    expect(run('min')![1]).toBeDefined();
+  });
+  test('в Word знаки действий без лишних пробелов: отступы вокруг них ставит сам Word', () => {
+    const o = toOmml(row(id('a'), op('+'), id('b'), op('='), op('ln'), id('c')));
+    expect(o).toContain('>+</m:t>');
+    expect(o).toContain('>=</m:t>');
+    expect(o).toContain('>\u2009ln\u2009</m:t>');
+  });
   test('спецсимволы не ломают разметку', () => {
     expect(toMathML(text('A & B < C'))).toContain('A &amp; B &lt; C');
     expect(toOmml(text('A & B'))).toContain('A &amp; B');

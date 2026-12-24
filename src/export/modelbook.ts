@@ -4,7 +4,7 @@ import type { Recipe } from '@/engine/recipe';
 import { aboutSheet, columnsSheet, gapsSheet, newSheet, type Book } from './workbook';
 import { CODE, EMPTY, HEAD, HEAD_R, HEAD_W, LEVEL, MONO, Pen, SUB, TEXT, TITLE } from './cells';
 import { paperOf } from './paper';
-import { regTable, starsOf } from './regtable';
+import { critText, regTable, starsOf } from './regtable';
 import type { ExportMeta } from './sources';
 import { INK, LINE, REST, SERIES } from './theme';
 import { addr, Sheet, type Cell, type Style } from './xlsx';
@@ -92,8 +92,7 @@ function testsSheet(m: ModelResult, used: Set<string>): Sheet {
   pen.skip();
   pen.line(...['Проверка', 'Что предполагаем вначале', 'Статистика'].map((v) => ({ v, s: HEAD_W })), ...['Значение', 'p'].map((v) => ({ v, s: HEAD_R })), ...['Критические значения', 'Вывод'].map((v) => ({ v, s: HEAD_BESIDE })));
   for (const t of m.tests) {
-    const crit = (t.crit ?? []).map((c) => `${fmt(c.level * (c.level < 1 ? 100 : 1), 1)} %: ${fmt(c.value, 2, true)}`).join('; ');
-    pen.line({ v: t.name, s: t.ok === false ? { ...LEVEL.warn, wrap: true } : TEXT }, t.h0, t.statName, known(t.stat, { num: '#,##0.000', v: 'top' }), t.p === null ? { v: null, s: EMPTY } : known(t.p, { num: '0.0000', v: 'top' }), { v: crit, s: BESIDE }, { v: t.say, s: BESIDE });
+    pen.line({ v: t.name, s: t.ok === false ? { ...LEVEL.warn, wrap: true } : TEXT }, t.h0, t.statName, known(t.stat, { num: '#,##0.000', v: 'top' }), t.p === null ? { v: null, s: EMPTY } : known(t.p, { num: '0.0000', v: 'top' }), { v: critText(t), s: BESIDE }, { v: t.say, s: BESIDE });
   }
   return s;
 }

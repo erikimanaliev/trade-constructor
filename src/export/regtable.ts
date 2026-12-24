@@ -1,4 +1,5 @@
-import type { Coef, FitColumn } from '@/engine/outcome';
+import { fmt, NBSP } from '@/engine/format';
+import type { Coef, FitColumn, TestResult } from '@/engine/outcome';
 
 /** Таблица регрессии, как в статьях: коэффициент, под ним ошибка в скобках, внизу строки со статистикой. */
 export interface RegCell {
@@ -17,6 +18,9 @@ export interface RegTable {
 
 export const starsOf = (p: number) => (p < 0.01 ? 3 : p < 0.05 ? 2 : p < 0.1 ? 1 : 0);
 export const STARS = 'В скобках стандартные ошибки. * p < 0,1; ** p < 0,05; *** p < 0,01.';
+
+/** «5 %: −2,86; 10 %: −2,57» для проверок, у которых p-value точно не считается */
+export const critText = (t: TestResult) => (t.crit ?? []).map((c) => `${fmt(c.level * (c.level < 1 ? 100 : 1), 1)}${NBSP}%: ${fmt(c.value, 2, true)}`).join('; ');
 
 const isConst = (c: Coef) => c.label === 'Константа';
 /** Не меньше двух значащих знаков у ошибки, иначе малый эффект выглядит нулём */

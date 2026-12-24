@@ -30,6 +30,9 @@ export interface Paper {
   gaps: { who?: string; partner: string; code: string; years: string }[];
 }
 
+/** Те же слова, что под графиком на странице */
+export const LEVEL_SAY = { info: 'К сведению', warn: 'Осторожно', stop: 'Вывод делать нельзя' };
+
 export function paperOf(o: Outcome, recipe: Recipe, meta: ExportMeta, run?: SheetRun): Paper {
   const sources = sourceLines(o.sources, meta.passports, seriesCodes(recipe, run?.blocks));
   return {
