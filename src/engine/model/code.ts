@@ -171,7 +171,9 @@ function pyModel(f: Frame, p: Plan, need: Set<string>): string[] {
     const exog = p.x.filter((x) => !p.endog.includes(x));
     return [...head, `m = pf.feols("${p.y} ~ ${plus(exog)}${fe} | ${p.endog.join(' + ')} ~ ${p.z.join(' + ')}", data=d, vcov=${vcov})`, table];
   }
-  return [...head, ...diff, `m = pf.${method === 'ppml' ? 'fepois' : 'feols'}("${p.y} ~ ${zero}${plus(p.x)}${fe}", data=${data}, vcov=${vcov}${method === 'ppml' ? ', iwls_tol=1e-10' : ''})`, table];
+  // С тремя наборами эффектов такая точность недостижима, а обычной хватает до девятого знака
+  const tight = method === 'ppml' && p.fe.length < 3 ? ', iwls_tol=1e-10' : '';
+  return [...head, ...diff, `m = pf.${method === 'ppml' ? 'fepois' : 'feols'}("${p.y} ~ ${zero}${plus(p.x)}${fe}", data=${data}, vcov=${vcov}${tight})`, table];
 }
 
 // ---------- R ----------
@@ -226,15 +228,16 @@ function rModel(f: Frame, p: Plan, need: Set<string>): string[] {
   const id = unit(f);
   const whole = `s <- d[complete.cases(d[, ${cx([p.y, ...p.x])}]), ]`;
   /** Ошибки для обычной модели lm */
-  const errors = (data: string): string[] => {
+  const errors = (data: string, k?: string): string[] => {
     need.add('show');
-    if (se === 'classic') return ['show_model(m, vcov(m))'];
+    const end = method === 'ppml' ? ', Inf)' : ')';
+    if (se === 'classic') return [`show_model(m, vcov(m)${end}`];
     need.add('sandwich');
-    if (se === 'hc1' || se === 'hc3') return [`show_model(m, vcovHC(m, type = "${se.toUpperCase()}"))`];
+    if (se === 'hc1' || se === 'hc3') return [`show_model(m, vcovHC(m, type = "${se.toUpperCase()}")${end}`];
     if (se === 'hac') return [`show_model(m, NeweyWest(m, lag = ${p.lags}, prewhite = FALSE, adjust = TRUE))`];
     if (se === 'dk') return (need.add('dk'), [`show_model(m, dk_vcov(m, ${data}$year, ${p.lags}))`]);
     need.add('cl');
-    return [`V <- cluster_vcov(m, ${data}[${cx(p.by)}])`, 'show_model(m, V$V, V$df)'];
+    return [`V <- cluster_vcov(m, ${data}[${cx(p.by)}]${k ? `, k = ${k}` : ''})`, `show_model(m, V$V, ${method === 'ppml' ? 'Inf' : 'V$df'})`];
   };
   if (method === 're') {
     const X = [...p.x, ...(p.fe.length ? ['factor(year)'] : [])];
@@ -274,17 +277,23 @@ function rModel(f: Frame, p: Plan, need: Set<string>): string[] {
     : [];
   const zero = method === 'fd' ? '0 + ' : '';
   const dummies = p.fe.map((k) => `factor(${k})`);
-  if (method === 'fd' && p.fe.every((k) => k === 'year')) {
-    // k без годовых переменных, если годы вложены в группы ошибок, не меняется: группировка идёт по странам или парам
-    return [...head, ...diff, `m <- lm(${p.y} ~ ${zero}${plus([...p.x, ...dummies])}, s)`, ...errors('s')];
+  // Без тысяч эффектов хватает обычного lm: такой код проверен запуском
+  if (f.kind !== 'pairs' || p.fe.every((k) => k === 'year') || se === 'hac' || se === 'hc3' || se === 'dk') {
+    const right = `${zero}${plus([...p.x, ...dummies])}`;
+    const take = method === 'fd' ? diff : [`s <- d[complete.cases(d[, ${cx([p.y, ...p.x, ...p.z])}]), ]`];
+    // Эффекты, которые целиком лежат внутри групп ошибок, в поправке на число параметров не считаются
+    const inside = se === 'cluster' ? p.fe.filter((x) => p.by.includes(x)) : [];
+    const k = inside.length ? `length(coef(m))${inside.map((x) => ` - length(unique(s$${x}))`).join('')} + ${inside.length}` : undefined;
+    if (method === 'ppml') return [...head, ...take, `m <- glm(${p.y} ~ ${right}, quasipoisson, s, epsilon = 1e-12, maxit = 100)`, ...errors('s', k)];
+    if (method === 'iv') {
+      need.add('AER');
+      const exog = [...p.x.filter((x) => !p.endog.includes(x)), ...dummies];
+      return [...head, ...take, `m <- ivreg(${p.y} ~ ${plus([...p.endog, ...exog])} | ${plus([...p.z, ...exog])}, data = s)`, ...errors('s', k)];
+    }
+    return [...head, ...take, `m <- lm(${p.y} ~ ${right}, s)`, ...errors('s', k)];
   }
-  if (se === 'hac' && method === 'iv') {
-    need.add('AER');
-    const exog = p.x.filter((x) => !p.endog.includes(x));
-    return [...head, `m <- ivreg(${p.y} ~ ${plus([...p.endog, ...exog])} | ${plus([...p.z, ...exog])}, data = d)`, ...errors('d')];
-  }
-  if (se === 'hac' || se === 'hc3' || se === 'dk') return [...head, ...(method === 'fd' ? diff : [whole]), `m <- lm(${p.y} ~ ${zero}${plus([...p.x, ...dummies])}, s)`, ...errors('s')];
   need.add('fixest');
+  head.push('# Пакет fixest при проверке не запускался. Та же модель в коде для Python запускалась и совпала с сайтом');
   const vcov = se === 'cluster' ? `~ ${p.by.join(' + ')}` : se === 'classic' ? '"iid"' : '"hetero"';
   const fe = p.fe.length ? ` | ${p.fe.join(' + ')}` : '';
   const data = method === 'fd' ? 's' : 'd';

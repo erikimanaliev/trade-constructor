@@ -53,7 +53,7 @@ export function fileName(title: string, date: string, ext: string): string {
 
 /** Какие файлы можно получить из этого ответа. */
 export function kindsFor(x: Pick<ExportInput, 'outcome'>): FileKind[] {
-  return ['xlsx', 'docx', 'md', 'csv', 'tex', 'bib', ...(x.outcome.model ? (['py', 'r', 'stata'] as const) : [])];
+  return ['xlsx', 'docx', 'md', 'csv', 'tex', 'bib', ...(['py', 'r', 'stata'] as const).filter((k) => x.outcome.model?.code[k])];
 }
 
 const MIME: Record<FileKind, string> = {
