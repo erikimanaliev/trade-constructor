@@ -4087,7 +4087,6 @@
  "появился": "new",
  "пропал": "lost",
  "Пропажа может быть только на бумаге": "A loss may exist only on paper",
- "За {0} {1} {2} не отчитывается, видно лишь то, что сообщили партнёры. Если партнёр не назвал эту торговлю, здесь она выглядит прекратившейся.": "{2} did not report for {0}, so only what partners reported is visible. If a partner did not mention this trade, it looks as if it stopped.",
  "{0} и {1} годы, порог {2}{3}тыс.{4}$": "{0} and {1}, threshold ${2} thousand",
  "Появилось {0}, пропало {1}, выше порога в оба года {2}": "New: {0}, lost: {1}, above the threshold in both years: {2}",
  "{0}: ничего.": "{0}: nothing.",
@@ -4197,5 +4196,6 @@
  "Учитывает вес товара и общий баланс страны": "Takes into account the weight of the product and the country's overall balance",
  "Проще: доля товара в экспорте минус его доля в импорте": "Simpler: the share of a product in exports minus its share in imports",
  "Индекс {0} {1}{2}, {3}": "{0} index {1}{2}, {3}",
- "Дольше года": "Longer than a year"
+ "Дольше года": "Longer than a year",
+ "За {0} {1} отчётов {2} в BACI нет, видно лишь то, что сообщили партнёры. Если партнёр не назвал эту торговлю, здесь она выглядит прекратившейся.": "BACI has no reports of {2} for {0}, so only what partners reported is visible. If a partner did not mention this trade, it looks as if it stopped."
 }

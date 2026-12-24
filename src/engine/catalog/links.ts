@@ -243,7 +243,7 @@ export const LINK_INDICATORS: Indicator[] = [
         ),
         broken: back.broken,
         notes: [
-          ...(silent.length ? [warn('Пропажа может быть только на бумаге', `За ${and(silent.map(String))} ${silent.length > 1 ? 'годы' : 'год'} ${countryLabel(me)} не отчитывается, видно лишь то, что сообщили партнёры. Если партнёр не назвал эту торговлю, здесь она выглядит прекратившейся.`)] : []),
+          ...(silent.length ? [warn('Пропажа может быть только на бумаге', `За ${and(silent.map(String))} ${silent.length > 1 ? 'годы' : 'год'} отчётов ${countryLabel(me, 'g')} в BACI нет, видно лишь то, что сообщили партнёры. Если партнёр не назвал эту торговлю, здесь она выглядит прекратившейся.`)] : []),
           ...notes,
           ...back.notes,
         ],
