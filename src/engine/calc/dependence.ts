@@ -9,6 +9,8 @@ export interface Supplied {
   /** Код крупнейшего поставщика и его доля от 0 до 1 */
   top: number;
   topShare: number;
+  /** Ввоз от каждого поставщика */
+  by: Map<number, number>;
 }
 
 /** Кто поставляет каждый товар: k это товар, p поставщик, v стоимость. Строки одного товара и поставщика складываются. */
@@ -26,10 +28,10 @@ export function suppliers(flows: Iterable<{ k: number; p: number; v: number }>):
     let max = 0;
     for (const [p, v] of g) {
       value += v;
-      if (v > max) [max, top] = [v, p];
+      if (v > max || (v === max && p < top)) [max, top] = [v, p];
     }
     let hhi = 0;
     for (const v of g.values()) hhi += (v / value) ** 2;
-    return { k, value, count: g.size, hhi: hhi * 10000, top, topShare: max / value };
+    return { k, value, count: g.size, hhi: hhi * 10000, top, topShare: max / value, by: g };
   });
 }

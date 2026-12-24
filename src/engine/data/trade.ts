@@ -91,7 +91,7 @@ function wholeBroads(f: ProductFilter): boolean[] | null {
 }
 
 const pad = (h: number) => String(h).padStart(2, '0');
-const CHAPTERS = Array.from({ length: 97 }, (_, n) => n + 1).filter((c) => c !== 77);
+export const CHAPTERS = Array.from({ length: 97 }, (_, n) => n + 1).filter((c) => c !== 77);
 
 /** Набор файлов, которого хватит для ответа, и сколько примерно килобайт придётся загрузить. */
 interface Way {
@@ -216,7 +216,7 @@ function rowsOf(c: Columns, col: string, code: number): Int32Array {
   return span ? ix.order.subarray(span[0], span[1]) : new Int32Array(0);
 }
 
-async function read(store: Store, p: Piece): Promise<Columns | null> {
+export async function read(store: Store, p: Piece): Promise<Columns | null> {
   try {
     return await store.parquet(p.path);
   } catch (e) {

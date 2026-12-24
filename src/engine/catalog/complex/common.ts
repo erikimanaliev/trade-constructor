@@ -1,8 +1,8 @@
-import type { Store } from '../../data/store';
-import { readReporting } from '../../data/trade';
+import type { Columns, Store } from '../../data/store';
+import { CHAPTERS, read, readReporting, type OneFlow } from '../../data/trade';
 import { and, count, fmt, NBSP, plural, years as yearList } from '../../format';
 import type { ColumnsResult, Note, Row } from '../../outcome';
-import type { Level } from '../../products';
+import type { Level, ProductFilter } from '../../products';
 import { country, countryLabel, FOCUS, productLabel } from '../../refs';
 import type { Unit } from '../../unit';
 
@@ -94,6 +94,12 @@ export const info = (title: string, text: string): Note => ({ level: 'info', tit
 export const warn = (title: string, text: string): Note => ({ level: 'warn', title, text });
 
 export const inFocus = (iso: string) => FOCUS.includes(iso);
+
+/** Торговля страны СНГ или Китая по товарам из шести знаков и партнёрам сразу, за все годы. Файл на каждую группу товаров, берём только нужные. */
+export async function byGoodAndPartner(store: Store, iso: string, flow: OneFlow, filter: ProductFilter): Promise<Columns[]> {
+  const files = (filter.chapters ?? CHAPTERS).map((c) => `baci/f/${iso}/${flow}/h/${String(c).padStart(2, '0')}.parquet`);
+  return (await Promise.all(files.map((path) => read(store, { path, value: 'v', maybe: true })))).filter((c) => c !== null);
+}
 
 /** Шесть знаков есть у стран СНГ и Китая. Если среди выбранных есть другие, для честного сравнения всем берём четыре. */
 export function levelOf(want: Level | undefined, deep: boolean): { level: 4 | 6; notes: Note[] } {

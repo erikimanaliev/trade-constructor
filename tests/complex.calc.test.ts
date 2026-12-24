@@ -154,6 +154,8 @@ describe('поставщики', () => {
     const [r] = suppliers([{ k: 300490, p: 1, v: 60 }, { k: 300490, p: 2, v: 30 }, { k: 300490, p: 3, v: 10 }, { k: 300490, p: 4, v: 0 }]);
     expect(r).toMatchObject({ k: 300490, value: 100, count: 3, top: 1, topShare: 0.6 });
     expect(r.hhi).toBeCloseTo(4600, 9);
+    // При равных долях главным считаем страну с меньшим кодом, чтобы ответ не зависел от порядка строк
+    expect(suppliers([{ k: 1, p: 9, v: 5 }, { k: 1, p: 4, v: 5 }])[0]).toMatchObject({ top: 4, topShare: 0.5 });
   });
 });
 
