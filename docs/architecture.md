@@ -49,6 +49,7 @@ src/ui/, src/pages/     страница
 | `data/comtrade/annual.json`, `sides.json` | `{axis, unit, v: {страна: {поток: {партнёр: [..]}}}}`, в sides ещё уровень групп товаров |
 | `data/sources.json` | паспорт каждого набора: версия, период, дата у источника, когда проверяли |
 | `baci/meta.json` | версия BACI, годы, базовый год (`t` = год − базовый) |
+| `baci/long/…` | длинный ряд: те же куски в кодах ГС 1992 с 1995 года, свой `meta.json` и `thin.json` (где BACI видит меньше 70 % торговли по ВТО). Выбирает ряд `src/engine/long.ts` |
 | `baci/f/{ISO3}/{x,m}/products.parquet` | страны СНГ и Китай: `k` (6 знаков), `t, v`, число записей `n` |
 | `baci/f/{ISO3}/{x,m}/weights.parquet` | то же для цен: `w` стоимость и `q` вес одних и тех же поставок, `u` стоимость поставок без веса |
 | `baci/f/{ISO3}/{x,m}/partners.parquet`, `partners-hs2.parquet`, `partners-hs17.parquet` | по партнёрам `p`, по партнёрам и группам `h` |

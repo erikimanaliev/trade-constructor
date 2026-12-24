@@ -100,7 +100,7 @@ export function Years({ value, range, onChange, single, min = 1, mirror = [] }: 
           </button>
           {from < MAIN_FROM && MAIN_FROM < to && (
             <button type="button" className="chip" aria-pressed={a === MAIN_FROM && b === to} onClick={() => onChange([MAIN_FROM, to])}>
-              С {MAIN_FROM} года
+              {`С ${MAIN_FROM} года`}
             </button>
           )}
           {[10, 5].map(
