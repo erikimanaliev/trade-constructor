@@ -1,7 +1,13 @@
 """Сверка для страницы сайта: числа сайта против исходных файлов и чужих публикаций.
 
     npx tsx scripts/site-values.ts > site-values.json
-    python pipeline/crosscheck/checks.py --site site-values.json --raw ПАПКА [--presets presets.json]
+    python pipeline/crosscheck/checks.py --site site-values.json --raw ПАПКА [--presets presets.json] [--methods series-r.json]
+
+Только тесты месячных рядов, без исходных архивов:
+
+    npx tsx scripts/dump-series.ts series.json
+    Rscript pipeline/crosscheck/series.R series.json series-r.json
+    python pipeline/crosscheck/checks.py --methods series-r.json
 
 В ПАПКЕ лежат нетронутые файлы источников: baci/HS12 (csv из архива CEPII), cbr/*.xlsx. Остальное скачивается само.
 Движок сайта здесь не используется: всё посчитано заново на SQL и openpyxl.
@@ -184,14 +190,66 @@ NOT_CHECKED = [
 ]
 
 
+SERIES = {"import": "импорт России", "usd": "курс доллара", "brent": "нефть Brent"}
+METHODS = "Методы для месячных рядов"
+SUP = (
+    "Статистика совпала, а вероятность считается по-разному: strucchange берёт приближение Хансена 1997 года, сайт решает уравнение Эстреллы 2003 года. "
+    "Прямая имитация, 48 тысяч повторов, дала 0,0083 ± 0,0008, это ближе к сайту. Вывод в обоих случаях один: перелом есть."
+)
+
+
+def methods(path: Path) -> dict:
+    """Ответы pipeline/crosscheck/series.R: те же тесты в R на тех же рядах."""
+    d = json.loads(path.read_text())
+    got = {r["id"]: r for r in d["rows"]}
+    v = d["versions"]
+    source = {"urca": f"R, пакет urca {v['urca']}", "strucchange": f"R, пакет strucchange {v['strucchange']}", "sandwich": f"R, пакет sandwich {v['sandwich']}", "lm": f"R {d['r']}, расчёт по формулам"}
+    rows = []
+
+    def add(key, what, note=None, tol=1e-6):
+        r = got[key]
+        a, b = r["ours"], r["theirs"]
+        gap = abs(a - b)
+        near = gap <= 1e-6 * max(1, abs(b))
+        rows.append({"what": what, "ours": ru(a, r["digits"]), "theirs": ru(b, r["digits"]), "diff": "нет" if near else ru(gap, 5), "ok": gap <= tol, "source": source[r["source"]], **({"note": note} if note else {})})
+
+    for name, label in SERIES.items():
+        for t, how in (("c", "с константой"), ("ct", "с трендом")):
+            add(f"adf-{t}-{name}", f"Дики-Фуллер {how}, {label}")
+            add(f"adfp-{t}-{name}", f"Дики-Фуллер {how}, {label}: p-value", "Сайт берёт приближение Маккиннона 1994 года, urca его же таблицы 1996 года. Отсюда разница в четвёртом знаке.", 2e-3)
+            add(f"kpss-{t}-{name}", f"KPSS {how}, {label}")
+    add("ty-10", "Тода-Ямамото: курс доллара → импорт, χ²")
+    add("typ-10", "Тода-Ямамото: курс доллара → импорт, p-value")
+    add("ty-20", "Тода-Ямамото: нефть → импорт, χ²")
+    add("white", "Остатки системы, многомерный Льюнг-Бокс")
+    add("irf-gen", "Отклик импорта на скачок курса через 12 месяцев")
+    add("irfse-gen", "Ошибка этого отклика: по ней строится полоса", "В R ошибка посчитана другим способом, через численные производные.")
+    add("sup", "Главный тест на перелом, sup F, обычные ошибки")
+    add("suphac", "Главный тест на перелом, sup F, ошибки Ньюи-Веста")
+    add("supp", "Главный тест на перелом, p-value", SUP, 0.0)
+    return {"title": METHODS, "text": f"Логарифмы импорта России, курса доллара и цены нефти за 2012–2021 годы, 120 месяцев. Ряды выгружены с сайта, тесты посчитаны заново в R. Дата сверки: {datetime.date.today():%d.%m.%Y}.", "rows": rows}
+
+
+def only_methods(path: Path) -> None:
+    """Меняет на странице только блок методов: остальным сверкам нужны исходные архивы, их числа и дата остаются прежними."""
+    d = json.loads(OUT.read_text())
+    d["groups"] = [g for g in d["groups"] if g["title"] != METHODS] + [methods(path)]
+    OUT.write_text(json.dumps(d, ensure_ascii=False, indent=1) + "\n")
+
+
 def main() -> None:
     a = argparse.ArgumentParser()
-    a.add_argument("--site", type=Path, required=True)
-    a.add_argument("--raw", type=Path, required=True)
+    a.add_argument("--site", type=Path)
+    a.add_argument("--raw", type=Path)
+    a.add_argument("--methods", type=Path, help="ответ series.R; без --site и --raw обновляет только этот блок")
     a.add_argument("--presets", type=Path)
     o = a.parse_args()
+    if o.methods and not o.site:
+        return only_methods(o.methods)
+    if not (o.site and o.raw):
+        a.error("нужны --site и --raw или один --methods")
     s = json.loads(o.site.read_text())
-    groups = [g for g in (from_files(s, o.raw), others(s), presets(o.presets)) if g]
+    groups = [g for g in (from_files(s, o.raw), others(s), presets(o.presets), o.methods and methods(o.methods)) if g]
     OUT.write_text(json.dumps({"date": datetime.date.today().isoformat(), "groups": groups, "notChecked": NOT_CHECKED}, ensure_ascii=False, indent=1) + "\n")
     for g in groups:
         print("\n" + g["title"])

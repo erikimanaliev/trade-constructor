@@ -1,5 +1,5 @@
 import type { Gap } from '../data/grid';
-import type { SourceId } from '../outcome';
+import type { Note, SourceId } from '../outcome';
 import type { FeKey, Term } from '../recipe';
 import { low } from './terms';
 import type { DataKind } from './types';
@@ -47,6 +47,8 @@ export interface Frame {
   treated?: Uint8Array;
   /** Страны из условий модели, которые за эти годы сами не отчитались */
   silent?: { iso: string; years: string }[];
+  /** Чьи отчёты за эти годы не вошли в BACI, потому что сданы в старых кодах */
+  late?: Note[];
   /** Первый и последний год выборки или номера месяцев */
   span: [number, number];
 }

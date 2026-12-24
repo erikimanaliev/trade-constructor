@@ -76,7 +76,8 @@ export function hinge(f: Frame, m: Fitted, x: Coef): Hinge | null {
   for (let r = 0; r < n; r++) {
     const s = (w ? w[r] : 1) * own[r] * own[r];
     all += s;
-    if (event && !f.treated![row(r)]) continue;
+    // у месячных рядов событие одно на весь ряд, затронутых и остальных нет
+    if (event && f.treated && !f.treated[row(r)]) continue;
     const g = part.get(unit(r)) ?? { a: 0, s: 0, row: row(r) };
     g.a += own[r] * out.resid[r];
     g.s += s;

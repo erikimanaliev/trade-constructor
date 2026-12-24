@@ -42,10 +42,10 @@ POIS = dict(OLS, iwls_tol=1e-13, iwls_maxiter=200)
 def pack(m, ppml):
     V, b = np.asarray(m.variance_covariance.vcov), np.asarray(m.coef())
     se, p, ci = np.asarray(m.se()), np.asarray(m.pvalue()), np.asarray(m.confint())
-    if (np.diag(V) < 0).any():
-        # pyfixest оставляет отрицательную дисперсию, fixest в R обрезает собственные числа снизу: берём правило fixest
+    if np.linalg.eigvalsh(V).min() <= 0:
+        # pyfixest оставляет матрицу как есть, fixest в R обрезает её собственные числа снизу, даже если все дисперсии больше нуля: берём правило fixest
         val, vec = np.linalg.eigh(V)
-        V = vec @ np.diag(np.maximum(val, 1e-10)) @ vec.T
+        V = vec @ np.diag(np.maximum(val, 1e-16)) @ vec.T
         se = np.sqrt(np.diag(V))
         q = stats.norm if ppml else stats.t(m.variance_covariance.df_t)
         p, ci = 2 * q.sf(abs(b / se)), np.column_stack([b - q.ppf(0.975) * se, b + q.ppf(0.975) * se])
