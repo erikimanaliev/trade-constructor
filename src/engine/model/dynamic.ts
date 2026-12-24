@@ -165,7 +165,13 @@ export function gmmNotes(fits: Fitted[]): Note[] {
   const say = ({ g, b }: (typeof list)[number]) => `${sig(b)} при границах от ${sig(g.bounds.low)} (эффекты стран) до ${sig(g.bounds.high)} (МНК)`;
   if (outside.length)
     out.push({ level: 'warn', title: 'Оценка вышла за границы', text: `Коэффициент при прошлом значении ${and(outside.map(say))}${at(outside)}. Верное число обычно лежит между этими границами, поэтому инструменты, скорее всего, слабые.` });
-  else out.push({ level: 'info', title: 'Оценка лежит в ожидаемых границах', text: `Коэффициент при прошлом значении ${and(list.map(say))}${at(list)}. МНК его завышает, эффекты стран занижают, верное число обычно между ними.` });
+  else {
+    const inside = list.every(({ g, b }) => b <= g.bounds.high && b >= g.bounds.low);
+    out.push({
+      level: 'info', title: inside ? 'Оценка лежит в ожидаемых границах' : 'Оценка у края ожидаемых границ',
+      text: `Коэффициент при прошлом значении ${and(list.map(say))}${at(list)}. МНК его завышает, эффекты стран занижают, верное число обычно между ними.${inside ? '' : ' Выход за границу меньше одной стандартной ошибки, так бывает случайно.'}`,
+    });
+  }
   const shaky = list.flatMap((q) => {
     const all = [q.b, ...q.g.near.map((n) => n.beta)];
     const [lo, hi] = [Math.min(...all), Math.max(...all)];

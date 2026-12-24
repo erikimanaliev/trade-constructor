@@ -33,7 +33,7 @@ describe('настройки сами остаются выполнимыми', 
     expect(tidy({ ...c, method: 'ols' }, 'panel').tau).toBeUndefined();
     expect(tidy({ ...c, method: 'gmm' }, 'series').method).toBe('ols');
   });
-  test.each(['distance-quantiles', 'export-inertia'])('%s: ссылка хранит все настройки, а настройки уже в порядке', (id) => {
+  test.each(['distance-quantiles', 'openness-inertia'])('%s: ссылка хранит все настройки, а настройки уже в порядке', (id) => {
     const { recipe } = PRESET.get(id)!;
     expect(decodeRecipe(encodeRecipe(recipe))).toEqual(recipe);
     for (const c of spec(id).cols) expect(tidy(c, spec(id).data)).toEqual(c);
@@ -43,7 +43,7 @@ describe('настройки сами остаются выполнимыми', 
 describe.skipIf(!existsSync('.baci'))('на настоящих данных', () => {
   const run = (m: ModelSpec) => runModel(diskStore(), m);
   test('инерция экспорта: оценка между границами, слова не обещают лишнего', async () => {
-    const o = await run(spec('export-inertia'));
+    const o = await run(spec('openness-inertia'));
     const b = o.model!.cols.map((c) => c.coefs[0].beta);
     for (const v of b.slice(2)) {
       expect(v).toBeGreaterThan(b[1]);
@@ -54,13 +54,13 @@ describe.skipIf(!existsSync('.baci'))('на настоящих данных', ()
     if (o.model!.cols[3].coefs[0].ci[1] >= 1) expect(o.say.join()).toContain('Точность мала');
   }, 60_000);
   test('инструментов больше, чем стран: есть предупреждение', async () => {
-    const m = structuredClone(spec('export-inertia'));
+    const m = structuredClone(spec('openness-inertia'));
     m.sample.countries = ['RUS', 'KAZ', 'ARM', 'KGZ', 'UZB', 'GEO', 'MDA', 'AZE'];
     m.cols = [{ ...m.cols[3], fe: [] }];
     expect((await run(m)).notes.map((n) => n.title)).toContain('Инструментов больше, чем стран');
   }, 60_000);
   test('без прошлого значения и на месячных рядах методы отказывают словами', async () => {
-    const m = structuredClone(spec('export-inertia'));
+    const m = structuredClone(spec('openness-inertia'));
     await expect(run({ ...m, cols: [{ ...m.cols[3], x: [m.cols[3].x[1]] }] })).rejects.toThrow(/прошлое значение/);
   }, 60_000);
   test('квантили сравниваются между собой', async () => {

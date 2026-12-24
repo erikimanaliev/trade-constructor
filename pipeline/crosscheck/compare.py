@@ -79,7 +79,8 @@ for iso, code in {"KGZ": 417, "KAZ": 398, "UZB": 860, "ARM": 51}.items():
 
 # Гравитация 2019
 gdp = json.load(open(ROOT / "data/wb/NY.GDP.MKTP.CD.json"))
-rep = set(json.load(open(ROOT / "data/refs/reporting.json"))["years"]["2019"])
+told = json.load(open(ROOT / "data/refs/reporting.json"))
+rep = set(told["years"]["2019"]) - set(told["old"].get("2019", []))  # отчётов в старых кодах в BACI HS2012 нет
 ref = json.load(open(ROOT / "data/refs/countries.json"))
 code = {c["i"]: c["c"] for c in ref["countries"]}
 ex = {code[i] for g in ref["groups"] if g["id"] == "exussr" for i in g["members"]}

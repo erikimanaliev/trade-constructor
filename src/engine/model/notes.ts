@@ -107,6 +107,7 @@ export function modelNotes(f: Frame, spec: ModelSpec, fits: Fitted[], extra: { v
         text: `Нет отчётов в ООН: ${f.silent.map((s) => `${countryLabel(s.iso)} за ${s.years}`).join('; ')}. Эти потоки BACI берёт из отчётов другой стороны, а торговля двух молчащих стран неизвестна и в расчёт не входит.`,
       });
   }
+  out.push(...(f.late ?? []));
 
   const event = [...fits].reverse().find((m) => m.col.x.some((t) => t.v === 'event'));
   if (event && f.treated) {

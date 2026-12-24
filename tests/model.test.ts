@@ -216,6 +216,12 @@ describe('проверки месячных рядов', () => {
     expect(o.notes.map((n) => n.title)).not.toContain('Часть выводов держится на одном или двух месяцах');
   });
 
+  test('событие в месячной регрессии считается и проверяется на один месяц', async () => {
+    const s = spec();
+    const o = await runModel(months(-0.8, false, false, 1), { ...s, task: 'reg', event: { year: 2020, month: 3, label: 'Событие' }, cols: [{ ...s.cols[0], y: D('cbr.m'), x: [D('fx.USD'), { v: 'event' }] }] });
+    expect(o.model!.cols[0].coefs.map((c) => c.name)).toContain('event');
+  });
+
   test('событие в проверках не участвует', async () => {
     await expect(run('break', D('cbr.m'), [{ v: 'event' }])).rejects.toThrow(/Событие/);
   });

@@ -1,5 +1,6 @@
 import { fmt } from '../format';
 import { NotAvailable, type Store } from '../data/store';
+import { oldCodes, silentYears } from '../data/reporting';
 import { readMeta, readReporting } from '../data/trade';
 import type { FeKey, ModelSpec } from '../recipe';
 import { years } from '../format';
@@ -236,15 +237,10 @@ export async function loadPairs(store: Store, spec: ModelSpec, need: Set<string>
     ij: () => U,
   };
 
-  /** Кто из стран, которые важны для вопроса, молчал в эти годы */
-  const silent = () => {
-    const key = [from, to, ef, et].flatMap((x) => (x && x.size <= 30 ? [...x] : [])).concat(FOCUS);
-    return [...new Set(key)].flatMap((iso) => {
-      const c = isos.indexOf(iso);
-      const gone = c < 0 ? [] : Array.from({ length: T }, (_, t) => t).filter((t) => lo + t >= first && !reported[t][c]);
-      return gone.length ? [{ iso, years: years(gone.map((t) => lo + t)) }] : [];
-    });
-  };
+  /** Страны, которые важны для вопроса: о них говорим, если они молчали */
+  const key = [...new Set([from, to, ef, et].flatMap((x) => (x && x.size <= 30 ? [...x] : [])).concat(FOCUS))].filter((iso) => isos.includes(iso));
+  const span = Array.from({ length: last - first + 1 }, (_, t) => first + t);
+  const silent = key.map((iso) => ({ iso, list: silentYears(reporting, iso, span) })).filter((x) => x.list.length);
 
   const lost: Lost[] = [];
   if (unknown) lost.push({ why: 'ни одна из двух стран не отчиталась за этот год', n: unknown });
@@ -272,7 +268,8 @@ export async function loadPairs(store: Store, spec: ModelSpec, need: Set<string>
     gaps: [],
     sources: ['baci', 'gravity', ...(codes.size ? (['wb'] as const) : [])],
     records,
-    silent: silent(),
+    silent: silent.map((x) => ({ iso: x.iso, years: years(x.list) })),
+    late: oldCodes(reporting, key, [first, last]),
     carried: need.has('fta') && last > FTA_LAST ? FTA_LAST : undefined,
     span: [first, last],
   };

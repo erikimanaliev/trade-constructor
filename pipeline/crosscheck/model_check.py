@@ -83,7 +83,9 @@ def cepii() -> pd.DataFrame:
         from read_parquet('{a.gravity}') where country_exists_o='1' and country_exists_d='1' and iso3_o<>iso3_d and year::int between 2012 and 2021""").df()
 
 
-REPORTED = {int(y): set(v) for y, v in json.load(open(ROOT / "data/refs/reporting.json"))["years"].items()}
+TOLD = json.load(open(ROOT / "data/refs/reporting.json"))
+# отчётов в кодах старше HS2012 в этой версии BACI нет
+REPORTED = {int(y): set(v) - set(TOLD["old"].get(y, [])) for y, v in TOLD["years"].items()}
 
 
 def pairs(first: int, last: int) -> pd.DataFrame:
