@@ -7,11 +7,10 @@ import { eq, frac, id, op, row, sub, sum, sup, text } from '../../formula';
 import type { Note } from '../../outcome';
 import { makeProductFilter } from '../../products';
 import type { Params } from '../../recipe';
-import { BY_CODE, country, countryLabel, expandCountries, productLabel } from '../../refs';
-import { short } from '../../say';
+import { BY_CODE, country, countryLabel, expandCountries } from '../../refs';
 import { USD } from '../../unit';
 import type { Indicator } from '../types';
-import { byGoodAndPartner, cell, columnsOf, COUNT, inFocus, labelsOf, LOST, lostPart, mirrored, pct, preliminary, SHARE, span, unseen, unseenNames, warn, type Unseen } from './common';
+import { byGoodAndPartner, cell, columnsOf, COUNT, inFocus, itemName, labelsOf, LOST, lostPart, mirrored, pct, preliminary, SHARE, span, unseen, unseenNames, warn, type Unseen } from './common';
 
 /** Порог Еврокомиссии для концентрации поставщиков: 0,4 по шкале от 0 до 1 */
 const EC = 4000;
@@ -288,8 +287,7 @@ export const dependence: Indicator = {
     if (lands.length > 1) return [`На товары, ${rule(p)}, в ${p.years[1]}${NBSP}году пришлось: ${each.toSorted((a, b) => b.v - a.v).map((e) => `${pct(e.v, 1)} ввоза ${countryLabel(e.iso, 'g')}`).join(', ')}.`, last];
     const by = [...new Set(who)].map((w) => ({ w, ...part((n) => who[n] === w) })).sort((a, b) => b.v - a.v);
     const iso = (name: string) => [...BY_CODE.values()].find((x) => x.n === name)?.i ?? name;
-    // У соседних кодов из шести знаков полные имена начинаются одинаково, поэтому в тексте имя позиции и код
-    const biggest = c.rows.slice(0, 3).map((r, n) => `${short(productLabel(r.item!), 60)}${r.item!.length === 6 ? `, код ${r.item}` : ''} (${main(p) ? '' : `${who[n]}, `}${pct(cell(c, n, 'share'))}${cell(c, n, 'gone') > LOST ? ', но видны не все поставщики' : ''})`);
+    const biggest = c.rows.slice(0, 3).map((r, n) => `${itemName(r.item!)} (${main(p) ? '' : `${who[n]}, `}${pct(cell(c, n, 'share'))}${cell(c, n, 'gone') > LOST ? ', но видны не все поставщики' : ''})`);
     return [
       `В ${p.years[1]}${NBSP}году ${pct(each[0].v, 1)} ввоза ${countryLabel(lands[0], 'g')} пришлось на товары, ${rule(p)}. Таких товаров ${fmt(c.rows.length, 0)}.`,
       ...(by.length > 1 ? [`Больше всего их из ${countryLabel(iso(by[0].w), 'g')}: ${count(by[0].n, 'товар', 'товара', 'товаров')}, ${pct(by[0].v, 1)} всего ввоза.`] : []),

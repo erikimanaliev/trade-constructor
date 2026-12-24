@@ -5,6 +5,7 @@ import { and, count, fmt, NBSP, plural, years as yearList } from '../../format';
 import type { ColumnsResult, Note, Row } from '../../outcome';
 import type { Level, ProductFilter } from '../../products';
 import { BY_CODE, country, countryLabel, FOCUS, productLabel } from '../../refs';
+import { short } from '../../say';
 import type { Unit } from '../../unit';
 
 export const SHARE: Unit = { k: 'share' };
@@ -144,6 +145,9 @@ export const pct = (v: number, digits = 0) => `${fmt(v * 100, digits)}${NBSP}%`;
 export const span = ([a, b]: [number, number]) => (a === b ? String(a) : `${a}–${b}`);
 /** «в 2024 году», «в 2019–2024 годах» */
 export const during = ([a, b]: [number, number]) => (a === b ? `в ${a}${NBSP}году` : `в ${a}–${b}${NBSP}годах`);
+
+/** Товар внутри предложения. Полные имена шести знаков длинные и похожие, а имя позиции одно на весь ряд кодов, поэтому называем и код, и позицию. */
+export const itemName = (code: string, max = 60) => `${code.length === 6 ? `${code} из позиции ` : ''}«${short(productLabel(code), max)}»`;
 
 /** Полные названия товаров из шести знаков: справочник разбит на файлы по группам, грузим только нужные. */
 export async function namesOf(store: Store, codes: string[]): Promise<Map<string, string>> {
