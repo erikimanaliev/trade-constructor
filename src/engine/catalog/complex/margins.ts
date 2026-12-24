@@ -8,6 +8,8 @@ import type { TableResult } from '../../outcome';
 import { countLines } from '../../products';
 import type { Params } from '../../recipe';
 import { countryLabel, expandCountries } from '../../refs';
+import { notSameFor, sameFor } from '../../say';
+import { unevenYears } from '../../unseen';
 import type { Indicator } from '../types';
 import { cell, columnsOf, COUNT, inFocus, levelOf, mirrored, num as digits, pct, preliminary, SHARE, span } from './common';
 
@@ -97,6 +99,7 @@ export const marginsIndicator: Indicator = {
     const list = chosen.map((iso, n) => ({ iso, m: marginsOf(byProduct(own[n]), all, size) }));
     const last = size - 1;
     const common = {
+      broken: await unevenYears(store, chosen, p.years, { partners: market ? [market] : [], products: goods.products, exceptProducts: goods.exceptProducts }),
       notes: [...notes, ...(await preliminary(store, to)), ...(await mirrored(store, chosen, p.years))],
       records: own.reduce((s, g) => s + g.rows, 0) + world.rows,
       steps: {
@@ -133,37 +136,40 @@ export const marginsIndicator: Indicator = {
       table: { axis: yearAxis(from, to), dim: 'country', rows: chosen.map((iso) => ({ id: iso, label: countryLabel(iso), country: iso })), y, unit: { k: 'share', digits: p.variant === 'int' ? 2 : 1 } },
     };
   },
-  say({ table: t, columns: c }, p) {
+  say({ table: t, columns: c, broken }, p) {
     if (c) {
       if (!c.rows.length) return [];
       const moved = (i: number, col: string) => {
         const v = cell(c, i, col);
         return `${v > 0 ? '+' : ''}${pct(v)}`;
       };
-      const n = c.rows.length - 1;
+      const fine = [...c.rows.keys()].filter((i) => sameFor(broken, c.rows[i].id, ...p.years));
+      const n = fine.length - 1;
       const tell = (i: number) => `${c.rows[i].label}: вес на рынке ${moved(i, 'share')}, ширина ${moved(i, 'dext')}, глубина ${moved(i, 'dint')}.`;
-      return n ? [tell(0), tell(n)] : [tell(0)];
+      return [...(n < 0 ? [] : n ? [tell(fine[0]), tell(fine[n])] : [tell(fine[0])]), ...notSameFor(broken)];
     }
     if (!t) return [];
     const wide = p.variant !== 'int';
     const rows = t.rows.flatMap((r, n) => {
       const y = line(t, n);
       const e = ends(y);
-      return e ? [{ r, a: y[e[0]], b: y[e[1]] }] : [];
+      return e ? [{ r, a: y[e[0]], b: y[e[1]], same: sameFor(broken, r.id, t.axis.labels[e[0]], t.axis.labels[e[1]]) }] : [];
     });
     if (!rows.length) return [];
     rows.sort((a, b) => b.b - a.b);
     const digit = wide ? 0 : 2;
     const out = [
-      wide
+      rows.length === 1
+        ? `${wide ? 'Ширина' : 'Глубина'} экспорта ${countryLabel(rows[0].r.id, 'g')}: ${pct(rows[0].b, digit)}.`
+        : wide
         ? `Самый широкий набор товаров у ${countryLabel(rows[0].r.id, 'g')}: на них приходится ${pct(rows[0].b, digit)} рынка.`
         : `Больше всех внутри своих товаров занимает ${rows[0].r.label}: ${pct(rows[0].b, digit)} от экспорта остальных.`,
     ];
-    if (rows.length > 1) {
-      const by = [...rows].sort((a, b) => b.b / b.a - a.b / a.a)[0];
+    const by = rows.filter((x) => x.same).sort((a, b) => b.b / b.a - a.b / a.a)[0];
+    if (rows.length > 1 && by) {
       out.push(`Сильнее всех ${wide ? 'ширина' : 'глубина'} изменилась вверх у ${countryLabel(by.r.id, 'g')}: с ${fmt(by.a * 100, digit)} до ${pct(by.b, digit)}.`);
     }
-    return out;
+    return [...out, ...notSameFor(broken)];
   },
 };
 
@@ -249,6 +255,7 @@ export const theilParts: Indicator = {
         y,
         unit: digits(2),
       },
+      broken: await unevenYears(store, chosen, p.years, {}),
       notes: [...notes, ...(await preliminary(store, to)), ...(await mirrored(store, chosen, p.years))],
       records: own.reduce((s, g) => s + g.rows, 0),
       steps: {
@@ -258,7 +265,7 @@ export const theilParts: Indicator = {
       },
     };
   },
-  say({ table: t }, p) {
+  say({ table: t, broken }, p) {
     if (!t) return [];
     if ((p.variant ?? 'parts') !== 'parts' || t.rows.length !== 2) {
       const rows = t.rows.map((r, n) => ({ r, v: line(t, n)[t.axis.labels.length - 1] })).filter((x) => !Number.isNaN(x.v));
@@ -271,6 +278,8 @@ export const theilParts: Indicator = {
     if (!e) return [];
     const [a, b] = e;
     const total = (i: number) => ext[i] + int[i];
+    if (!sameFor(broken, p.countries[0], t.axis.labels[a], t.axis.labels[b]))
+      return [`Индекс Тейла экспорта ${countryLabel(p.countries[0], 'g')} в ${t.axis.labels[b]} году ${fmt(total(b), 2)}: ширина ${fmt(ext[b], 2)}, глубина ${fmt(int[b], 2)}.`, ...notSameFor(broken)];
     const d = total(b) - total(a);
     const [de, di] = [ext[b] - ext[a], int[b] - int[a]];
     const main = Math.abs(de) > Math.abs(di) ? 'из-за числа товаров' : 'из-за перекоса между уже вывозимыми товарами';

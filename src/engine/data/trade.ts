@@ -25,7 +25,11 @@ export interface TradeQuery {
   weighed?: boolean;
   /** Сколько стран считаем разом: когда их много, общие файлы выгоднее, чем файл на каждую */
   many?: number;
+  /** Пары стран, чью торговлю не считать ни за один год: так сравнивают годы, когда за часть лет она неизвестна */
+  without?: Pair[];
 }
+
+export type Pair = [string, string];
 
 export interface Meta {
   version: string;
@@ -44,6 +48,7 @@ export interface Ctx {
   years: [number, number];
   /** Сколько стран в расчёте */
   many?: number;
+  without?: Pair[];
 }
 
 /** Страна выбрана партнёром самой себе: в списке стран её просто пропускаем. */
@@ -52,7 +57,7 @@ export class SelfTrade extends NotAvailable {}
 export const readMeta = (s: Store) => s.json<Meta>('baci/meta.json');
 export const readReporting = (s: Store) => s.json<Reporting>('refs/reporting.json');
 
-const OTHER: Record<OneFlow, OneFlow> = { x: 'm', m: 'x' };
+export const OTHER: Record<OneFlow, OneFlow> = { x: 'm', m: 'x' };
 const inFocus = (iso: string) => FOCUS.includes(iso);
 
 /** Какие партнёры разрешены: коды стран или null, если подходят все. */
@@ -257,6 +262,10 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
     if (!known.length) throw new SelfTrade(`${countryLabel(q.reporter)}: не осталось ни одного партнёра.`, 'Выберите партнёром другую страну.');
     return addGrids(known);
   }
+  if (q.without?.length && q.reporter !== 'world') {
+    const no = q.without.flatMap(([a, b]) => (a === q.reporter ? [b] : b === q.reporter ? [a] : []));
+    return loadGrid(store, { ...q, without: undefined, exceptPartners: [...(q.exceptPartners ?? []), ...no] });
+  }
   const [from, to] = q.years;
   const size = to - from + 1;
   const picked = listed(q);
@@ -264,6 +273,7 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
   // Мировой экспорт в одну страну это весь её импорт: там и файлы меньше, и пропуски видны
   if (q.reporter === 'world' && picked.length === 1 && q.by !== 'partner' && q.flow !== 'turnover' && q.flow !== 'balance')
     return loadGrid(store, { ...q, reporter: picked[0], flow: OTHER[q.flow], partners: undefined, exceptPartners: undefined });
+  if (q.without?.length) return worldWithout(store, q, picked);
   const [meta, reporting] = await Promise.all([readMeta(store), readReporting(store)]);
   const filter = makeProductFilter(q.products ?? [], q.exceptProducts ?? []);
   const okPartner = partnerTest(q);
@@ -360,6 +370,22 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
   return { axis: yearAxis(from, to), dim: q.by, items: ids.map((id) => ({ id, label: label(id) })), y, unit, rest, gaps, rows, counted, ...(cover ? { cover } : {}) };
 }
 
+/** Мировая торговля за вычетом потоков между странами названных пар. */
+async function worldWithout(store: Store, q: TradeQuery, picked: string[]): Promise<Grid> {
+  if (q.by === 'partner' || q.flow === 'turnover' || q.flow === 'balance') throw new NotAvailable('Мировую торговлю без отдельных пар здесь не пересчитать.', 'Выберите экспорт или импорт.');
+  const { without, ...rest } = q;
+  const g = await loadGrid(store, rest);
+  // Экспорт мира в выбранные страны это потоки, где они покупатели, а импорт мира из них это потоки, где они продавцы
+  const own = (from: string, to: string) => !picked.length || picked.includes(q.flow === 'x' ? to : from);
+  const cut = without!.flatMap(([a, b]) => [[a, b], [b, a]]).filter(([from, to]) => own(from, to));
+  const parts = await Promise.all(cut.map(([from, to]) => loadGrid(store, { ...rest, reporter: from, flow: 'x', partners: [to], exceptPartners: undefined })));
+  const at = new Map(g.items.map((it, n) => [it.id, n]));
+  const w = width(g);
+  const y = Float64Array.from(g.y);
+  for (const p of parts) p.items.forEach((it, i) => { for (let t = 0; t < w; t++) y[at.get(it.id)! * w + t] -= p.y[i * w + t] || 0; });
+  return { ...g, y, ...(q.by === 'total' ? { rest: y } : {}) };
+}
+
 /** Соседи по бывшему СССР: их торговля друг с другом выпадает из итогов чаще всего, поэтому о ней говорим отдельно. */
 function neighbours(me: string, q: TradeQuery): string[] {
   const all = expandCountries(['g:exussr']);
@@ -407,6 +433,7 @@ export async function loadTrade(store: Store, b: TradeBlock, ctx: Ctx): Promise<
     weight: b.weight,
     weighed: b.weighed,
     many: ctx.many,
+    without: ctx.without,
   });
   return b.by === 'partner' ? mergeUnions(g, picked) : g;
 }
