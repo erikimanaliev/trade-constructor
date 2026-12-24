@@ -237,7 +237,7 @@ export const theilParts: Indicator = {
     const { level, notes } = levelFor({ ...p, partner: 'world' }, chosen);
     const [from, to] = p.years;
     const size = to - from + 1;
-    const n = countLines(level);
+    const n = countLines(level, [], [], p.long);
     const own = await Promise.all(chosen.map((iso) => loadGrid(store, { reporter: iso, flow: 'x', years: p.years, by: 'product', level })));
     const list = chosen.map((iso, i) => ({ iso, t: theil(byProduct(own[i]), n, size) }));
     const rows =

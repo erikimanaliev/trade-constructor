@@ -217,7 +217,7 @@ export const dependence: Indicator = {
     const seen = list.filter((im) => !dark.includes(im));
     if (!seen.length) {
       const im = dark[0];
-      const y = Array.from({ length: to - 2012 + 1 }, (_, n) => to - n).find((x) => lostPart(im.hidden(x)) <= LOST);
+      const y = Array.from({ length: to - meta.years[0] + 1 }, (_, n) => to - n).find((x) => lostPart(im.hidden(x)) <= LOST);
       throw new NotAvailable(`${why(im)} Кто главный теперь, узнать нельзя.`, y ? `Возьмите ${y} год.` : 'Выберите другую страну.');
     }
     const now = seen.map((im) => ({ im, y: im.year(to), was: from < to ? im.year(from) : null, gone: im.gone(im.hidden(to)) }));

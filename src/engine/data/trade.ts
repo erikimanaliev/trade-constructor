@@ -39,6 +39,8 @@ export interface Meta {
 
 export interface Reporting {
   years: Record<string, number[]>;
+  /** Входила ли территория в статистику другой страны. Есть только у длинного ряда */
+  within?(iso: string, year: number): boolean;
 }
 
 /** Для какой страны и за какие годы загружаются блоки листа. */
@@ -112,8 +114,8 @@ const LIMIT_MB = 60;
 /** Готовые суммы не помнят, сколько записей в них сложено. Ради этого числа согласны на лишние килобайты */
 const BLIND = 300;
 
-/** Все способы ответить на вопрос. Числа в них одни и те же, разница только в весе файлов. */
-function ways(q: TradeQuery, flow: OneFlow, filter: ProductFilter, span: number[], list: string[]): Way[] {
+/** Все способы ответить на вопрос. Числа в них одни и те же, разница только в весе файлов. heavy: во сколько раз файлы за все годы тяжелее, чем у основного ряда. */
+function ways(q: TradeQuery, flow: OneFlow, filter: ProductFilter, span: number[], list: string[], heavy: number): Way[] {
   const out: Way[] = [];
   const need = Math.max(filter.level, q.by === 'product' ? (q.level ?? 2) : 0);
   const needPartner = q.by === 'partner' || list.length > 0 || (q.exceptPartners ?? []).length > 0;
@@ -124,8 +126,9 @@ function ways(q: TradeQuery, flow: OneFlow, filter: ProductFilter, span: number[
   const goods = deep ? { file: 'weights', kb: 500 } : { file: 'products', kb: 320 };
   const back = OTHER[flow];
   /** own: файлы только этой страны, при многих странах их будет столько же для каждой */
-  const own = (kb: number, pieces: Piece[]) => out.push({ pieces, kb: kb * pieces.length * many });
-  const shared = (kb: number, pieces: Piece[]) => out.push({ pieces, kb: kb * pieces.length });
+  const weight = (kb: number, pieces: Piece[]) => pieces.reduce((s, p) => s + kb * (p.year ? 1 : heavy), 0);
+  const own = (kb: number, pieces: Piece[]) => out.push({ pieces, kb: weight(kb, pieces) * many });
+  const shared = (kb: number, pieces: Piece[]) => out.push({ pieces, kb: weight(kb, pieces) });
   const perYear = (f: (year: number) => Piece) => span.map((year) => ({ ...f(year), year }));
   const home = list.length > 0 && list.every(inFocus);
 
@@ -180,9 +183,9 @@ function ways(q: TradeQuery, flow: OneFlow, filter: ProductFilter, span: number[
 }
 
 /** Самый лёгкий набор файлов. Если такого среза на сайте нет, объясняет, чего именно и что поменять. */
-function plan(q: TradeQuery, flow: OneFlow, filter: ProductFilter, span: number[], list: string[]): Piece[] {
+function plan(q: TradeQuery, flow: OneFlow, filter: ProductFilter, span: number[], list: string[], heavy: number): Piece[] {
   if (!span.length) return [];
-  const best = ways(q, flow, filter, span, list).reduce<Way | null>((a, b) => (a && a.kb <= b.kb ? a : b), null);
+  const best = ways(q, flow, filter, span, list, heavy).reduce<Way | null>((a, b) => (a && a.kb <= b.kb ? a : b), null);
   if (!best) throw refuse(q, filter, list);
   if (best.kb > LIMIT_MB * 1024) throw new NotAvailable(`Для такого расчёта пришлось бы загрузить около ${Math.round(best.kb / 1024)} МБ.`, 'Возьмите меньше лет, стран или товаров.');
   return best.pieces;
@@ -239,8 +242,9 @@ export async function read(store: Store, p: Piece): Promise<Columns | null> {
   }
 }
 
-/** Отчиталась ли за год хоть одна сторона пары. */
+/** О торговле пары за год ничего не известно: не отчиталась ни одна сторона или одной из них в статистике ещё не было. */
 export function silentPair(reporting: Reporting, a: string, b: string, year: number): boolean {
+  if (reporting.within?.(a, year) || reporting.within?.(b, year)) return true;
   const list = reporting.years[String(year)];
   return !!list && !list.includes(country(a).c) && !list.includes(country(b).c);
 }
@@ -288,7 +292,7 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
   const flows: [OneFlow, number][] = q.flow === 'turnover' ? [['x', 1], ['m', 1]] : q.flow === 'balance' ? [['x', 1], ['m', -1]] : [[q.flow, 1]];
   await Promise.all(
     flows.map(async ([flow, sign]) => {
-      const pieces = plan(q, flow, filter, span, picked);
+      const pieces = plan(q, flow, filter, span, picked, meta.baseYear < 2012 ? 2 : 1);
       const got = await Promise.all(pieces.map((p) => read(store, p)));
       got.forEach((c, n) => {
         if (!c) return;
@@ -359,8 +363,8 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
 
   const y = new Float64Array(ids.length * size);
   ids.forEach((id, n) => y.set(cells.get(id)!, n * size));
-  // Годы, которых в BACI ещё или уже нет
-  const outside = (t: number) => from + t < meta.years[0] || from + t > meta.years[1];
+  // Годы, которых в BACI ещё или уже нет, и годы, когда страна не вела отдельной статистики
+  const outside = (t: number) => from + t < meta.years[0] || from + t > meta.years[1] || !!reporting.within?.(q.reporter, from + t);
   for (let i = 0; i < y.length; i++) if (outside(i % size)) y[i] = NaN;
   // Товар или партнёр, которого в таблице нет, это нулевая торговля, если о самом потоке вообще что-то известно
   const mute = (t: number) => q.by === 'product' && picked.length > 0 && q.reporter !== 'world' && picked.every((i) => silentPair(reporting, q.reporter, i, from + t));

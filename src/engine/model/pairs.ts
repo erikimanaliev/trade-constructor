@@ -134,7 +134,7 @@ export async function loadPairs(store: Store, spec: ModelSpec, need: Set<string>
         if (sample) tiny++;
         continue;
       }
-      if (!v && !reported[t][i] && !reported[t][j]) {
+      if (!v && ((!reported[t][i] && !reported[t][j]) || reporting.within?.(isos[i], lo + t) || reporting.within?.(isos[j], lo + t))) {
         if (sample) unknown++;
         continue;
       }

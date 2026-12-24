@@ -3,6 +3,8 @@
 Русские названия товаров взяты из Единой ТН ВЭД СНГ (редакция на основе ГС 2022).
 BACI идёт в кодах ГС 2012, поэтому 249 субпозиций, которых в новой редакции нет, переведены вручную
 и помечены полем own. Короткие имена для графиков составлены нами.
+
+Длинный ряд BACI идёт в кодах ГС 1992. В нём есть 34 позиции, которых позже не стало, их имена лежат в headings_old.csv.
 """
 from __future__ import annotations
 
@@ -75,6 +77,14 @@ def build() -> None:
     assert not [h for h in heads if h not in official], "нет названий позиций"
     assert not [c for c in codes if c not in six], "нет названий субпозиций"
 
+    codes92 = [r["code"] for r in rows("hs92_codes.csv")]
+    heads92 = sorted({c[:4] for c in codes92})
+    old = {r["code"]: r["name"] for r in rows("headings_old.csv")}
+    assert set(old) == set(heads92) - set(heads), "имена нужны ровно тем позициям 1992 года, которых нет в 2012-м"
+
+    def tails(all_codes: list[str], head: str) -> str:
+        return "".join(sorted(c[4:] for c in all_codes if c[:4] == head))
+
     def broad(ch: int) -> str:
         for b in groups["broad"]:
             if ch in b.get("chapters", []) or b.get("from", 99) <= ch <= b.get("to", -1):
@@ -87,7 +97,9 @@ def build() -> None:
         {
             "chapters": [[c["code"], c["name"], broad(int(c["code"]))] for c in chapters],
             # третьим идут последние две цифры всех кодов позиции подряд: по ним считают, сколько в справочнике товаров
-            "headings": [[h, short[h], "".join(sorted(c[4:] for c in codes if c[:4] == h))] for h in heads],
+            "headings": [[h, short[h], tails(codes, h)] for h in heads],
+            # то же для кодов 1992 года. Имя есть только у позиций, которых в кодах 2012 года уже нет
+            "long": [[h, old.get(h, ""), tails(codes92, h)] for h in heads92],
         },
     )
     for ch in chapters:

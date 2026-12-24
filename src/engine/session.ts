@@ -2,6 +2,7 @@ import type { ExportMeta } from '@/export/sources';
 import type { FileKind, FileOut } from '@/export';
 import { httpStore } from './data/store';
 import type { Explained } from './lang/explain';
+import { storeOf } from './long';
 import type { Outcome } from './outcome';
 import type { Recipe } from './recipe';
 import { explainPoint, runRecipe, type Done } from './run';
@@ -69,7 +70,7 @@ export function open(base: string) {
       if (ask.do === 'explain') return explainPoint(await get(ask.recipe), ask.row, ask.period);
       const d = await get(ask.recipe, progress);
       const { makeFile } = await import('@/export');
-      return makeFile(ask.kind, { store, recipe: ask.recipe, outcome: d.outcome, sheet: d.sheet, run: d.run, meta: ask.meta, chart: ask.chart });
+      return makeFile(ask.kind, { store: storeOf(store, ask.recipe), recipe: ask.recipe, outcome: d.outcome, sheet: d.sheet, run: d.run, meta: ask.meta, chart: ask.chart });
     },
   };
 }

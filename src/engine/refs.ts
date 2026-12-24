@@ -53,8 +53,11 @@ export const BROADS: Broad[] = (countriesJson.broad as RawBroad[]).map((b) => ({
 
 export const CHAPTERS = (productsJson.chapters as [string, string, string][]).map(([code, name, broad]) => ({ code, name: nameOf(code, name), broad }));
 export const HEADINGS = (productsJson.headings as [string, string, string][]).map(([code, name, six]) => ({ code, name: nameOf(code, name), six: (six.match(/../g) ?? []).map((x) => code + x) }));
+/** Позиции ГС 1992: в этих кодах идёт длинный ряд. Имена те же, свои есть только у 34 позиций, которых потом не стало. */
+export const LONG_HEADINGS = (productsJson.long as [string, string, string][]).map(([code, name, six]) => ({ code, name: name ? nameOf(code, name) : '', six: (six.match(/../g) ?? []).map((x) => code + x) }));
 const CHAPTER_NAME = new Map(CHAPTERS.map((c) => [c.code, c.name]));
-const HEADING_NAME = new Map(HEADINGS.map((h) => [h.code, h.name]));
+const HEADING_NAME = new Map([...LONG_HEADINGS.filter((h) => h.name), ...HEADINGS].map((h) => [h.code, h.name]));
+for (const h of LONG_HEADINGS) h.name ||= HEADING_NAME.get(h.code)!;
 
 export function country(iso: string): Country {
   const c = BY_ISO.get(iso);

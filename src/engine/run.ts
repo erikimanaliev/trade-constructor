@@ -12,6 +12,7 @@ import type { Params, Recipe, Sheet, TradeBlock } from './recipe';
 import { sheetCountries, runSheet } from './sheet';
 import type { SheetRun } from './sheetrun';
 import { countriesPhrase, describeBlock, end, sayTable } from './say';
+import { checkGoods, isLong, longNotes, longStore } from './long';
 import { damageOf, evenOut } from './unseen';
 
 /** Готовый ответ и лист, из которого он получен: по листу объясняются числа и собираются живые формулы Excel. */
@@ -47,8 +48,19 @@ export function indicatorOf(id: string): Indicator {
   return ind;
 }
 
-/** Считает рецепт целиком. */
+/** Считает рецепт целиком: по тому ряду BACI, который в нём записан. */
 export async function runRecipe(store: Store, r: Recipe, progress?: Progress): Promise<Done> {
+  checkGoods(r);
+  if (!isLong(r)) return calculate(store, r, progress);
+  const long = longStore(store);
+  const d = await calculate(long, r, progress);
+  if (!d.outcome.sources.includes('baci')) return d;
+  const notes = [...d.outcome.notes, ...(await longNotes(long, r))];
+  const rank = { stop: 0, warn: 1, info: 2 };
+  return { ...d, outcome: { ...d.outcome, long: true, notes: notes.sort((a, b) => rank[a.level] - rank[b.level]) } };
+}
+
+async function calculate(store: Store, r: Recipe, progress?: Progress): Promise<Done> {
   if (r.mode === 'model') {
     const o = await runModel(store, r.model, progress);
     return { outcome: r.title ? { ...o, title: r.title } : o };

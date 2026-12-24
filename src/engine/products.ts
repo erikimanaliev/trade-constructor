@@ -1,4 +1,4 @@
-import { BROADS, HEADINGS } from './refs';
+import { BROADS, HEADINGS, LONG_HEADINGS } from './refs';
 
 export type Level = 2 | 4 | 6;
 
@@ -51,10 +51,10 @@ export function makeProductFilter(include: string[], exclude: string[]): Product
 /** Этих кодов в BACI нет: монетарное золото, монеты и нераспределённые товары */
 const ABSENT = new Set(['710820', '711890', '999999']);
 
-/** Сколько товаров BACI различает на этом уровне. */
-export function countLines(level: Level, include: string[] = [], exclude: string[] = []): number {
+/** Сколько товаров BACI различает на этом уровне. long: в кодах длинного ряда. */
+export function countLines(level: Level, include: string[] = [], exclude: string[] = [], long = false): number {
   const { test } = makeProductFilter(include, exclude);
   const seen = new Set<string>();
-  for (const h of HEADINGS) for (const c of h.six) if (!ABSENT.has(c) && test(Number(c))) seen.add(c.slice(0, level));
+  for (const h of long ? LONG_HEADINGS : HEADINGS) for (const c of h.six) if (!ABSENT.has(c) && test(Number(c))) seen.add(c.slice(0, level));
   return seen.size;
 }
