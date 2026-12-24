@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { capital, fmt } from '@/engine/format';
-import { FE_NAME, METHOD, SE_NAME } from '@/engine/model/estimate';
+import { FE_NAME, METHOD, SE_NAME, usualCluster } from '@/engine/model/estimate';
 import { checkOf, type Check } from '@/engine/model/tasks';
 import { low, sameTerm, termCode, termLabel } from '@/engine/model/terms';
 import type { DataKind, Variable } from '@/engine/model/types';
@@ -294,11 +294,11 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
             )}
           </Setting>
         )}
-        {(!check || check === 'break') && <Setting label="Ошибки" title="Стандартные ошибки" value={col.se === 'cluster' ? `Группы: ${(col.cluster ?? CLUSTERS[data][0]).map((c) => FE_NAME[data][c]).join(' и ')}` : big(SE_NAME[col.se])} width={420}>
+        {(!check || check === 'break') && <Setting label="Ошибки" title="Стандартные ошибки" value={col.se === 'cluster' ? `Группы: ${(col.cluster ?? usualCluster(data, model.sample.years)).map((c) => FE_NAME[data][c]).join(' и ')}` : big(SE_NAME[col.se])} width={420}>
           {(close) => (
             <List
               label="Стандартные ошибки"
-              value={col.se === 'cluster' ? `cluster:${(col.cluster ?? CLUSTERS[data][0]).join('+')}` : col.se}
+              value={col.se === 'cluster' ? `cluster:${(col.cluster ?? usualCluster(data, model.sample.years)).join('+')}` : col.se}
               options={(check ? (['hac', 'classic'] as SeKind[]) : errorsFor(col, data)).flatMap((id) =>
                 id === 'cluster'
                   ? CLUSTERS[data].filter((c) => many || !c.includes('ij')).map((c) => ({ id: `cluster:${c.join('+')}`, label: `Группы: ${c.map((x) => FE_NAME[data][x]).join(' и ')}`, what: SE_WHAT.cluster }))

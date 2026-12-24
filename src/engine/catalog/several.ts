@@ -2,6 +2,7 @@ import { sheetNotes } from '../notes';
 import type { Row } from '../outcome';
 import type { Sheet } from '../recipe';
 import { runSheet } from '../sheet';
+import { damageOf } from '../unseen';
 import type { Store } from '../data/store';
 import type { Special } from './types';
 
@@ -28,6 +29,7 @@ export async function several(store: Store, lines: Line[]): Promise<Special> {
   return {
     table: { axis: { ...runs[0].table.axis, labels }, dim: 'total', rows, y, unit: runs[0].table.unit },
     notes: notes.filter((n) => !seen.has(n.title + n.text) && seen.add(n.title + n.text)),
+    broken: (await damageOf(store, runs[0], lines[0].sheet.years)).broken,
     records: runs.reduce((s, r) => s + r.records, 0),
   };
 }

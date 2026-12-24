@@ -2,7 +2,7 @@ import type { Axis } from './data/grid';
 import type { MacroInfo } from './data/macro';
 import { SERIES_BY_ID } from './data/series';
 import type { Flow } from './data/trade';
-import { and, capital, fmt, NBSP, plural } from './format';
+import { and, capital, fmt, NBSP, plural, years as spans } from './format';
 import type { TableResult } from './outcome';
 import type { Block, ReportedBlock, TradeBlock } from './recipe';
 import { countryLabel, expandCountries, productLabel } from './refs';
@@ -71,11 +71,56 @@ export function change(was: number, now: number, u: Unit): string | null {
   return p < 0.5 ? 'почти без изменений' : `${word} на ${fmt(p, p < 10 ? 1 : 0)}${NBSP}%`;
 }
 
+/** Годы, которые нельзя сравнивать, потому что за часть из них не видна крупная торговля. */
+export interface Uneven {
+  /** Можно ли сравнивать два периода */
+  same(a: string, b: string): boolean;
+  /** «неизвестна торговля с Россией за 2022–2024 годы» */
+  what: string;
+  /** «без торговли с Россией» */
+  without: string;
+}
+
+/** Ключ это номер строки или страна, а если страна в расчёте одна, то пустая строка: в такой таблице она в строках не подписана. */
+export type Broken = Map<string, Uneven>;
+
+/** Крупные партнёры, у которых в ответе пропуск: в список и в сумму они не попали. */
+export interface Absent {
+  /** Страна, если их в расчёте несколько */
+  who?: string;
+  ids: string[];
+  years: number[];
+  /** Часть торговли, которая приходилась на них в году at */
+  share: number;
+  at: number;
+  /** Известная часть их строк, которая не вошла в ответ вместе с пропуском */
+  known: number;
+  unit: Unit;
+}
+
 interface Line {
   label: string;
   y: Float64Array;
-  broken?: boolean;
+  /** Можно ли сравнивать два периода */
+  same(a: number, b: number): boolean;
+  uneven?: Uneven;
 }
+
+/** Почему нельзя говорить о росте или снижении */
+export const notSame = (u: Uneven) => end(`Годы нельзя сравнивать между собой: ${u.what}`);
+/** Те же слова для показателей со своим текстом: по предложению на страну */
+export function notSameFor(broken: Broken = new Map(), max = 3): string[] {
+  const list = [...broken];
+  const rest = list.length - max;
+  return [
+    ...list.slice(0, max).map(([iso, u]) => end(`${countryLabel(iso)}: годы нельзя сравнивать между собой, ${u.what}`)),
+    ...(rest > 0 ? [`То же относится ещё к ${rest}${NBSP}${plural(rest, 'стране', 'странам', 'странам')} из выбранных.`] : []),
+  ];
+}
+/** Можно ли сравнивать два года для страны */
+export const sameFor = (broken: Broken | undefined, iso: string, a: string | number, b: string | number) => broken?.get(iso)?.same(String(a), String(b)) ?? true;
+/** Ответ без оси лет, в который вошли и годы с пропуском, и годы без него */
+const mixed = (u: Uneven) => end(`Это число искажено пропуском: ${u.what}, а в остальные годы она учтена`);
 
 const lastOf = (y: ArrayLike<number>) => {
   let t = y.length - 1;
@@ -86,28 +131,44 @@ const lastOf = (y: ArrayLike<number>) => {
 /** Год, с которого обычно считают разворот торговли: перед санкциями 2022 года. */
 const TURN = '2021';
 
-/** Общее чтение любой таблицы. Одно-три предложения. */
-/** broken: страны, чей ряд обрывается из-за молчащего партнёра. Об их росте и снижении не говорим. */
-export function sayTable(t: TableResult, broken: Set<string> = new Set()): string[] {
+/**
+ * Общее чтение любой таблицы, от одного до трёх предложений.
+ * О росте и снижении стран из broken не говорим, о крупных партнёрах без числа предупреждаем.
+ */
+export function sayTable(t: TableResult, broken: Broken = new Map(), absent: Absent[] = []): string[] {
   const w = t.axis.labels.length;
-  const lines: Line[] = t.rows.map((r, i) => ({ label: r.label, y: t.y.subarray(i * w, (i + 1) * w), broken: broken.has(r.country ?? '') }));
+  const lines: Line[] = t.rows.map((r, i) => {
+    const uneven = broken.get(r.id) ?? broken.get(r.country ?? '') ?? broken.get('');
+    return { label: r.label, y: t.y.subarray(i * w, (i + 1) * w), uneven, same: (a, b) => !uneven || uneven.same(t.axis.labels[a], t.axis.labels[b]) };
+  });
+  const lost = absent.map((x) => gone(x, t.dim === 'partner'));
   const last = Math.max(-1, ...lines.map((l) => lastOf(l.y)));
   if (last < 0) return [t.axis.kind === 'none' ? 'Данных для расчёта нет.' : `За выбранные ${t.axis.kind === 'year' ? 'годы' : 'месяцы'} данных нет.`];
-  if (lines.length === 1) return one(lines[0].y, t.axis, t.unit);
+  if (lines.length === 1) return [...one(lines[0], t.axis, t.unit), ...lost];
   if (lines.length <= 3 && t.dim === 'country' && t.axis.kind !== 'none') return lines.flatMap((l) => brief(l, t.axis, t.unit));
-  return leaders(lines, last, t);
+  return [...leaders(lines, last, t, absent.length > 0), ...lost];
 }
 
+/** «В списке нет России: за 2022–2024 годы данных об этой торговле нет, а в 2021 году это было 48 % всей торговли.» */
+function gone(x: Absent, list: boolean): string {
+  const lead = `${x.who ? `${x.who}: в` : 'В'} ${list ? 'списке' : 'этом числе'} нет ${and(x.ids.map((i) => countryLabel(i, 'g')))}`;
+  const known = x.known > 0 ? ` Из-за пропусков в ответ не вошли и известные ${value(x.known, x.unit)} за остальные годы.` : '';
+  return `${lead}: ${forYears(x.years)} данных об этой торговле нет, а в ${x.at} году это было ${show(x.share, { k: 'share' })} её объёма.${known}`;
+}
+
+const forYears = (list: number[]) => `за ${spans(list)} ${list.length > 1 ? 'годы' : 'год'}`;
+
 /** Одна строка во времени. */
-function one(y: Float64Array, axis: Axis, u: Unit): string[] {
+function one({ y, same, uneven }: Line, axis: Axis, u: Unit): string[] {
   const last = lastOf(y);
-  if (axis.kind === 'none') return [end(`Результат: ${value(y[0], u)}`)];
+  if (axis.kind === 'none') return [end(`Результат: ${value(y[0], u)}`), ...(uneven ? [mixed(uneven)] : [])];
   const { labels } = axis;
   const first = y.findIndex((v) => !Number.isNaN(v));
   const head = last === y.length - 1 ? `${capital(inPeriod(labels[last]))} ${value(y[last], u)}` : `Последние данные ${forPeriod(labels[last])}: ${value(y[last], u)}`;
   // Для темпов прироста разница между годами мало что значит: важнее лучший и худший год
   const rates = (u.k === 'percent' || u.k === 'pp') && y.some((v) => v < 0);
   const parts: string[] = [];
+  if (!Array.from(y).every((v, t) => Number.isNaN(v) || same(t, last))) return [end(head), notSame(uneven!)];
   if (axis.kind === 'month') {
     const c = last >= 12 && !rates ? change(y[last - 12], y[last], u) : null;
     if (c) return [end(`${head}, к ${when(labels[last - 12], TO, 'году')} ${c}`), ...extremes(y, axis, u)];
@@ -138,15 +199,16 @@ function brief(l: Line, axis: Axis, u: Unit): string[] {
   const last = lastOf(l.y);
   if (last < 0) return [`${l.label}: данных нет.`];
   const from = axis.kind === 'month' ? last - 12 : l.y.findIndex((v) => !Number.isNaN(v));
-  const c = from >= 0 && from < last && !l.broken ? change(l.y[from], l.y[last], u) : null;
-  return [end(`${l.label}: ${value(l.y[last], u)} ${inPeriod(axis.labels[last])}${c ? `, ${sincePeriod(axis.labels[from])} ${c}` : ''}`)];
+  const cut = from >= 0 && from < last && !l.same(from, last);
+  const c = from >= 0 && from < last && !cut ? change(l.y[from], l.y[last], u) : null;
+  return [end(`${l.label}: ${value(l.y[last], u)} ${inPeriod(axis.labels[last])}${c ? `, ${sincePeriod(axis.labels[from])} ${c}` : cut ? `, с прежними годами не сравнить: ${l.uneven!.what}` : ''}`)];
 }
 
 const NAMED = 3;
 /** Доля от целого осмысленна, когда строки складываются в одно целое */
 const ADDS = new Set(['money', 'tons', 'share', 'people']);
 
-function leaders(lines: Line[], last: number, t: TableResult): string[] {
+function leaders(lines: Line[], last: number, t: TableResult, partial: boolean): string[] {
   const now = lines.filter((l) => !Number.isNaN(l.y[last])).sort((a, b) => b.y[last] - a.y[last]);
   const top = now.slice(0, NAMED);
   const period = t.axis.kind === 'none' ? '' : `${capital(inPeriod(t.axis.labels[last]))} `;
@@ -154,21 +216,30 @@ function leaders(lines: Line[], last: number, t: TableResult): string[] {
   const sum = top.reduce((s, l) => s + l.y[last], 0);
   // Сумму берём, только если она что-то значит: части одного целого, без отрицательных чисел
   const whole = (t.dim === 'partner' || t.dim === 'product') && ADDS.has(t.unit.k) && now.length > NAMED && now.every((l) => l.y[last] >= 0) && (t.unit.k !== 'share' || all < 1.001);
-  const share = whole && all > 0 ? `, вместе ${t.unit.k === 'share' ? show(sum, t.unit) : `${show(sum / all, { k: 'share' })} суммы`}` : '';
+  const share = whole && all > 0 ? `, вместе ${t.unit.k === 'share' ? show(sum, t.unit) : `${show(sum / all, { k: 'share' })} суммы${partial ? ' по известным строкам' : ''}`}` : '';
   const names = and(top.map((l) => `${short(l.label)} (${value(l.y[last], t.unit)})`));
-  const out = [end(`${period}${period ? 'больше' : 'Больше'} всего: ${names}${share}`)];
-  if (t.axis.kind !== 'year') return out;
+  const out = [end(`${period}${partial ? `${period ? 'среди' : 'Среди'} известных больше` : period ? 'больше' : 'Больше'} всего: ${names}${share}`)];
+  if (t.axis.kind !== 'year') return [...out, ...warned(lines)];
 
   const turn = t.axis.labels.indexOf(TURN);
   const from = turn >= 0 && turn < last ? turn : 0;
   if (from >= last) return out;
-  const moved = lines.filter((l) => !l.broken).map((l) => ({ l, d: l.y[last] - l.y[from] })).filter((x) => Number.isFinite(x.d));
+  if (lines.length && lines.every((l) => !l.same(from, last))) return [...out, ...warned(lines)];
+  const moved = lines.filter((l) => l.same(from, last)).map((l) => ({ l, d: l.y[last] - l.y[from] })).filter((x) => Number.isFinite(x.d));
   const text = (list: typeof moved) => and(list.map((x) => `${short(x.l.label)} (${gap(x.l.y[from], x.l.y[last], t.unit)})`));
   const up = moved.filter((x) => x.d > 0).sort((a, b) => b.d - a.d).slice(0, 2);
   const down = moved.filter((x) => x.d < 0).sort((a, b) => a.d - b.d).slice(0, 2);
   const parts = [up.length ? `наибольший рост: ${text(up)}` : '', down.length ? `наибольшее снижение: ${text(down)}` : ''].filter(Boolean);
   if (parts.length) out.push(end(`${capital(sincePeriod(t.axis.labels[from]))} ${parts.join(', ')}`));
   return out;
+}
+
+/** Одно предупреждение, если пропуск у всех строк общий, и по одному на страну, если строки это разные страны. */
+function warned(lines: Line[]): string[] {
+  const bad = lines.filter((l) => l.uneven);
+  const kinds = [...new Set(bad.map((l) => l.uneven!))];
+  if (kinds.length === 1 && bad.length === lines.length) return [end(`Числа искажены пропуском: ${kinds[0].what}`)];
+  return kinds.length ? [end(`Искажены пропуском ${bad.length > NAMED ? `${bad.length} из ${lines.length} строк` : and(bad.map((l) => short(l.label)))}: ${and(kinds.slice(0, 2).map((k) => k.what))}`)] : [];
 }
 
 /** Длинные названия товаров в предложении обрезаются по слову. */

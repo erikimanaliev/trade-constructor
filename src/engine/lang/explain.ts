@@ -1,9 +1,9 @@
 import { width, type Val } from '../data/grid';
 import { eq, frac, id, num, op, paren, row, sub, sum, sup, text, type F } from '../formula';
-import { fmt } from '../format';
+import { fmt, NBSP } from '../format';
 import { show, type Unit } from '../unit';
 import { evaluate, type Env } from './evaluate';
-import { print, type Node } from './parse';
+import { print, refs, type Node } from './parse';
 
 /** Объяснение одного числа: формула с настоящими числами, шаги и строки, из которых оно сложилось. */
 export interface Step {
@@ -39,9 +39,9 @@ export function pick(v: Val, item: string, label: string): number | null {
 const LAGGED = new Set(['РОСТ', 'РАЗНОСТЬ', 'ЛАГ']);
 
 /** На сколько периодов смотрит назад ЛАГ, РАЗНОСТЬ или РОСТ. */
-export function lagSize(n: Extract<Node, { t: 'call' }>, v: Val): number {
+export function lagSize(n: Extract<Node, { t: 'call' }>, v: Val, memo: Map<Node, Val>): number {
   const k = n.args[1];
-  return k?.t === 'num' ? k.v : n.f === 'РОСТ' && v.axis.kind === 'month' ? 12 : 1;
+  return k ? memo.get(k)!.y[0] : n.f === 'РОСТ' && v.axis.kind === 'month' ? 12 : 1;
 }
 
 const FN: Record<string, string> = { LN: 'ln', LOG10: 'lg', EXP: 'exp' };
@@ -55,44 +55,50 @@ export function explain(n: Node, env: Env, item: string, t: number, memo: Map<No
     const list = memo.get(x)!.axis.labels;
     return list[list.indexOf(label) - k] ?? '';
   };
-  const shown = (x: Node, at = label): F => {
+  /** raw: число в тех единицах, в которых идёт счёт. Нужны там, где ответ от них зависит: ln(5 млрд $) это логарифм тысяч долларов. */
+  const shown = (x: Node, at = label, raw = false): F => {
     const a = get(x, at);
-    return a === null ? symbolic(x, env) : num(show(a, memo.get(x)!.unit));
+    return a === null ? symbolic(x, env) : value1(a, memo.get(x)!.unit, raw);
   };
 
   /** Дерево формулы, где вместо блоков стоят числа выбранной точки. */
-  const numeric = (x: Node): F => {
+  const numeric = (x: Node, raw = false): F => {
     switch (x.t) {
       case 'num':
         return num(fmt(x.v, 6));
       case 'str':
         return text(x.v);
       case 'ref':
-        return shown(x);
+        return shown(x, label, raw);
       case 'neg':
-        return row(op('−'), numeric(x.a));
+        return row(op('−'), low(x.a, '-', true) ? paren(numeric(x.a, raw)) : numeric(x.a, raw));
       case 'pct':
-        return row(numeric(x.a), op('%'));
+        return row(x.a.t === 'bin' ? paren(numeric(x.a, raw)) : numeric(x.a, raw), op('%'));
       case 'bin': {
-        const [a, b] = [numeric(x.a), numeric(x.b)];
-        return x.op === '/' ? frac(a, b) : x.op === '^' ? sup(paren(a), b) : row(low(x.a, x.op) ? paren(a) : a, op(SIGN[x.op] ?? x.op), low(x.b, x.op) ? paren(b) : b);
+        // Сравнение, сумма с простым числом, степень и деньги на деньги зависят от единиц счёта
+        const [ua, ub] = [x.a, x.b].map((y) => SCALED.has(memo.get(y)?.unit.k ?? '') && y.t !== 'num');
+        const own = raw || (x.op === '^' ? ua : x.op === '*' ? ua && ub : x.op !== '/' && ua !== ub);
+        const [a, b] = [numeric(x.a, own), numeric(x.b, own)];
+        return x.op === '/' ? frac(a, b) : x.op === '^' ? sup(paren(a), b) : row(low(x.a, x.op) ? paren(a) : a, op(SIGN[x.op] ?? x.op), low(x.b, x.op, true) ? paren(b) : b);
       }
       case 'call': {
         const [a, b] = x.args;
         const av = memo.get(a);
         if (x.f === 'ДОЛЯ') {
-          const whole = b ? get(b) : (get(a) ?? NaN) / (get(x) ?? NaN);
+          const whole = b ? get(b) : columnSum(av!, label);
           return whole === null ? shown(x) : frac(shown(a), num(show(whole, (b ? memo.get(b)! : av!).unit)));
         }
         if (LAGGED.has(x.f) && av) {
-          const was = shown(a, shift(a, lagSize(x, av)));
+          const was = shown(a, shift(a, lagSize(x, av, memo)));
           return x.f === 'ЛАГ' ? was : x.f === 'РАЗНОСТЬ' ? row(shown(a), op('−'), was) : row(paren(row(paren(frac(shown(a), was)), op('−'), num('1'))), op('·'), num('100'));
         }
         if (x.f === 'ИНДЕКС' && av) {
           const now = get(a);
-          return now === null ? shown(x) : row(frac(num(show(now, av.unit)), num(show((now / (get(x) ?? NaN)) * 100, av.unit))), op('·'), num('100'));
+          const want = b.t === 'str' ? b.v : String(memo.get(b)!.y[0]);
+          const base = av.axis.labels.filter((l) => l === want || l.startsWith(`${want}-`)).map((l) => get(a, l) ?? NaN);
+          return now === null ? shown(x) : row(frac(num(show(now, av.unit)), num(show(base.reduce((s, y) => s + y, 0) / base.length, av.unit))), op('·'), num('100'));
         }
-        if (FN[x.f]) return row(text(FN[x.f]), paren(numeric(a)));
+        if (FN[x.f]) return row(text(FN[x.f]), paren(numeric(a, true)));
         if (x.f === 'МОДУЛЬ') return row(op('|'), numeric(a), op('|'));
         return shown(x);
       }
@@ -129,8 +135,33 @@ function listParts(v: Val, label: string): Part[] {
 
 const SIGN: Record<string, string> = { '*': '·', '-': '−', '>=': '≥', '<=': '≤', '<>': '≠' };
 const RANK: Record<string, number> = { '+': 1, '-': 1, '*': 2 };
-/** Нужны ли скобки вокруг части формулы внутри действия outer. */
-const low = (x: Node, outer: string) => x.t === 'bin' && (RANK[x.op] ?? (x.op === '/' || x.op === '^' ? 3 : 0)) < (RANK[outer] ?? 3);
+/** Нужны ли скобки вокруг части формулы внутри действия outer. Справа от минуса они нужны и сумме: A − (B + C). */
+const low = (x: Node, outer: string, right = false): boolean => {
+  if (x.t === 'neg') return right;
+  if (x.t !== 'bin') return false;
+  const own = RANK[x.op] ?? (x.op === '/' || x.op === '^' ? 3 : 0);
+  return own < (RANK[outer] ?? 3) || (right && outer === '-' && own === 1);
+};
+
+/** Единицы, у которых масштаб на экране не совпадает с масштабом счёта. */
+const SCALED = new Set(['money', 'tons', 'people', 'share', 'percent']);
+const value1 = (v: number, u: Unit, raw: boolean): F => {
+  if (!raw || !SCALED.has(u.k) || !Number.isFinite(v)) return num(show(v, u));
+  const unit = u.k === 'money' ? `${NBSP}тыс.${NBSP}${u.cur === 'rub' ? '₽' : '$'}` : u.k === 'tons' ? `${NBSP}т` : '';
+  return num(`${Math.abs(v) >= 1000 ? fmt(v, 0) : String(Number(v.toPrecision(4))).replace('.', ',').replace('-', '−')}${unit}`);
+};
+
+/** Сумма строк периода, как её считает ДОЛЯ: без пропусков, а если не торговали совсем, то ноль. */
+function columnSum(v: Val, label: string): number {
+  const c = v.axis.kind === 'none' ? 0 : v.axis.labels.indexOf(label);
+  const col = v.items.map((_, r) => v.y[r * width(v) + c]).filter((y) => !Number.isNaN(y));
+  return col.length ? col.reduce((s, y) => s + y, 0) : NaN;
+}
+
+/** Считается ли часть формулы по месяцам. */
+const monthly = (n: Node, env: Env): boolean => !(n.t === 'call' && n.f === 'ПОГОДАМ') && [...refs(n)].some((r) => env[r]?.axis.kind === 'month');
+/** Год пишется слитно: 2021, а не 2 021 */
+const plainNum = (v: number) => num(Number.isInteger(v) && v >= 1900 && v <= 2100 ? String(v) : fmt(v, 6));
 
 /** Формула в общем виде, как в статье: A_i / Σ A_i. */
 export function symbolic(n: Node, env: Env): F {
@@ -143,25 +174,28 @@ export function symbolic(n: Node, env: Env): F {
     case 'ref':
       return env[n.id] && env[n.id].dim !== 'total' ? sub(id(n.id), id('i')) : id(n.id);
     case 'neg':
-      return row(op('−'), s(n.a));
+      return row(op('−'), low(n.a, '-', true) ? paren(s(n.a)) : s(n.a));
     case 'pct':
-      return row(s(n.a), op('%'));
+      return row(n.a.t === 'bin' ? paren(s(n.a)) : s(n.a), op('%'));
     case 'bin':
-      return n.op === '/' ? frac(s(n.a), s(n.b)) : n.op === '^' ? sup(paren(s(n.a)), s(n.b)) : row(low(n.a, n.op) ? paren(s(n.a)) : s(n.a), op(SIGN[n.op] ?? n.op), low(n.b, n.op) ? paren(s(n.b)) : s(n.b));
+      return n.op === '/' ? frac(s(n.a), s(n.b)) : n.op === '^' ? sup(paren(s(n.a)), s(n.b)) : row(low(n.a, n.op) ? paren(s(n.a)) : s(n.a), op(SIGN[n.op] ?? n.op), low(n.b, n.op, true) ? paren(s(n.b)) : s(n.b));
     case 'call': {
       const [a, b] = n.args;
-      const total = (x: Node) => sum(id('i'), s(x));
+      const total = (x: Node) => sum(id('i'), low(x, '*') || x.t === 'neg' ? paren(s(x)) : s(x));
+      /** То же значение раньше: шаг по умолчанию у РОСТ для месяцев двенадцать, у остальных один */
+      const past = () => sub(paren(s(a)), text(`t−${b ? (b.t === 'num' ? b.v : print(b)) : n.f === 'РОСТ' && monthly(a, env) ? 12 : 1}`));
       if (n.f === 'СУММА' && n.args.length === 1) return total(a);
       if (n.f === 'ДОЛЯ') return frac(s(a), b ? s(b) : total(a));
       if (n.f === 'HHI') return row(num('10 000'), op('·'), sum(id('i'), sup(paren(frac(s(a), total(a))), num('2'))));
-      if (n.f === 'РОСТ') return row(paren(row(frac(s(a), s({ ...n, f: 'ЛАГ' })), op('−'), num('1'))), op('·'), num('100'));
-      if (n.f === 'РАЗНОСТЬ') return row(s(a), op('−'), s({ ...n, f: 'ЛАГ' }));
-      if (n.f === 'ЛАГ') return sub(paren(s(a)), text(`t−${b?.t === 'num' ? b.v : 1}`));
+      if (n.f === 'РОСТ') return row(paren(row(frac(s(a), past()), op('−'), num('1'))), op('·'), num('100'));
+      if (n.f === 'РАЗНОСТЬ') return row(s(a), op('−'), past());
+      if (n.f === 'ЛАГ') return past();
       if (n.f === 'ИНДЕКС') return row(frac(s(a), sub(paren(s(a)), b.t === 'num' ? num(String(b.v)) : text('база'))), op('·'), num('100'));
       if (FN[n.f]) return row(text(FN[n.f]), paren(s(a)));
       if (n.f === 'МОДУЛЬ') return row(op('|'), s(a), op('|'));
       if (n.f === 'КОРЕНЬ') return sup(paren(s(a)), text('1/2'));
-      const args = n.args.flatMap((x, i) => (i ? [op(';'), s(x)] : [s(x)]));
+      const arg = (x: Node) => (x.t === 'num' ? plainNum(x.v) : s(x));
+      const args = n.args.flatMap((x, i) => (i ? [op(';'), arg(x)] : [arg(x)]));
       return row(text(n.f), paren(...args));
     }
   }

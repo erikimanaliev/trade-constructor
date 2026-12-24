@@ -177,11 +177,11 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
         return { s: `(${bin(cell(a, at), '-', fold('MIN', a, at)).s})/(${fold('MAX', a, at).s}-${fold('MIN', a, at).s})`, p: 2 };
 
       case 'ЛАГ':
-        return cell(a, moved(a, at, lagSize(x, v)));
+        return cell(a, moved(a, at, lagSize(x, v, c.memo)));
       case 'РАЗНОСТЬ':
-        return bin(cell(a, at), '-', cell(a, moved(a, at, lagSize(x, v))));
+        return bin(cell(a, at), '-', cell(a, moved(a, at, lagSize(x, v, c.memo))));
       case 'РОСТ':
-        return bin(atom(`(${bin(cell(a, at), '/', cell(a, moved(a, at, lagSize(x, v)))).s}-1)`), '*', atom('100'));
+        return bin(atom(`(${bin(cell(a, at), '/', cell(a, moved(a, at, lagSize(x, v, c.memo)))).s}-1)`), '*', atom('100'));
       case 'ИНДЕКС':
         return bin(bin(cell(a, at), '/', base(a, b)), '*', atom('100'));
       case 'БАЗА':
@@ -425,7 +425,7 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
     const [a, b] = x.args;
     const av = c.memo.get(a)!;
     const r = range(a, at);
-    const was = () => range(a, moved(a, at, lagSize(x, av)));
+    const was = () => range(a, moved(a, at, lagSize(x, av, c.memo)));
     switch (x.f) {
       case 'ДОЛЯ': {
         if (!b) return plain(bin(r, '/', total(a, at)), r.ok);

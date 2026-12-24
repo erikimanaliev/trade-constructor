@@ -1,3 +1,4 @@
+import type { Broken } from '../say';
 import type { Store } from '../data/store';
 import type { F } from '../formula';
 import type { Band, ColumnsResult, Note, RefId, SourceId, StepInfo, TableResult } from '../outcome';
@@ -26,6 +27,8 @@ export interface Special {
   columns?: ColumnsResult;
   notes: Note[];
   records: number;
+  /** Годы, в которых не виден крупный партнёр: текст не сравнивает их с остальными */
+  broken?: Broken;
   steps?: Partial<Record<'data' | 'filter' | 'calc', StepInfo>>;
 }
 
@@ -59,5 +62,5 @@ export interface Indicator {
   /** Показатель со своим алгоритмом */
   compute?(store: Store, p: Params): Promise<Special>;
   /** Чтение результата словами. Если не задано, работает общее правило: последний год, изменение, максимум */
-  say?(r: { table?: TableResult; columns?: ColumnsResult }, p: Params): string[];
+  say?(r: { table?: TableResult; columns?: ColumnsResult; broken?: Broken }, p: Params): string[];
 }

@@ -8,7 +8,9 @@ import { frac, id, num, op, paren, row, sub, sum, text } from '../../formula';
 import type { Note } from '../../outcome';
 import { makeProductFilter } from '../../products';
 import { BY_CODE, countryLabel, expandCountries, productLabel } from '../../refs';
+import { notSameFor, sameFor } from '../../say';
 import { USD } from '../../unit';
+import { unevenYears } from '../../unseen';
 import type { Indicator } from '../types';
 import { cell, columnsOf, COUNT, during, info, listed, mirrored, num as digits, pct, preliminary, SHARE, span, warn } from './common';
 
@@ -174,6 +176,7 @@ export const eciYears: Indicator = {
     const empty = chosen.filter((_, n) => y.subarray(n * size, (n + 1) * size).every(Number.isNaN));
     return {
       table: { axis: yearAxis(from, to), dim: 'country', rows: chosen.map((iso) => ({ id: iso, label: countryLabel(iso), country: iso })), y, unit: digits(2) },
+      broken: await unevenYears(store, chosen, p.years, {}),
       notes: [
         ...(await preliminary(store, to)),
         ...(await mirrored(store, chosen, p.years)),
@@ -187,21 +190,23 @@ export const eciYears: Indicator = {
       },
     };
   },
-  say({ table: t }) {
+  say({ table: t, broken }) {
     if (!t) return [];
     const w = t.axis.labels.length;
-    const change = t.rows.flatMap((r, n) => {
+    const all = t.rows.flatMap((r, n) => {
       const line = t.y.subarray(n * w, (n + 1) * w);
       const a = line.findIndex((v) => !Number.isNaN(v));
       let b = w - 1;
       while (b > a && Number.isNaN(line[b])) b--;
       return a < 0 || a === b ? [] : [{ r, a, b, d: line[b] - line[a], end: line[b], start: line[a] }];
     });
-    if (!change.length) return [];
+    const change = all.filter((x) => sameFor(broken, x.r.id, t.axis.labels[x.a], t.axis.labels[x.b]));
+    const lone = all.length === 1 && !change.length ? [`Индекс ${countryLabel(all[0].r.id, 'g')} в ${t.axis.labels[all[0].b]} году ${fmt(all[0].end, 2)}.`] : [];
+    if (!change.length) return [...lone, ...notSameFor(broken)];
     change.sort((x, z) => z.d - x.d);
     const tell = (c: (typeof change)[0]) => `${countryLabel(c.r.id, 'g')}: с ${fmt(c.start, 2)} в ${t.axis.labels[c.a]} до ${fmt(c.end, 2)} в ${t.axis.labels[c.b]}`;
     const [best, worst] = [change[0], change[change.length - 1]];
-    return change.length === 1 ? [`Индекс ${tell(best)}.`] : [`Сильнее всех индекс вырос у ${tell(best)}.`, `${worst.d < 0 ? 'Сильнее всех снизился' : 'Меньше всех вырос'} у ${tell(worst)}.`];
+    return [...(change.length === 1 ? [`Индекс ${tell(best)}.`] : [`Сильнее всех индекс вырос у ${tell(best)}.`, `${worst.d < 0 ? 'Сильнее всех снизился' : 'Меньше всех вырос'} у ${tell(worst)}.`]), ...notSameFor(broken)];
   },
 };
 

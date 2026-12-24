@@ -41,6 +41,12 @@ function one(a: Arg | undefined, or: number, f: string): number {
   return a.y[0];
 }
 
+/** Число периодов или строк: целое, от единицы. */
+function whole(a: Arg | undefined, or: number, f: string, what = 'число периодов'): number {
+  const n = one(a, or, f);
+  return Number.isInteger(n) && n >= 1 ? n : fail(`${f}: ${what} должно быть целым, от 1`);
+}
+
 function rows(a: Arg | undefined, f: string): Val {
   const v = table(a, f);
   return v.dim === 'total' ? fail(`${f} считается по строкам, а здесь только итог. ${NO_ITEMS_HINT}`) : v;
@@ -139,6 +145,12 @@ export function priceSums(v: Val, q: Val, cut: number): PriceSums[] {
   });
 }
 
+/** Порог скачка цены: меньше единицы он отсёк бы все товары. */
+function cutoff(a: Arg | undefined, f: string): number {
+  if (a !== undefined && (typeof a === 'string' || a.y.length !== 1 || !(a.y[0] > 1))) return fail(`${f}: третий аргумент должен быть числом больше 1`);
+  return one(a, Infinity, f);
+}
+
 /** Цепной индекс по товарам, которые есть в обоих соседних периодах. Цена товара это стоимость, делённая на вес. */
 export function priceLinks(v: Val, q: Val, kind: 'L' | 'P' | 'F', cut: number): { link: number; covered: number }[] {
   return priceSums(v, q, cut).map((s) => {
@@ -150,9 +162,10 @@ export function priceLinks(v: Val, q: Val, kind: 'L' | 'P' | 'F', cut: number): 
 
 const priceIndex = (name: string, kind: 'L' | 'P' | 'F') => (a: Arg[]): Val => {
   const v = rows(a[0], name);
-  const links = priceLinks(v, rows(a[1], name), kind, one(a[2], Infinity, name));
-  let level = 100;
-  return single(v.axis, Float64Array.from(links, (l, t) => (t ? (level *= l.link) : 100)), { k: 'index' });
+  const links = priceLinks(v, rows(a[1], name), kind, cutoff(a[2], name));
+  // Если за первый период нет ни одной поставки, приравнивать к 100 нечего
+  let level = v.items.some((_, i) => v.y[i * width(v)] > 0) ? 100 : NaN;
+  return single(v.axis, Float64Array.from(links, (l, t) => (t ? (level *= l.link) : level)), { k: 'index' });
 };
 
 const agg = (name: string, f: ReturnType<typeof tally>, unit?: Unit) => (a: Arg[]) => {
@@ -216,15 +229,15 @@ export const FUNCTIONS: Fn[] = [
 
   { name: 'ЛАГ', alias: ['LAG'], group: 'time', sign: 'ЛАГ(A; [1])', what: 'Значение столько-то периодов назад.', min: 1, max: 2, run: (a) => {
     const v = table(a[0], 'ЛАГ');
-    return change(v, one(a[1], 1, 'ЛАГ'), (_, was) => was, v.unit);
+    return change(v, whole(a[1], 1, 'ЛАГ'), (_, was) => was, v.unit);
   } },
   { name: 'РАЗНОСТЬ', alias: ['DIFF', 'D'], group: 'time', sign: 'РАЗНОСТЬ(A; [1])', what: 'На сколько изменилось за период, в тех же единицах.', min: 1, max: 2, run: (a) => {
     const v = table(a[0], 'РАЗНОСТЬ');
-    return change(v, one(a[1], 1, 'РАЗНОСТЬ'), (x, was) => x - was, v.unit.k === 'percent' ? { k: 'pp' } : v.unit);
+    return change(v, whole(a[1], 1, 'РАЗНОСТЬ'), (x, was) => x - was, v.unit.k === 'percent' ? { k: 'pp' } : v.unit);
   } },
   { name: 'РОСТ', alias: ['GROWTH', 'ТЕМП'], group: 'time', sign: 'РОСТ(A; [1])', what: 'Прирост в процентах к прошлому году. Для месяцев по умолчанию к тому же месяцу прошлого года.', min: 1, max: 2, run: (a) => {
     const v = table(a[0], 'РОСТ');
-    return change(v, one(a[1], lagOf(v), 'РОСТ'), (x, was) => (was > 0 ? (x / was - 1) * 100 : NaN), { k: 'percent' });
+    return change(v, whole(a[1], lagOf(v), 'РОСТ'), (x, was) => (was > 0 ? (x / was - 1) * 100 : NaN), { k: 'percent' });
   } },
   { name: 'ИНДЕКС', alias: ['INDEX'], group: 'time', sign: 'ИНДЕКС(A; 2021)', what: 'Ряд, где выбранный период равен 100. Удобно сравнивать страны разного размера.', min: 2, max: 2, run: (a) => {
     const v = table(a[0], 'ИНДЕКС');
@@ -241,7 +254,7 @@ export const FUNCTIONS: Fn[] = [
   } },
   { name: 'СКОЛЬЗ', alias: ['MA', 'ROLLING'], group: 'time', sign: 'СКОЛЬЗ(A; 3)', what: 'Скользящее среднее: сглаживает скачки, усредняя несколько последних периодов.', min: 2, max: 2, run: (a) => {
     const v = table(a[0], 'СКОЛЬЗ');
-    const n = one(a[1], 3, 'СКОЛЬЗ');
+    const n = whole(a[1], 3, 'СКОЛЬЗ');
     return along(v, (r, t) => (t + 1 >= n ? mean(Array.from(r.subarray(t + 1 - n, t + 1))) : NaN));
   } },
   { name: 'НАКОП', alias: ['CUMSUM'], group: 'time', sign: 'НАКОП(A)', what: 'Нарастающий итог с начала периода.', min: 1, max: 1, run: (a) => along(table(a[0], 'НАКОП'), (r, t) => sum(Array.from(r.subarray(0, t + 1)))) },
@@ -251,15 +264,15 @@ export const FUNCTIONS: Fn[] = [
     const span = (l - f) / (v.axis.kind === 'month' ? 12 : 1);
     return overTime(v, (r) => (r[f] > 0 && r[l] > 0 ? ((r[l] / r[f]) ** (1 / span) - 1) * 100 : NaN), { k: 'percent' });
   } },
-  { name: 'СРЕДНЕЕ_ЗА', alias: ['MEAN_OVER'], group: 'time', sign: 'СРЕДНЕЕ_ЗА(A; 2019; 2021)', what: 'Среднее за отрезок времени, одно число на строку.', min: 1, max: 3, run: (a) => {
+  { name: 'СРЕДНЕЕ_ЗА', alias: ['MEAN_OVER'], group: 'time', sign: 'СРЕДНЕЕ_ЗА(A; 2019; 2021)', what: 'Среднее за отрезок времени, одно число на строку. Годы, о которых нет данных, пропускаются.', min: 1, max: 3, run: (a) => {
     const v = table(a[0], 'СРЕДНЕЕ_ЗА');
     const [f, l] = between(v, a[1], a[2], 'СРЕДНЕЕ_ЗА');
     return overTime(v, (r) => known(mean)(Array.from(r.subarray(f, l + 1))));
   } },
-  { name: 'СУММА_ЗА', alias: ['SUM_OVER'], group: 'time', sign: 'СУММА_ЗА(A; 2019; 2021)', what: 'Сумма за отрезок времени, одно число на строку.', min: 1, max: 3, run: (a) => {
+  { name: 'СУММА_ЗА', alias: ['SUM_OVER'], group: 'time', sign: 'СУММА_ЗА(A; 2019; 2021)', what: 'Сумма за отрезок времени, одно число на строку. Если хотя бы за один год данных нет, суммы тоже нет.', min: 1, max: 3, run: (a) => {
     const v = table(a[0], 'СУММА_ЗА');
     const [f, l] = between(v, a[1], a[2], 'СУММА_ЗА');
-    return overTime(v, (r) => known(sum)(Array.from(r.subarray(f, l + 1))));
+    return overTime(v, (r) => sum(Array.from(r.subarray(f, l + 1))));
   } },
   { name: 'СТОТКЛ_ЗА', alias: ['STD_OVER'], group: 'time', sign: 'СТОТКЛ_ЗА(A; 2015; 2024)', what: 'Насколько ряд колебался во времени: стандартное отклонение за отрезок.', min: 1, max: 3, run: (a) => {
     const v = table(a[0], 'СТОТКЛ_ЗА');
@@ -282,7 +295,9 @@ export const FUNCTIONS: Fn[] = [
   { name: 'ПОГОДАМ', alias: ['TO_YEARS'], group: 'time', sign: 'ПОГОДАМ(A; "сумма")', what: 'Сворачивает месяцы в годы: "сумма" для торговли, "среднее" для курса. Неполные годы остаются пустыми.', min: 1, max: 2, run: (a) => {
     const v = table(a[0], 'ПОГОДАМ');
     if (v.axis.kind !== 'month') return v;
-    const how = typeof a[1] === 'string' && /^ср/i.test(a[1]) ? mean : sum;
+    const word = a[1] === undefined ? 'сумма' : a[1];
+    const how = typeof word !== 'string' ? null : /^(сум|sum)/i.test(word) ? sum : /^(ср|mean|average)/i.test(word) ? mean : null;
+    if (!how) return fail('ПОГОДАМ: вторым пишут "сумма" или "среднее"');
     const years = [...new Set(v.axis.labels.map((l) => l.slice(0, 4)))];
     const w = width(v);
     const axis = { kind: 'year' as const, labels: years };
@@ -297,7 +312,7 @@ export const FUNCTIONS: Fn[] = [
   { name: 'HHI', alias: ['ХХИ'], group: 'conc', sign: 'HHI(A)', what: 'Индекс Херфиндаля-Хиршмана от 0 до 10 000: сумма квадратов долей в процентах.', min: 1, max: 1, run: agg('HHI', shares((s) => herfindahl(s) * 10000), { k: 'hhi' }) },
   { name: 'HHIН', alias: ['HHIN'], group: 'conc', sign: 'HHIН(A; [n])', what: 'HHI без влияния числа строк: 0, когда все равны, 10 000, когда всё у одного.', min: 1, max: 2, run: sized('HHIН', (s, n) => (n > 1 ? ((herfindahl(s) - 1 / n) / (1 - 1 / n)) * 10000 : NaN), { k: 'hhi' }) },
   { name: 'CR', alias: ['КК'], group: 'conc', sign: 'CR(A; 3)', what: 'Доля нескольких крупнейших строк, в процентах.', min: 2, max: 2, run: (a) => {
-    const n = one(a[1], 3, 'CR');
+    const n = whole(a[1], 3, 'CR', 'число строк');
     return collapse(rows(a[0], 'CR'), shares((s) => sum([...s].sort((x, y) => y - x).slice(0, n)) * 100), { k: 'percent' });
   } },
   { name: 'ТЕЙЛ', alias: ['THEIL'], group: 'conc', sign: 'ТЕЙЛ(A; [n])', what: 'Индекс Тейла: 0, когда доли равны, и до ln(n), когда всё у одной строки. n задаёт число возможных позиций вместе с нулевыми.', min: 1, max: 2, run: sized('ТЕЙЛ', (s, n) => Math.log(n) - entropy(s), NUM) },
@@ -314,12 +329,12 @@ export const FUNCTIONS: Fn[] = [
   } },
   { name: 'СОПОСТ', alias: ['COVERAGE'], group: 'price', sign: 'СОПОСТ(V; Q; [5])', what: 'Какая часть стоимости попала в индекс цен: товары с известным весом в обоих периодах.', min: 2, max: 3, run: (a) => {
     const v = rows(a[0], 'СОПОСТ');
-    const links = priceLinks(v, rows(a[1], 'СОПОСТ'), 'F', one(a[2], Infinity, 'СОПОСТ'));
+    const links = priceLinks(v, rows(a[1], 'СОПОСТ'), 'F', cutoff(a[2], 'СОПОСТ'));
     return single(v.axis, Float64Array.from(links, (l) => l.covered), { k: 'share' });
   } },
 
-  { name: 'LN', alias: [], group: 'math', sign: 'LN(A)', what: 'Натуральный логарифм. От нуля и отрицательных чисел не считается.', min: 1, max: 1, run: math('LN', (x) => (x > 0 ? Math.log(x) : NaN), NUM) },
-  { name: 'LOG10', alias: ['LG'], group: 'math', sign: 'LOG10(A)', what: 'Десятичный логарифм.', min: 1, max: 1, run: math('LOG10', (x) => (x > 0 ? Math.log10(x) : NaN), NUM) },
+  { name: 'LN', alias: [], group: 'math', sign: 'LN(A)', what: 'Натуральный логарифм. Деньги берутся в тысячах, вес в тоннах. От нуля и отрицательных чисел не считается.', min: 1, max: 1, run: math('LN', (x) => (x > 0 ? Math.log(x) : NaN), NUM) },
+  { name: 'LOG10', alias: ['LG'], group: 'math', sign: 'LOG10(A)', what: 'Десятичный логарифм. Деньги берутся в тысячах, вес в тоннах.', min: 1, max: 1, run: math('LOG10', (x) => (x > 0 ? Math.log10(x) : NaN), NUM) },
   { name: 'EXP', alias: [], group: 'math', sign: 'EXP(A)', what: 'Число e в степени A, обратное к LN.', min: 1, max: 1, run: math('EXP', Math.exp, NUM) },
   { name: 'КОРЕНЬ', alias: ['SQRT'], group: 'math', sign: 'КОРЕНЬ(A)', what: 'Квадратный корень.', min: 1, max: 1, run: math('КОРЕНЬ', Math.sqrt, NUM) },
   { name: 'МОДУЛЬ', alias: ['ABS'], group: 'math', sign: 'МОДУЛЬ(A)', what: 'Число без знака минус.', min: 1, max: 1, run: math('МОДУЛЬ', Math.abs, 'same') },
@@ -332,7 +347,9 @@ export const FUNCTIONS: Fn[] = [
     return zip([x, y], (p, q) => (Number.isNaN(p) ? q : p), x.unit);
   } },
   { name: 'ОКРУГЛ', alias: ['ROUND'], group: 'math', sign: 'ОКРУГЛ(A; 1)', what: 'Округляет до стольких знаков после запятой.', min: 1, max: 2, run: (a) => {
-    const d = 10 ** one(a[1], 0, 'ОКРУГЛ');
+    const k = one(a[1], 0, 'ОКРУГЛ');
+    if (!Number.isInteger(k)) fail('ОКРУГЛ: число знаков должно быть целым');
+    const d = 10 ** k;
     return map(table(a[0], 'ОКРУГЛ'), (x) => Math.round(x * d) / d);
   } },
 ];

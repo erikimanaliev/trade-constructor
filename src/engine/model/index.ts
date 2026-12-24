@@ -1,5 +1,5 @@
 import { and, capital, count, fmt, monthGen, period, plural } from '../format';
-import type { Store } from '../data/store';
+import { NotAvailable, type Store } from '../data/store';
 import { monthLabel } from '../data/series';
 import type { FitColumn, ModelResult, Note, Outcome, StepInfo, TestResult } from '../outcome';
 import type { ModelColumn, ModelSpec, Term } from '../recipe';
@@ -18,7 +18,7 @@ import { hinge, hingeNote, main, sayHinge, type Hinge } from './robust';
 import { pText } from './say';
 import { breuschGodfrey } from '../stats/series';
 import { checkOf, runCheck, spurious, type Check } from './tasks';
-import { low, parts, reach, termLabel } from './terms';
+import { low, parts, reach, sameTerm, termLabel } from './terms';
 
 export { VARS, variable } from './vars';
 export { termCode, termLabel } from './terms';
@@ -37,12 +37,22 @@ export async function loadFrame(store: Store, spec: ModelSpec, progress?: Progre
   return loadMonths(store, spec, need, back, progress);
 }
 
+/** Настройки, с которыми оценка была бы пустой или бессмысленной. */
+export function checkSpec(spec: ModelSpec): void {
+  for (const c of spec.cols) {
+    if (!c.x.length) throw new NotAvailable('В модели нет объясняющих переменных.', 'Добавьте хотя бы одну: без них оценивать нечего.');
+    if (c.x.some((t) => sameTerm(t, c.y))) throw new NotAvailable(`«${termLabel(spec.data, c.y)}» стоит и слева, и справа.`, 'Уберите её из объясняющих переменных.');
+    if (c.method === 'ppml' && (c.y.ln || c.y.d)) throw new NotAvailable('PPML берёт саму величину, а не её логарифм или изменение.', 'Уберите преобразование у зависимой переменной или выберите МНК.');
+  }
+}
+
 /** Считает модель целиком: таблицу, проверки, слова, предупреждения, код и данные. */
 export async function runModel(store: Store, spec: ModelSpec, progress?: Progress): Promise<Outcome> {
   const f = await loadFrame(store, spec, progress);
   const names: Record<string, string> = spec.event ? { event: spec.event.label } : {};
   const check = f.kind === 'series' ? checkOf(spec.task) : null;
   if (check) return checked(f, spec, check, progress);
+  checkSpec(spec);
   const fits: Fitted[] = [];
   for (const [k, c] of spec.cols.entries()) {
     progress?.(spec.cols.length > 1 ? `Считаю столбец ${k + 1} из ${spec.cols.length}: ${METHOD[c.method]}` : `Считаю модель: ${METHOD[c.method]}`);
@@ -112,7 +122,7 @@ function memory(m: Fitted): TestResult {
     stat: lm,
     statName: 'χ²(12)',
     p,
-    say: p >= 0.05 ? 'Связи с прошлым не видно.' : safe ? 'Остатки связаны с прошлым. Ошибки Ньюи-Веста, которые здесь выбраны, это учитывают.' : 'Остатки связаны с прошлым, поэтому выбранные стандартные ошибки занижены или завышены. Возьмите ошибки Ньюи-Веста.',
+    say: p >= 0.05 ? 'Связь с прошлым не обнаружена.' : safe ? 'Остатки связаны с прошлым. Ошибки Ньюи-Веста, которые здесь выбраны, это учитывают.' : 'Остатки связаны с прошлым, поэтому выбранные стандартные ошибки занижены или завышены. Возьмите ошибки Ньюи-Веста.',
     ok: p >= 0.05 ? true : safe ? null : false,
   };
 }

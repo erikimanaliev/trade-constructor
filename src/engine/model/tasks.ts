@@ -173,7 +173,7 @@ function coint(f: Frame, s: Lines): TaskOut {
   const found = [eg.p < 0.05, rank > 0 && rank < s.list.length, b.verdict === 'yes'];
   const yes = found.filter(Boolean).length;
   const tests: TestResult[] = [
-    { id: 'eg', name: 'Энгл-Грейнджер', h0: 'долгосрочной связи нет', stat: eg.stat, statName: `t (лагов ${eg.lags})`, p: eg.p, say: eg.p < 0.05 ? 'Связь есть: отклонения от неё со временем исчезают.' : 'Связи не видно: отклонения от неё блуждают.', ok: eg.p < 0.05 || null },
+    { id: 'eg', name: 'Энгл-Грейнджер', h0: 'долгосрочной связи нет', stat: eg.stat, statName: `t (лагов ${eg.lags})`, p: eg.p, say: eg.p < 0.05 ? 'Связь есть: отклонения от неё со временем исчезают.' : 'Связь не доказана: блуждание отклонений от неё не отвергается.', ok: eg.p < 0.05 || null },
     ...jo.trace.slice(0, Math.min(rank + 1, s.list.length)).map(
       (t): TestResult => ({ id: `jo${t.r}`, name: `Йохансен, связей не больше ${t.r}`, h0: `независимых долгосрочных связей не больше ${t.r}`, stat: t.stat, statName: `след (лагов ${jo.lags})`, p: t.p, crit: t.crit.map(({ level, value }) => ({ level, value })), say: t.stat > t.crit[1].value ? `Отвергается: связей больше ${t.r}.` : t.r ? `Не отвергается: ${count(t.r, 'связь', 'связи', 'связей')}.` : 'Не отвергается: связи не видно.', ok: (!t.r && t.stat > t.crit[1].value) || null }),
     ),
@@ -199,7 +199,7 @@ function coint(f: Frame, s: Lines): TaskOut {
     yes === 3
       ? `Долгосрочная связь есть: ${and(s.list.map((l) => q(l.name)))} не расходятся надолго, это видят все три теста.`
       : yes
-        ? `Долгосрочная связь под вопросом: её видит ${yes} из трёх тестов.`
+        ? `Долгосрочная связь под вопросом: её ${yes === 1 ? 'видит 1' : `видят ${yes}`} из трёх тестов.`
         : `Долгосрочная связь не доказана: ни один из трёх тестов не нашёл её между рядами ${and(s.list.map((l) => q(l.name)))}. Это не значит, что связи точно нет.`,
     ...(yes ? coefs.flatMap((c) => (c.p < 0.1 && c.say ? [c.say] : [])).slice(0, 2) : []),
     ...(yes && back > 0 && back < 1 ? [`За месяц исчезает примерно ${fmt(back * 100, 0)}${NBSP}% отклонения от этой связи.`] : []),
@@ -318,7 +318,7 @@ function system(f: Frame, s: Lines): TaskOut {
       stat: walks ? g.chi2 : g.f,
       statName: walks ? `χ²(${g.df1})` : `F(${g.df1}, ${fmt(g.df2, 0)})`,
       p: walks ? g.pChi2 : g.p,
-      say: shaky ? `Вывод ненадёжен: ${shaky}, связь не видна.` : pv < 0.05 ? 'Помогают: этот ряд меняется раньше.' : 'Не помогают.',
+      say: shaky ? `Вывод ненадёжен: ${shaky}, связь не видна.` : pv < 0.05 ? 'Помогают: этот ряд меняется раньше.' : 'Не доказано, что помогают.',
       ok: null,
     };
   };
@@ -351,7 +351,7 @@ function system(f: Frame, s: Lines): TaskOut {
     return { from, to, why };
   });
   const say = [
-    help.length ? `Прошлые значения ${and(help.map((l) => q(l.name)))} помогают предсказать ${q(y.name)}.` : `Надёжных признаков, что другие ряды помогают предсказать ${q(y.name)}, нет.`,
+    help.length ? `Прошлые значения ${and(help.map((l) => q(l.name)))} помогают предсказать ${q(y.name)}.` : `Не доказано, что прошлые значения других рядов помогают предсказать ${q(y.name)}.`,
     ...(reverse.length ? [`${help.length ? 'Есть и обратная связь: прошлые' : 'Видна только обратная связь: прошлые'} значения ${q(y.name)} помогают предсказать ${and(reverse.map((l) => q(l.name)))}.`] : []),
     ...shaken.map((w) => `Связь «прошлые значения ${w.from.slice(1, -1)} → ${w.to.slice(1, -1)}» не подтверждается: ${w.why}.`),
   ];
@@ -367,7 +367,7 @@ function system(f: Frame, s: Lines): TaskOut {
     tests: [
       ...there,
       ...backs,
-      { id: 'white', name: 'Остатки системы', h0: 'в остатках не осталось связи с прошлым', stat: white.stat, statName: `χ²(${white.df})`, p: white.p, say: white.p < 0.05 ? 'Связь осталась: динамика описана не полностью.' : 'Связи не осталось.', ok: white.p >= 0.05 },
+      { id: 'white', name: 'Остатки системы', h0: 'в остатках не осталось связи с прошлым', stat: white.stat, statName: `χ²(${white.df})`, p: white.p, say: white.p < 0.05 ? 'Связь осталась: динамика описана не полностью.' : 'Не отвергается: такая связь не обнаружена.', ok: white.p >= 0.05 },
       { id: 'roots', name: 'Устойчивость', h0: 'наибольший корень меньше единицы', stat: v.roots[0], statName: 'корень', p: null, say: v.roots[0] < 1 ? 'Система возвращается к равновесию.' : 'Система расходится.', ok: v.roots[0] < 1 },
     ],
     cols: [],
@@ -404,13 +404,13 @@ function breaks(f: Frame, s: Lines, spec: ModelSpec): TaskOut {
   const month = (k: number) => f.period(s.rows[Math.max(0, Math.min(n - 1, k))]);
   const sure = one.p < 0.05;
   const say = [
-    sure ? `Перелом есть: сильнее всего ${xs.length ? 'связь меняется' : 'уровень меняется'} с ${monthGen(month(one.at))}.` : `Перелома не видно: ${xs.length ? 'связь' : 'уровень ряда'} на всём отрезке можно считать ${xs.length ? 'одной и той же' : 'одинаковым'} (${pText(one.p)}).`,
+    sure ? `Перелом есть: сильнее всего ${xs.length ? 'связь меняется' : 'уровень меняется'} с ${monthGen(month(one.at))}.` : `Перелом не доказан: то, что ${xs.length ? 'связь' : 'уровень ряда'} на всём отрезке ${xs.length ? 'одна и та же' : 'один и тот же'}, не отвергается (${pText(one.p)}).`,
     ...(sure && dates.length ? [`Если переломов может быть несколько, их ${dates.length}: ${and(dates.map((d) => `с ${monthGen(month(d.at))} (95 %: от ${monthGen(month(d.lo))} до ${monthGen(month(d.hi))})`))}.`] : []),
   ];
   const crit5 = bp.ud.crit?.[1];
   const tests: TestResult[] = [
     { id: 'sup', name: 'Один перелом в неизвестную дату', h0: 'коэффициенты одинаковы на всём отрезке', stat: one.f, statName: 'sup F', p: one.p, say: sure ? `Отвергается, самый вероятный месяц: ${period(month(one.at), true)}${NBSP}года.` : 'Не отвергается.', ok: !sure },
-    { id: 'ud', name: 'Любое число переломов (UDmax)', h0: 'переломов нет', stat: bp.ud.stat, statName: 'UDmax', p: null, crit: bp.ud.crit?.map((value, k) => ({ level: [0.1, 0.05, 0.01][k], value })), say: crit5 === undefined ? 'Таблицы для стольких переменных нет.' : bp.ud.stat > crit5 ? 'Хотя бы один перелом есть.' : 'Переломов не видно.', ok: crit5 === undefined ? null : bp.ud.stat <= crit5 },
+    { id: 'ud', name: 'Любое число переломов (UDmax)', h0: 'переломов нет', stat: bp.ud.stat, statName: 'UDmax', p: null, crit: bp.ud.crit?.map((value, k) => ({ level: [0.1, 0.05, 0.01][k], value })), say: crit5 === undefined ? 'Таблицы для стольких переменных нет.' : bp.ud.stat > crit5 ? 'Хотя бы один перелом есть.' : 'Ни один перелом не доказан.', ok: crit5 === undefined ? null : bp.ud.stat <= crit5 },
   ];
   const X = xs.map((l) => symbol('series', l.t, false));
   const Y = symbol('series', y.t, false);
@@ -435,7 +435,7 @@ function breaks(f: Frame, s: Lines, spec: ModelSpec): TaskOut {
       ...(s.season ? ['Сезонность учтена и одинакова на всех отрезках.'] : []),
     ],
     refs: ['andrews1993', 'bai2003'],
-    calc: sure ? `Найдено переломов: ${Math.max(1, dates.length)}` : 'Перелома не видно',
+    calc: sure ? `Найдено переломов: ${Math.max(1, dates.length)}` : 'Перелом не доказан',
   };
 }
 
