@@ -53,7 +53,7 @@
   --t-20: 1.25rem;
   --t-24: 1.5rem;
   --t-h2: clamp(1.75rem, 1.35rem + 1.5vw, 2.5rem);
-  --t-hero: clamp(2.125rem, 1.05rem + 4.4vw, 4rem);
+  --t-hero: clamp(2.125rem, 1.3rem + 3.3vw, 3.625rem);
 
   --r-s: 10px;
   --r-m: 14px;

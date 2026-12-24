@@ -78,12 +78,10 @@ export const useChecks = () => useFile<Checks>('checks.json');
 /** Маленькие графики на стартовой странице: посчитаны заранее тем же движком. */
 export interface Preview {
   title: string;
-  say?: string;
   spark?: number[][] | number[];
-  bars?: { label: string; value: number; text?: string }[];
-  /** Подписи концов оси */
-  from?: string;
-  to?: string;
+  bars?: { label: string; value: number }[];
   value?: string;
+  /** К чему относится число: «Россия, 2024» */
+  note?: string;
 }
 export const usePreviews = () => useFile<Record<string, Preview>>('previews.json', './');

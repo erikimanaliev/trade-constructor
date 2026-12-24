@@ -1,0 +1,187 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Indicator } from '@/engine/catalog/types';
+import { capital } from '@/engine/format';
+import type { Params, Recipe, View } from '@/engine/recipe';
+import { PRESET } from '@/presets';
+import type { Point } from '@/ui/charts/common';
+import { useBaci, useReporting } from '@/ui/data';
+import { indicator, useOutcome } from '@/ui/engine';
+import { useMedia } from '@/ui/hooks';
+import { Icon } from '@/ui/icons';
+import { Segmented } from '@/ui/Segmented';
+import { mirrorYears, reporters } from '@/ui/view';
+import { Actions } from './build/Actions';
+import { ofIndicator } from './build/address';
+import { Chooser } from './build/Chooser';
+import { ControlRow } from './build/Controls';
+import { useRecipe } from './build/history';
+import { Result } from './build/Result';
+import { ChartStep, Step } from './build/Steps';
+
+const MODES = [
+  { id: 'indicator', label: 'Показатель' },
+  { id: 'formula', label: 'Своя формула' },
+  { id: 'model', label: 'Модель' },
+] as const;
+type Mode = Recipe['mode'];
+/** Режимы, у которых уже есть настройка на экране */
+const READY = MODES.filter((m) => m.id === 'indicator');
+
+/** Ниже этой ширины настройка и результат не помещаются рядом и живут на двух вкладках. */
+const STACKED = '(max-width: 1019px)';
+
+/** За какие годы есть данные у показателя: BACI обновляется раз в год, месячные ряды чаще. */
+function yearsOf(ind: Indicator, baci?: [number, number]): [number, number] {
+  if (ind.id === 'sides' || ind.id === 'mirror-gap') return [2012, ind.defaults.years[1]];
+  if (ind.sources.includes('baci')) return baci ?? [2012, 2024];
+  return ind.defaults.years;
+}
+
+export function Build({ rest }: { rest: string }) {
+  const { recipe, change, undo, redo, canUndo, canRedo, broken } = useRecipe(rest);
+  const live = useOutcome(recipe);
+  const [at, setAt] = useState<Point | null>(null);
+  const stacked = useMedia(STACKED);
+  const [tab, setTab] = useState<'setup' | 'result'>(rest ? 'result' : 'setup');
+  const kept = useRef<Partial<Record<Mode, Recipe>>>({});
+  kept.current[recipe.mode] = recipe;
+
+  const onView = (v: Partial<View>, tag?: string) => change((r) => ({ ...r, view: { ...r.view, ...v } }), tag);
+  const setMode = (mode: Mode) => {
+    if (mode === recipe.mode) return;
+    const old = kept.current[mode];
+    if (old) change(old);
+  };
+
+  useEffect(() => {
+    document.title = live.out ? `${live.out.title} | Конструктор внешней торговли` : 'Конструктор внешней торговли';
+  }, [live.out]);
+
+  // Ctrl+Z и Ctrl+Shift+Z, но не внутри полей ввода: там своя отмена
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.code !== 'KeyZ' || (e.target as HTMLElement).closest('input,textarea')) return;
+      e.preventDefault();
+      if (e.shiftKey) redo();
+      else undo();
+    };
+    addEventListener('keydown', keys);
+    return () => removeEventListener('keydown', keys);
+  }, [undo, redo]);
+
+  const preset = recipe.preset ? PRESET.get(recipe.preset) : undefined;
+  const number = headline(live.out, at);
+  return (
+    <main className="wrap build" data-tab={stacked ? tab : undefined}>
+      <div className="bar">
+        {READY.length > 1 && <Segmented<Mode> label="Что собираем" value={recipe.mode} options={READY} onChange={setMode} />}
+        <Actions recipe={recipe} out={live.out} undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} />
+      </div>
+      {broken && (
+        <p className="broken" role="status">
+          <Icon name="warn" />
+          Такой ссылки нет или она обрезана. Открыт расчёт по умолчанию.
+        </p>
+      )}
+      <div className="panes">
+        <div className="setup" inert={stacked && tab !== 'setup'}>
+          {preset && (
+            <div className="from">
+              <p>{preset.question}</p>
+              <small>{preset.lead}</small>
+            </div>
+          )}
+          {recipe.mode === 'indicator' && <IndicatorSteps recipe={recipe} change={change} live={live} onView={onView} />}
+          {recipe.mode !== 'indicator' && (
+            <>
+              <Step n={1} name="Данные" info={live.error ? undefined : live.out?.steps.data} busy={live.busy} />
+              <Step n={2} name="Отбор" info={live.error ? undefined : live.out?.steps.filter} busy={live.busy} />
+              <Step n={3} name="Расчёт" info={live.error ? undefined : live.out?.steps.calc} busy={live.busy} />
+              <ChartStep recipe={recipe} out={live.error ? null : live.out} busy={live.busy} onView={onView} />
+            </>
+          )}
+        </div>
+        <div className="out" inert={stacked && tab !== 'result'}>
+          <Result recipe={recipe} live={live} at={at} onAt={setAt} onView={onView} onBack={canUndo ? undo : undefined} />
+        </div>
+      </div>
+      {stacked && (
+        <div className="tabs">
+          <Segmented
+            fill
+            label="Что показать"
+            value={tab}
+            onChange={(t) => {
+              setTab(t);
+              scrollTo(0, 0);
+            }}
+            options={[
+              { id: 'setup', label: 'Настройка' },
+              {
+                id: 'result',
+                name: 'Результат',
+                label: (
+                  <>
+                    Результат
+                    {number && tab === 'setup' && <span className="tabs-now">{number}</span>}
+                  </>
+                ),
+              },
+            ]}
+          />
+        </div>
+      )}
+    </main>
+  );
+}
+
+type IndicatorRecipe = Extract<Recipe, { mode: 'indicator' }>;
+
+function IndicatorSteps({ recipe, change, live, onView }: { recipe: IndicatorRecipe; change: ReturnType<typeof useRecipe>['change']; live: ReturnType<typeof useOutcome>; onView(v: Partial<View>, tag?: string): void }) {
+  const ind = indicator(recipe.id)!;
+  const p: Params = { ...ind.defaults, ...recipe.p };
+  const baci = useBaci();
+  const reporting = useReporting();
+  const range = yearsOf(ind, baci?.years);
+  const mirror = useMemo(() => (ind.sources.includes('baci') ? mirrorYears(reporters(recipe), reporting, range[0], range[1]).map((m) => m.year) : []), [ind, recipe, reporting, range]);
+  const set = (patch: Partial<Params>, tag?: string) =>
+    change((r) => (r.mode === 'indicator' ? { ...r, title: undefined, p: { ...ind.defaults, ...r.p, ...patch }, view: 'countries' in patch || 'by' in patch ? { ...r.view, rows: undefined } : r.view } : r), tag);
+  const pick = (id: string) => {
+    const next = ofIndicator(id);
+    if (!next || next.mode !== 'indicator') return;
+    // Страны, годы и товары переносим на новый показатель, если он их принимает
+    const to = indicator(id)!;
+    const c = to.controls.find((x) => x.k === 'countries');
+    const same = to.sources.includes('baci') === ind.sources.includes('baci');
+    const countries = c && c.k === 'countries' && p.countries.length > 0 && p.countries.length <= c.max && (c.unions || !p.countries.some((x) => x.startsWith('u:'))) && c.max > 1 === ind.controls.some((x) => x.k === 'countries' && x.max > 1) ? p.countries : next.p.countries;
+    const products = to.controls.some((x) => x.k === 'products') && p.products?.length ? { products: p.products } : {};
+    change({ ...next, p: same ? { ...next.p, countries, ...products } : next.p });
+  };
+  const rows = (step: 'data' | 'filter' | 'calc') => ind.controls.filter((c) => c.step === step).map((c) => <ControlRow key={c.k} c={c} ind={ind} p={p} set={set} range={range} mirror={mirror} />);
+  const s = live.error ? undefined : live.out?.steps;
+  const calc = rows('calc');
+  return (
+    <>
+      <Chooser now={ind} onPick={pick} />
+      <Step n={1} name="Данные" info={s?.data} busy={live.busy}>
+        {rows('data')}
+      </Step>
+      <Step n={2} name="Отбор" info={s?.filter} busy={live.busy}>
+        {rows('filter')}
+      </Step>
+      <Step n={3} name="Расчёт" info={s?.calc} busy={live.busy}>
+        {calc.length > 0 ? calc : undefined}
+      </Step>
+      <ChartStep recipe={recipe} out={live.error ? null : live.out} busy={live.busy} onView={onView} />
+      <p className="setup-more">
+        {capital(ind.when)} <a href={`#/m/${ind.id}`}>Подробнее о методе</a>
+      </p>
+    </>
+  );
+}
+
+/** Одно число для вкладки «Результат», чтобы видеть его, меняя настройки. */
+function headline(out: ReturnType<typeof useOutcome>['out'], _at: Point | null): string {
+  if (!out?.table?.rows.length) return '';
+  return out.say[0]?.match(/[−-]?\d[\d\s\u00a0]*(?:,\d+)?(?:[\s\u00a0]?%|[\s\u00a0](?:млрд|млн|трлн|тыс\.)[\s\u00a0]?[₽$])?/)?.[0].trim() ?? '';
+}

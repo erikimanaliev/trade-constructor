@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Engine } from '@/engine/api';
+import { DATA } from '@/config';
+import { INDICATOR } from '@/engine/catalog';
+import { connect } from '@/engine/client';
 import type { Explained } from '@/engine/lang/explain';
-import type { Indicator } from '@/engine/catalog/types';
 import type { Outcome } from '@/engine/outcome';
 import type { Recipe } from '@/engine/recipe';
-import { INDICATORS as STUB, stub } from './dev/stub';
 
-export const engine: Engine = stub;
-export const INDICATORS: Indicator[] = STUB;
-export const indicator = (id: string) => INDICATORS.find((i) => i.id === id);
+export const engine = connect(DATA);
+export const indicator = (id: string) => INDICATOR.get(id);
 
 /** Что нужно пересчитать: внешний вид и название на числа не влияют. */
 export const runKey = (r: Recipe) => JSON.stringify(r.mode === 'indicator' ? [r.id, r.p] : r.mode === 'formula' ? r.sheet : r.model);

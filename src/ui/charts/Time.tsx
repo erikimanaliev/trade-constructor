@@ -117,7 +117,7 @@ export function TimeChart({ title, axis, series, unit, kind, log, marks = [], ba
     const tags = loud.map((s) => ({ id: s.id, name: clip(s.label, 168, 13), value: value(s) }));
     const right = names ? Math.ceil(Math.max(...tags.map((t) => textWidth(t.name, 13) + textWidth(t.value, 13, 600)))) + 30 : loud.length === 1 && !stacked ? Math.max(18, Math.ceil(textWidth(tags[0]?.value ?? '', big ? 17 : 14, 600) / 2) + 4) : 10;
     const left = tickWidth(tk.ticks, tk.digits);
-    const topPad = 34;
+    const topPad = marks.length ? 46 : 34;
     const plot = { x0: left, x1: Math.max(left + 40, w - right), y0: topPad, y1: h - 28 };
     const x = (i: number) => (n === 1 ? (plot.x0 + plot.x1) / 2 : plot.x0 + (i * (plot.x1 - plot.x0)) / (n - 1));
     const ys = (log ? scaleLog() : scaleLinear()).domain(tk.domain).range([plot.y1, plot.y0]);
@@ -128,7 +128,7 @@ export function TimeChart({ title, axis, series, unit, kind, log, marks = [], ba
       shape.set(l.s.id, [...axis.labels.map((_, i) => x(i)), ...l.top.map((v) => (ok(v) ? y(v / sc.div) : NaN)), ...l.low.map((v) => (stacked ? (ok(v) ? y(v / sc.div) : NaN) : zero))]);
     }
     return { u, sc, tk, names, tags, plot, x, y, zero, shape, layers, total, loud };
-  }, [axis, series, unit, kind, log, w, h, narrow, stacked, n, big, fonts]);
+  }, [axis, series, unit, kind, log, w, h, narrow, stacked, n, big, fonts, marks.length]);
 
   const { plot, tk, sc, u, shape, loud, layers } = geo;
   const paths = useRef(new Map<string, SVGPathElement>());
@@ -276,8 +276,8 @@ export function TimeChart({ title, axis, series, unit, kind, log, marks = [], ba
               const wide = textWidth(m.label, 13) + 12 < x1 - x0;
               return (
                 <g key={m.from + m.label}>
-                  <rect x={x0} y={plot.y0 - 8} width={x1 - x0} height={plot.y1 - plot.y0 + 8} fill={FOG} />
-                  <text x={wide ? x0 + 8 : x1 > w * 0.6 ? x1 : x0} y={plot.y0 - 15} textAnchor={!wide && x1 > w * 0.6 ? 'end' : 'start'} fill={INK3}>
+                  <rect x={x0} y={plot.y0 - 20} width={x1 - x0} height={plot.y1 - plot.y0 + 20} fill={FOG} />
+                  <text x={wide ? x0 + 8 : x1 > w * 0.6 ? x1 : x0} y={plot.y0 - 27} textAnchor={!wide && x1 > w * 0.6 ? 'end' : 'start'} fill={INK3}>
                     {m.label}
                   </text>
                 </g>

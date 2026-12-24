@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState } from 'react';
-import { plural } from '@/engine/format';
+import { count, plural } from '@/engine/format';
 import { COUNTRIES, FOCUS, GROUPS, type CountryGroup } from '@/engine/refs';
 import { Icon } from '../icons';
 import { countryWord } from '../words';
@@ -16,6 +16,8 @@ interface Props {
   /** Разрешены группы, раскрытые по странам */
   groups?: boolean;
   world?: boolean;
+  /** Можно взять весь список стран сразу */
+  every?: boolean;
   /** Пустой список значит «все»: подпись этого варианта */
   empty?: string;
   only?: string[];
@@ -26,7 +28,7 @@ interface Props {
 const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е').trim();
 
 /** Выбор одной или нескольких стран: группы, соседи и поиск по всему списку. */
-export function Countries({ value, onChange, max, onDone, unions, groups = max > 1, world, empty, only, taken = [] }: Props) {
+export function Countries({ value, onChange, max, onDone, unions, groups = max > 1, world, every, empty, only, taken = [] }: Props) {
   const [q, setQ] = useState('');
   const query = norm(useDeferredValue(q));
   const nav = useArrows();
@@ -39,7 +41,8 @@ export function Countries({ value, onChange, max, onDone, unions, groups = max >
       onChange([t]);
       return onDone();
     }
-    onChange(has.has(t) ? value.filter((x) => x !== t) : [...value, t]);
+    if (t === 'all') return onChange(has.has('all') ? [] : ['all']);
+    onChange(has.has(t) ? value.filter((x) => x !== t) : [...value.filter((x) => x !== 'all'), t]);
   };
 
   const pool = useMemo(() => COUNTRIES.filter((c) => (!only || only.includes(c.i)) && !taken.includes(c.i)), [only, taken]);
@@ -109,6 +112,7 @@ export function Countries({ value, onChange, max, onDone, unions, groups = max >
           </button>
         )}
         {!query && world && line('world', 'Весь мир')}
+        {!query && every && line('all', 'Все страны', count(pool.length, 'страна', 'страны', 'стран'))}
         {(groups || unions) && foundSets.length > 0 && (
           <>
             <div className="list-head">Группы</div>

@@ -83,8 +83,8 @@ function title(f: Frame, spec: ModelSpec): string {
   return `${termLabel(f.kind, spec.cols[0].y)}: ${f.kind === 'panel' ? 'модель по странам' : 'модель по месяцам'}, ${span(f)}`;
 }
 
-/** Самое важное из последнего столбца: событие, союз, расстояние, а для остальных данных первые переменные. */
-const FIRST = ['event', 'eaeu', 'fta', 'dist', 'distw', 'cis', 'exussr'];
+/** Самое важное из последнего столбца: событие, расстояние, союзы, а для остальных данных первые переменные. */
+const FIRST = ['event', 'dist', 'distw', 'eaeu', 'fta', 'cis', 'exussr'];
 
 function headline(cols: FitColumn[], fits: Fitted[], f: Frame): string[] {
   const m = fits[fits.length - 1];

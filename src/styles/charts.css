@@ -1,0 +1,225 @@
+.chart {
+  position: relative;
+  border-radius: 8px;
+}
+.chart:focus-visible {
+  outline-offset: 8px;
+}
+.chart-box {
+  position: relative;
+  width: 100%;
+  touch-action: pan-y;
+}
+.chart-wait {
+  border-radius: 14px;
+  background: var(--fog);
+}
+.chart-note {
+  max-width: 75ch;
+  margin-top: 10px;
+  font-size: var(--t-14);
+  color: var(--ink-3);
+}
+.chart-sub {
+  margin-bottom: 8px;
+  font-size: var(--t-16);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-bottom: 14px;
+  font-size: var(--t-14);
+  line-height: 1.3;
+}
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: opacity 160ms ease;
+}
+.legend li[data-off] {
+  opacity: 0.45;
+}
+.key {
+  flex: none;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+}
+.key-box {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+}
+.tip {
+  position: absolute;
+  z-index: 5;
+  min-width: 150px;
+  max-width: 300px;
+  padding: 10px 13px;
+  border-radius: 13px;
+  background: var(--paper);
+  box-shadow:
+    0 0 0 1px rgb(20 33 27 / 0.07),
+    0 10px 30px -8px rgb(20 33 27 / 0.24);
+  font-size: var(--t-14);
+  line-height: 1.35;
+  pointer-events: none;
+}
+.tip-head {
+  margin-bottom: 4px;
+  font-weight: 500;
+}
+.tip-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 1.5px 0;
+  color: var(--ink-2);
+}
+.tip-row .key {
+  align-self: center;
+}
+.tip-row b {
+  font-weight: 500;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.tip-row > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tip-row[data-on] > span:last-child {
+  font-weight: 500;
+  color: var(--ink);
+}
+.tip-foot {
+  margin-top: 5px;
+  color: var(--ink-3);
+}
+.paths {
+  display: grid;
+  gap: 32px;
+}
+.period {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.period .round {
+  background: var(--fog);
+  color: var(--green);
+}
+.period-now {
+  min-width: 4.4em;
+  font-size: var(--t-20);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.period .range {
+  flex: 1;
+}
+
+/* Таблица ------------------------------------------------------------------ */
+.table-box {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border-radius: 4px;
+}
+.table {
+  width: 100%;
+  font-size: var(--t-15);
+}
+.table th,
+.table td {
+  padding: 0;
+  text-align: right;
+  white-space: nowrap;
+  box-shadow: 0 1px 0 var(--line);
+}
+.table th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 1%;
+  min-width: 150px;
+  max-width: min(300px, 42vw);
+  padding-right: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  background: var(--paper);
+}
+.table tbody th {
+  height: 40px;
+  font-weight: 400;
+}
+.table thead th {
+  height: 38px;
+  font-weight: 500;
+  color: var(--ink-3);
+  font-size: var(--t-14);
+}
+.table thead button {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 36px;
+  padding: 0 2px 0 12px;
+  font-weight: inherit;
+}
+.table thead th:first-child button {
+  padding-left: 0;
+}
+.table thead .icon {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.table thead [aria-sort] .icon {
+  opacity: 1;
+}
+.table td > button {
+  min-width: 100%;
+  min-height: 38px;
+  padding: 0 14px 0 12px;
+  border-radius: 9px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 120ms ease;
+}
+.table td[data-on] > button {
+  background: var(--green);
+  color: #fff;
+}
+.table-cols td,
+.table td .none {
+  padding: 0 14px 0 12px;
+}
+.none {
+  color: var(--ink-3);
+}
+.table-cols thead th button {
+  padding-right: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .table td:not([data-on]) > button:hover {
+    background: var(--mint);
+  }
+  .table thead button:hover .icon {
+    opacity: 0.6;
+  }
+  .table tbody tr:hover th:first-child {
+    color: var(--green-2);
+  }
+}
