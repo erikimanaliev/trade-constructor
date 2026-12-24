@@ -89,7 +89,7 @@ function One({ i }: { i: Indicator }) {
         <Formula f={i.formula} size="l" />
       </div>
       <p>
-        <a className="btn btn-main" href={`#/k/i/${i.id}`}>
+        <a className="btn btn-go" href={`#/k/i/${i.id}`}>
           Посчитать
         </a>
       </p>

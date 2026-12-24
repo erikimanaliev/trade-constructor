@@ -35,8 +35,8 @@ export function Header({ page }: { page: Page }) {
             <span>EN</span>
           </span>
         )}
-        {page !== 'k' && (
-          <a className="btn btn-main btn-small head-go" href="#/k">
+        {page !== 'k' && page !== 'start' && (
+          <a className="btn btn-line btn-small head-go" href="#/k">
             Открыть конструктор
           </a>
         )}

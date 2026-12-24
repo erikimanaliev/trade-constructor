@@ -38,9 +38,11 @@
   --tint-2: color-mix(in srgb, var(--ink) 22%, transparent);
   --tint-line: var(--line-2);
 
-  /* Красный: груз на главной и данные на графике */
   --cargo: #d13a43;
   --neg: var(--ink);
+  /* Главная кнопка, одна на страницу: белый текст на ней 5,2 к 1 */
+  --go: #c8323b;
+  --go-2: #b02831;
 
   --amber: var(--ink-2);
   --amber-ink: var(--ink-2);
@@ -51,7 +53,7 @@
 
   --font: 'Inter Variable', 'Inter Fallback', system-ui, sans-serif;
   --math: 'STIX Two Math', 'Cambria Math', 'Latin Modern Math', math, serif;
-  --mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
   /* Кегли: 13 подписи, 14 мелкий текст, 16 интерфейс, 17 чтение */
   --t-13: 0.8125rem;

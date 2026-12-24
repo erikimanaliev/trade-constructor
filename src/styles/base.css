@@ -54,7 +54,7 @@ h2,
 h3,
 h4 {
   color: var(--ink);
-  font-weight: 800;
+  font-weight: 730;
   text-wrap: balance;
 }
 p {
@@ -62,14 +62,14 @@ p {
 }
 h2 {
   font-size: var(--t-h2);
-  line-height: 0.98;
-  letter-spacing: -0.05em;
-  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: -0.028em;
+  font-weight: 780;
 }
 h3 {
   font-size: var(--t-20);
   line-height: 1.2;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.012em;
 }
 small {
   font-size: var(--t-14);

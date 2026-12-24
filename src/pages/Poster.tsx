@@ -3,85 +3,51 @@ import cargo from '@/assets/cargo.webp';
 import shadow from '@/assets/cargo-shadow.webp';
 import { INDICATORS } from '@/engine/catalog';
 import { plural } from '@/engine/format';
-import { PRESETS } from '@/presets';
-import { useBaci } from '@/ui/data';
 import { calm } from '@/ui/hooks';
-import { Grid, gsap, SplitText, useGSAP } from '@/ui/motion';
+import { Icon } from '@/ui/icons';
+import { gsap, SplitText, useGSAP } from '@/ui/motion';
 
-/** Первый экран как плакат: два слова, сетка и один красный предмет. */
+/** Первый экран: фраза, одна красная кнопка и контейнер, который стоит сам по себе. */
 export function Poster() {
   const root = useRef<HTMLElement>(null);
-  const years = useBaci()?.years ?? [2012, 2024];
 
-  // Одна сцена при открытии: сетка чертится, контейнер въезжает по полу, и верхнее слово встаёт на его крышу.
+  // Спокойная сцена при открытии: строки и кнопка встают на место, контейнер подъезжает справа.
+  // Двигаются только обёртки и прозрачность, поэтому кнопку можно нажать в любой момент.
   useGSAP(
     () => {
       if (calm()) return;
-      const split = (el: string) => SplitText.create(el, { type: 'chars', mask: 'chars', charsClass: 'poster-char' }).chars;
-      const top = split('.poster-a .poster-word');
-      const floor = split('.poster-b .poster-word');
+      const lines = SplitText.create('.poster h1', { type: 'lines' }).lines;
       gsap
-        .timeline({ defaults: { ease: 'expo.out' } })
-        .from('.poster-cols i', { scaleY: 0, duration: 1.1, stagger: 0.025, ease: 'power3.inOut' }, 0)
-        .from('.poster-rows', { clipPath: 'inset(0 100% 0 0)', duration: 1.2, ease: 'power3.inOut' }, 0.05)
-        .from('.cargo-box, .cargo-shadow', { xPercent: 26, duration: 1.4, ease: 'power3.out' }, 0.25)
-        .from('.cargo-box, .cargo-shadow', { opacity: 0, duration: 0.4, ease: 'none' }, 0.25)
-        .from(floor, { yPercent: 105, duration: 1, stagger: 0.028 }, 0.3)
-        .from(top, { yPercent: 105, duration: 1, stagger: 0.028 }, 0.75)
-        .from('.poster-late', { opacity: 0, duration: 0.6, stagger: 0.07, ease: 'power1.out' }, 1);
-
-      // При прокрутке слова расходятся, как створки. Верхнее стоит на грузе и едет вместе с ним
-      const scrub = { trigger: root.current, start: 'top top', end: 'bottom top', scrub: 0.6 };
-      const shift = () => root.current!.clientWidth * 0.05;
-      gsap.to(['.poster-a', '.cargo'], { x: shift, ease: 'none', scrollTrigger: scrub });
-      gsap.to('.poster-b', { x: () => -shift(), ease: 'none', scrollTrigger: scrub });
+        .timeline({ defaults: { ease: 'expo.out', duration: 1.1 } })
+        .from(lines, { y: 34, opacity: 0, stagger: 0.09 }, 0.05)
+        .from('.poster-late', { y: 22, opacity: 0, stagger: 0.1 }, 0.35)
+        .from('.cargo-in', { x: 90, duration: 1.7, ease: 'power3.out' }, 0.1)
+        .from('.cargo-in', { opacity: 0, duration: 0.7, ease: 'power1.out' }, 0.1);
+      // При прокрутке контейнер чуть отстаёт от текста
+      gsap.to('.cargo', { yPercent: 9, ease: 'none', scrollTrigger: { trigger: root.current, start: 'top top', end: 'bottom top', scrub: 0.8 } });
     },
     { scope: root },
   );
 
   return (
     <section ref={root} className="wrap poster">
-      <div className="poster-in">
-        <Grid />
-        <h1 aria-label="Внешняя торговля">
-          <span className="poster-a" aria-hidden="true">
-            <span className="poster-word">внешняя</span>
-          </span>
-          <span className="poster-b" aria-hidden="true">
-            <span className="poster-word">торговля</span>
-          </span>
-        </h1>
-        <div className="cargo" aria-hidden="true">
-          <img className="cargo-shadow" src={shadow} alt="" width={900} height={558} />
-          <img className="cargo-box" src={cargo} alt="" width={900} height={558} fetchPriority="high" />
+      <div className="poster-text">
+        <h1>Посчитайте внешнюю торговлю любой страны</h1>
+        <p className="poster-late">
+          {INDICATORS.length} {plural(INDICATORS.length, 'показатель', 'показателя', 'показателей')} и готовые модели на открытых данных. Без кода, с формулами и источниками.
+        </p>
+        {/* Обёртка: у самой кнопки свой CSS-переход, он спорил бы с GSAP */}
+        <div className="poster-late">
+          <a className="btn btn-go btn-big" href="#/k">
+            Открыть конструктор
+            <Icon name="right" size={22} />
+          </a>
         </div>
-        <ul className="poster-facts">
-          <li className="poster-late">
-            <span>
-              {INDICATORS.length} {plural(INDICATORS.length, 'показатель', 'показателя', 'показателей')}
-            </span>
-          </li>
-          <li className="poster-late">
-            <span>
-              {PRESETS.length} {plural(PRESETS.length, 'готовый расчёт', 'готовых расчёта', 'готовых расчётов')}
-            </span>
-          </li>
-          <li className="poster-late">
-            <span>
-              данные {years[0]}–{years[1]}
-            </span>
-          </li>
-        </ul>
-        <div className="poster-text">
-          <p className="poster-late">
-            <span>Считайте показатели и модели внешней торговли на открытых данных. Без кода, с формулами и источниками.</span>
-          </p>
-          {/* Обёртка: у самой кнопки свой CSS-переход, он спорил бы с GSAP */}
-          <div className="poster-late poster-go">
-            <a className="btn btn-main" href="#/k">
-              Открыть конструктор
-            </a>
-          </div>
+      </div>
+      <div className="cargo" aria-hidden="true">
+        <div className="cargo-in">
+          <img className="cargo-shadow" src={shadow} alt="" width={1500} height={930} />
+          <img src={cargo} alt="" width={1500} height={930} fetchPriority="high" />
         </div>
       </div>
     </section>

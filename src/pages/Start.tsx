@@ -123,7 +123,7 @@ function Live() {
               </div>
             </div>
           )}
-          <a className="btn btn-main" href={addressOf(recipe)}>
+          <a className="btn btn-line" href={addressOf(recipe)}>
             Продолжить в конструкторе
           </a>
         </aside>
@@ -248,7 +248,7 @@ function Origins() {
         Расчёты сверены с исходными файлами и чужими публикациями. <a href="#/check">Таблица сверки</a>
       </p>
       <p className="start-end">
-        <a className="btn btn-main" href="#/k">
+        <a className="btn btn-line" href="#/k">
           Открыть конструктор
           <Icon name="right" size={18} />
         </a>

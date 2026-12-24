@@ -1,5 +1,4 @@
 import '@fontsource-variable/inter/opsz.css';
-import '@fontsource-variable/jetbrains-mono';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/ui.css';

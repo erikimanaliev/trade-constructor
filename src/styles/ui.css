@@ -18,7 +18,7 @@
     background-color 160ms ease,
     color 160ms ease,
     opacity 160ms ease;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.012em;
 }
 .btn-main {
   background: var(--accent);
@@ -233,7 +233,7 @@
   white-space: nowrap;
   color: var(--ink-2);
   transition: color 160ms ease;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.012em;
 }
 .seg[data-fill] button {
   flex: 1 1 0;
@@ -352,7 +352,7 @@
 }
 .list-head {
   padding: 16px 12px 6px;
-  font: 500 var(--t-13) / 1.4 var(--mono);
+  font: 500 var(--t-13) / 1.4 var(--font);
   color: var(--ink-3);
 }
 .list-none {
@@ -455,7 +455,7 @@
 }
 .hint {
   padding: 0 4px;
-  font: 500 var(--t-13) / 1.5 var(--mono);
+  font: 500 var(--t-13) / 1.5 var(--font);
   color: var(--ink-3);
 }
 .hint-icon {
@@ -476,9 +476,9 @@
   gap: 6px;
   padding: 2px 4px 0;
   font-size: 1.75rem;
-  font-weight: 800;
+  font-weight: 730;
   line-height: 1.1;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.012em;
   font-variant-numeric: tabular-nums;
 }
 .years-strip {
@@ -534,8 +534,8 @@
 }
 .number-now {
   font-size: 2.25rem;
-  font-weight: 900;
-  letter-spacing: -0.02em;
+  font-weight: 780;
+  letter-spacing: -0.012em;
   font-variant-numeric: tabular-nums;
 }
 .range {

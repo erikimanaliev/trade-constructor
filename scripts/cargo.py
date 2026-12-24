@@ -1,4 +1,4 @@
-# Рисует контейнер для главной (Blender, пакет bpy). Дальше картинки обрабатывает cargo_out.py.
+# Рисует синий контейнер для главной (Blender, пакет bpy): python scripts/cargo.py <ширина> <сэмплы> <файл> --cam=three [--shadow]. Дальше cargo_out.py.
 import bpy, math, sys
 from mathutils import Vector
 W=int(sys.argv[1]); S=int(sys.argv[2]); OUT=sys.argv[3]
@@ -17,7 +17,7 @@ def mat(n,c,r,m=0,bump=0):
         nt.links.new(t.outputs[0],mr.inputs[0]); nt.links.new(mr.outputs[0],b.inputs['Roughness'])
         b.inputs['Coat Weight'].default_value=.25; b.inputs['Coat Roughness'].default_value=.25
     return x
-RED=mat('red',(.62,.018,.028),.42,0,.12); FR=mat('frame',(.56,.015,.024),.4,0,.08)
+RED=mat('red',(.05,.10,.27),.42,0,.12); FR=mat('frame',(.042,.085,.235),.4,0,.08)
 STEEL=mat('steel',(.62,.6,.58),.32,.9); DARK=mat('dark',(.02,.02,.022),.7)
 def mesh(n,v,f,m,bev=0):
     me=bpy.data.meshes.new(n); me.from_pydata(v,[],f); me.update(); o=bpy.data.objects.new(n,me); sc.collection.objects.link(o); me.materials.append(m)

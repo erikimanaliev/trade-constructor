@@ -1,4 +1,4 @@
-/* Первый экран: плакат. Всё меряется клеткой сетки и кеглем слов, поэтому на любом экране стоит на линиях. */
+/* Первый экран: текст слева, контейнер свободно стоит справа, ничего друг друга не касается. */
 .brand,
 .sentence,
 .big-value,
@@ -11,192 +11,90 @@
   color: var(--ink);
 }
 .poster {
-  container-type: inline-size;
-}
-.poster-in {
-  --n: 12;
-  --gap: 14px;
-  --cell: calc((100cqw - (var(--n) - 1) * var(--gap)) / var(--n));
-  --size: 15.6cqw;
-  /* Строки, на которых стоят слова. Сетка начинается с половины клетки */
-  --top: calc(var(--cell) * 1.5);
-  --floor: calc(var(--cell) * 6.5);
-  --bottom: var(--floor);
-  position: relative;
-  height: calc(var(--cell) * 7.5 + 1px);
-}
-.poster-grid,
-.poster-cols,
-.poster-rows {
-  position: absolute;
-  inset: 0;
-}
-.poster-cols {
   display: grid;
-  grid-template-columns: repeat(var(--n), 1fr);
-  gap: var(--gap);
-}
-.poster-cols i {
-  border-inline: 1px solid var(--line);
-  transform-origin: 50% 0;
-}
-.poster-rows {
-  background: repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px var(--cell));
-}
-.poster-in .poster-rows {
-  top: calc(var(--cell) * 0.5);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  align-items: center;
+  gap: clamp(32px, 6vw, 88px);
+  min-height: min(calc(100svh - var(--head)), 820px);
+  padding-block: 40px 72px;
 }
 .poster h1 {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  font-size: var(--size);
-  font-weight: 900;
-  line-height: 1;
-  letter-spacing: -0.058em;
+  font-size: clamp(2.5rem, 4.6vw, 4.125rem);
+  line-height: 1.1;
 }
-.poster-a,
-.poster-b {
-  position: absolute;
-  white-space: nowrap;
+.poster-text > p {
+  max-width: 28em;
+  margin: clamp(20px, 2.1vw, 30px) 0 clamp(30px, 3.1vw, 44px);
+  font-size: clamp(1.0625rem, 1.4vw, 1.25rem);
+  line-height: 1.5;
 }
-/* Базовая линия букв Inter лежит на 0.862 высоты строки */
-.poster-a {
-  right: 0.03em;
-  top: calc(var(--top) - 0.862em);
-}
-.poster-b {
-  left: -0.02em;
-  top: calc(var(--floor) - 0.862em);
-}
-.poster-word {
-  display: block;
-}
-/* Маска режет буквы по строке, а у «р» есть хвост */
-.poster-char-mask {
-  padding: 0 0.04em 0.2em;
-  margin: 0 -0.04em -0.2em;
-}
-/*
- * Груз стоит между строками: крыша под словом «внешняя», дно на --bottom, правый край по сетке.
- * --x0, --x1, --y0, --y1: где контейнер лежит внутри картинки (доли её ширины и высоты).
- */
+/* Контейнер занимает в картинке 18,1–82,8 % ширины и 20,4–79,3 % высоты: поля вокруг него выносим наружу */
 .cargo {
-  --x0: 0.3360;
-  --x1: 0.6640;
-  --y0: 0.1868;
-  --y1: 0.8183;
-  --iw: calc((var(--bottom) - var(--top)) / ((var(--y1) - var(--y0)) * 0.62));
-  position: absolute;
-  width: var(--iw);
-  right: calc((var(--x1) - 1) * var(--iw));
-  top: calc(var(--top) - var(--y0) * var(--iw) * 0.62);
+  position: relative;
+  aspect-ratio: 0.647 / 0.365;
   pointer-events: none;
 }
+.cargo-in {
+  position: absolute;
+  width: 154.6%;
+  left: -28%;
+  top: -34.6%;
+}
 .cargo img {
+  position: relative;
   display: block;
   width: 100%;
   height: auto;
 }
-.cargo-shadow {
+.cargo .cargo-shadow {
   position: absolute;
   inset: 0;
 }
-.cargo-box {
-  position: relative;
-  z-index: 2;
-}
-.poster-text {
-  position: absolute;
-  z-index: 2;
-  top: calc(var(--cell) * 2.5);
-  left: 0;
-  width: calc(var(--cell) * 7 + var(--gap) * 6);
-  display: grid;
-  gap: clamp(16px, 2.2cqw, 28px);
-  justify-items: start;
-  color: var(--ink);
-  font-size: clamp(1.0625rem, 2.45cqw, 1.9375rem);
-  font-weight: 700;
-  line-height: 1.22;
-  letter-spacing: -0.035em;
-}
-.poster-text p {
-  text-wrap: balance;
-}
-/* Факты в нижнем ряду, каждый на своей линии сетки */
-.poster-facts {
-  position: absolute;
-  top: calc(var(--cell) * 7);
-  left: 0;
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: calc((var(--cell) + var(--gap)) * 3);
-  font: 500 var(--t-14) / 1.3 var(--mono);
-}
-.poster-facts li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 0;
-}
-.poster-facts li::before {
-  content: '';
-  flex: none;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--ink);
-}
-.poster-facts span,
-.poster-text span {
-  background: var(--paper);
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
-  padding-block: 0.1em;
-}
-@media (max-width: 1019px) {
-  .poster-facts {
-    display: none;
-  }
-  .poster-in {
-    height: calc(var(--cell) * 7 + 1px);
-  }
-}
-/* Телефон: груз стоит на слове «торговля», рядом с ним текст, кнопка под словом */
 @media (max-width: 859px) {
-  .poster-in {
-    --n: 6;
-    --gap: 8px;
-    --size: 23cqw;
-    --bottom: calc(var(--floor) - var(--size) * 0.522);
-    height: calc(var(--cell) * 7.5 + 62px);
+  .poster {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 56px;
+    min-height: 0;
+    padding-block: 32px 56px;
   }
-  .poster-cols i:nth-child(n + 7) {
-    display: none;
+  .cargo {
+    width: min(100%, 520px);
+    margin-inline: auto;
   }
-  .poster-grid {
-    bottom: 62px;
+}
+
+/* Главное действие страницы: единственная красная кнопка */
+.btn-go {
+  background: var(--go);
+  color: #fffaf2;
+}
+.btn-go .icon {
+  transition: transform 220ms var(--ease-out);
+}
+.btn-big {
+  min-height: 68px;
+  padding: 0 32px;
+  gap: 14px;
+  border-radius: 34px;
+  font-size: 1.3125rem;
+}
+@media (max-width: 480px) {
+  .btn-big {
+    width: 100%;
+    min-height: 62px;
+    font-size: 1.1875rem;
   }
-  .poster-text {
-    position: static;
-    display: block;
-    font: 500 clamp(0.8125rem, 3.6cqw, 1.25rem) / 1.4 var(--mono);
-    letter-spacing: -0.02em;
-    color: var(--ink-2);
+  .poster-text > div {
+    width: 100%;
   }
-  .poster-text p {
-    position: absolute;
-    z-index: 2;
-    top: calc(var(--top) + 18px);
-    left: 0;
-    width: 43cqw;
-    text-wrap: wrap;
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn-go:hover:not(:disabled) {
+    background: var(--go-2);
   }
-  .poster-go {
-    position: absolute;
-    bottom: 0;
-    left: 0;
+  .btn-go:hover .icon {
+    transform: translateX(4px);
   }
 }
 
@@ -205,14 +103,14 @@
   padding-top: clamp(72px, 9vw, 136px);
 }
 .hero-lead {
-  font: 500 var(--t-14) / 1.5 var(--mono);
+  font: 500 var(--t-14) / 1.5 var(--font);
 }
 .sentence {
   max-width: 21em;
   margin-top: 20px;
-  font-weight: 800;
+  font-weight: 730;
   line-height: 1.42;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.028em;
 }
 /* Овал: здесь можно нажать */
 .word {
@@ -246,7 +144,7 @@
   font-size: var(--t-20);
   font-weight: 600;
   line-height: 1.35;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.012em;
 }
 @media (min-width: 1020px) {
   .hero-body {
@@ -265,58 +163,24 @@
 }
 .big-value {
   font-size: clamp(4rem, 2.4rem + 6.6vw, 8.5rem);
-  font-weight: 900;
+  font-weight: 780;
   line-height: 0.95;
-  letter-spacing: -0.052em;
+  letter-spacing: -0.028em;
   white-space: nowrap;
 }
 .big-when {
-  font: 500 var(--t-14) / 1.4 var(--mono);
+  font: 500 var(--t-14) / 1.4 var(--font);
 }
 
-/* Название страницы: слово стоит на второй линии сетки */
+/* Название страницы */
 .title {
-  container-type: inline-size;
-}
-.title-in {
-  --n: 12;
-  --gap: 14px;
-  --cell: calc((100cqw - (var(--n) - 1) * var(--gap)) / var(--n));
-  --size: min(12cqw, 172cqw / var(--len));
-  position: relative;
-  height: calc(var(--cell) * 2.5);
-}
-.title-word {
-  position: absolute;
-  left: -0.03em;
-  top: calc(var(--cell) * 2 - 0.862em);
-  font-size: var(--size);
-  font-weight: 900;
-  line-height: 1;
-  letter-spacing: -0.055em;
-  white-space: nowrap;
-  text-transform: lowercase;
+  font-size: clamp(2.5rem, 4.6vw, 4.125rem);
+  line-height: 1.1;
 }
 .title + .lead,
 .title + .prose > .lead {
-  max-width: 44rem;
-  margin-top: 28px;
+  max-width: 42rem;
+  margin-top: 22px;
   font-size: var(--t-20);
-  font-weight: 600;
-  line-height: 1.4;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-}
-/* Запас маски: у букв есть хвосты и крышки */
-.rise-mask {
-  padding: 0.06em 0 0.22em;
-  margin: -0.06em 0 -0.22em;
-}
-@media (max-width: 859px) {
-  .title-in {
-    --n: 6;
-    --gap: 8px;
-    --size: min(17cqw, 172cqw / var(--len));
-    height: calc(var(--cell) * 2.5);
-  }
+  line-height: 1.5;
 }
