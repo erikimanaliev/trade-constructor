@@ -1,8 +1,8 @@
 {
  "version": "202601",
- "tag": "baci-202601",
- "asset": "baci-202601.tar",
- "sha256": "a80ff65f97551ae559ecf999d1303109fd23f3231c5751fc16c8975d4e38300e",
+ "tag": "baci-202601-2",
+ "asset": "baci-202601-2.tar",
+ "sha256": "bcf9c505c3996739cc1f05887dffba47628ad5d31a7318004e4e836a85d39daf",
  "bytes": 188999680,
  "built": "2026-12-24"
 }
