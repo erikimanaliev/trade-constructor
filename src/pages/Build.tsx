@@ -3,9 +3,10 @@ import type { Indicator } from '@/engine/catalog/types';
 import { capital } from '@/engine/format';
 import type { Params, Recipe, View } from '@/engine/recipe';
 import { PRESET } from '@/presets';
+import { EXAMPLES } from '@/presets/formulas';
 import type { Point } from '@/ui/charts/common';
 import { useBaci, useReporting } from '@/ui/data';
-import { indicator, useOutcome } from '@/ui/engine';
+import { indicator, runKey, useOutcome } from '@/ui/engine';
 import { useMedia } from '@/ui/hooks';
 import { Icon } from '@/ui/icons';
 import { Segmented } from '@/ui/Segmented';
@@ -14,7 +15,9 @@ import { Actions } from './build/Actions';
 import { ofIndicator } from './build/address';
 import { Chooser } from './build/Chooser';
 import { ControlRow } from './build/Controls';
+import { FormulaSteps } from './build/FormulaSteps';
 import { useRecipe } from './build/history';
+import { ModelSteps } from './build/ModelSteps';
 import { Result } from './build/Result';
 import { ChartStep, Step } from './build/Steps';
 
@@ -24,8 +27,6 @@ const MODES = [
   { id: 'model', label: 'Модель' },
 ] as const;
 type Mode = Recipe['mode'];
-/** Режимы, у которых уже есть настройка на экране */
-const READY = MODES.filter((m) => m.id === 'indicator');
 
 /** Ниже этой ширины настройка и результат не помещаются рядом и живут на двух вкладках. */
 const STACKED = '(max-width: 1019px)';
@@ -39,18 +40,32 @@ function yearsOf(ind: Indicator, baci?: [number, number]): [number, number] {
 
 export function Build({ rest }: { rest: string }) {
   const { recipe, change, undo, redo, canUndo, canRedo, broken } = useRecipe(rest);
-  const live = useOutcome(recipe);
+  // Формулу набирают по буквам: считаем, когда рука остановилась
+  const live = useOutcome(recipe, recipe.mode === 'formula' ? 220 : 0);
   const [at, setAt] = useState<Point | null>(null);
   const stacked = useMedia(STACKED);
   const [tab, setTab] = useState<'setup' | 'result'>(rest ? 'result' : 'setup');
   const kept = useRef<Partial<Record<Mode, Recipe>>>({});
   kept.current[recipe.mode] = recipe;
+  /** Каким был показатель, когда из него ушли в формулу: если он не менялся, вернём прежнюю формулу */
+  const left = useRef('');
 
   const onView = (v: Partial<View>, tag?: string) => change((r) => ({ ...r, view: { ...r.view, ...v } }), tag);
   const setMode = (mode: Mode) => {
     if (mode === recipe.mode) return;
     const old = kept.current[mode];
-    if (old) change(old);
+    if (mode === 'formula' && recipe.mode === 'indicator') {
+      const key = runKey(recipe);
+      const ind = indicator(recipe.id)!;
+      const sheet = ind.sheet?.({ ...ind.defaults, ...recipe.p });
+      const same = old && left.current === key;
+      left.current = key;
+      if (!same && sheet) return change({ v: 1, mode, sheet, view: recipe.view });
+    }
+    if (old) return change(old);
+    if (mode === 'formula') change(EXAMPLES[0].recipe);
+    else if (mode === 'model') change(PRESET.get('gravity')!.recipe);
+    else change(ofIndicator('share')!);
   };
 
   useEffect(() => {
@@ -74,7 +89,7 @@ export function Build({ rest }: { rest: string }) {
   return (
     <main className="wrap build" data-tab={stacked ? tab : undefined}>
       <div className="bar">
-        {READY.length > 1 && <Segmented<Mode> label="Что собираем" value={recipe.mode} options={READY} onChange={setMode} />}
+        <Segmented<Mode> label="Что собираем" value={recipe.mode} options={[...MODES]} onChange={setMode} />
         <Actions recipe={recipe} out={live.out} undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} />
       </div>
       {broken && (
@@ -92,14 +107,8 @@ export function Build({ rest }: { rest: string }) {
             </div>
           )}
           {recipe.mode === 'indicator' && <IndicatorSteps recipe={recipe} change={change} live={live} onView={onView} />}
-          {recipe.mode !== 'indicator' && (
-            <>
-              <Step n={1} name="Данные" info={live.error ? undefined : live.out?.steps.data} busy={live.busy} />
-              <Step n={2} name="Отбор" info={live.error ? undefined : live.out?.steps.filter} busy={live.busy} />
-              <Step n={3} name="Расчёт" info={live.error ? undefined : live.out?.steps.calc} busy={live.busy} />
-              <ChartStep recipe={recipe} out={live.error ? null : live.out} busy={live.busy} onView={onView} />
-            </>
-          )}
+          {recipe.mode === 'formula' && <FormulaSteps recipe={recipe} change={change} live={live} onView={onView} />}
+          {recipe.mode === 'model' && <ModelSteps recipe={recipe} change={change} live={live} onView={onView} />}
         </div>
         <div className="out" inert={stacked && tab !== 'result'}>
           <Result recipe={recipe} live={live} at={at} onAt={setAt} onView={onView} onBack={canUndo ? undo : undefined} />

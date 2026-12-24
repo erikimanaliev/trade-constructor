@@ -79,3 +79,6 @@ export const BY: Record<'total' | 'partner' | 'product', { n: string; what: stri
 
 /** Большие количества словами: «12,4 тыс. записей» */
 export const records = (n: number) => (n >= 1e6 ? `${fmt(n / 1e6, 1)} млн записей` : n >= 1e5 ? `${fmt(n / 1e3, 0)} тыс. записей` : count(n, 'запись', 'записи', 'записей'));
+
+/** Для поиска: без регистра и без разницы между е и ё */
+export const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е');

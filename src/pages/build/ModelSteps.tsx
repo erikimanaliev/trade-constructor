@@ -1,0 +1,473 @@
+import { useRef, useState } from 'react';
+import { capital, fmt } from '@/engine/format';
+import { FE_NAME, METHOD, SE_NAME } from '@/engine/model/estimate';
+import { low, sameTerm, termLabel } from '@/engine/model/terms';
+import type { DataKind, Variable } from '@/engine/model/types';
+import { variable, VARS } from '@/engine/model/vars';
+import type { FeKey, Method, ModelColumn, ModelSpec, Recipe, Sample, SeKind, Term, View } from '@/engine/recipe';
+import { BROADS, productLabel } from '@/engine/refs';
+import { PRESET } from '@/presets';
+import { useBaci } from '@/ui/data';
+import type { Live } from '@/ui/engine';
+import { Icon } from '@/ui/icons';
+import { Panel } from '@/ui/Panel';
+import { Catalog } from '@/ui/pick/Catalog';
+import { Countries } from '@/ui/pick/Countries';
+import { List } from '@/ui/pick/List';
+import { NumberPick } from '@/ui/pick/Number';
+import { Years } from '@/ui/pick/Years';
+import { Segmented } from '@/ui/Segmented';
+import { Setting } from '@/ui/Setting';
+import { countriesWord, yearsWord } from '@/ui/words';
+import { Title } from './FormulaSteps';
+import type { useRecipe } from './history';
+import { ChartStep, Step } from './Steps';
+
+type ModelRecipe = Extract<Recipe, { mode: 'model' }>;
+type Event = NonNullable<ModelSpec['event']>;
+
+const KINDS: { id: DataKind; label: string; what: string; start: string }[] = [
+  { id: 'pairs', label: 'Пары стран по годам', what: 'Гравитационная модель: торговля каждой страны с каждой, расстояния, соглашения, события', start: 'gravity' },
+  { id: 'panel', label: 'Страны по годам', what: 'До 200 стран: рост, открытость, структура торговли, институты', start: 'openness-growth' },
+  { id: 'series', label: 'Россия по месяцам', what: 'Экспорт, импорт, курсы, ставка, нефть и валюта расчётов с 2012 года', start: 'ruble-and-imports' },
+];
+
+const METHODS: Record<DataKind, Method[]> = { pairs: ['ols', 'ppml'], panel: ['ols', 'ppml'], series: ['ols'] };
+const METHOD_WHAT: Partial<Record<Method, string>> = {
+  ols: 'Обычная линейная регрессия',
+  ppml: 'Пуассоновская регрессия: видит нулевую торговлю и устойчива к разному разбросу. Стандарт для гравитации',
+};
+const FE: Record<DataKind, { id: FeKey; what: string }[]> = {
+  pairs: [
+    { id: 'i', what: 'Всё, что постоянно у продавца' },
+    { id: 'j', what: 'Всё, что постоянно у покупателя' },
+    { id: 't', what: 'Общие для всех изменения года' },
+    { id: 'it', what: 'Всё о продавце в каждом году: ВВП, цены, кризисы' },
+    { id: 'jt', what: 'Всё о покупателе в каждом году' },
+    { id: 'ij', what: 'Всё, что постоянно у пары: расстояние, язык, граница' },
+  ],
+  panel: [
+    { id: 'c', what: 'Всё, что постоянно у страны: география, история' },
+    { id: 't', what: 'Общие для всех изменения года' },
+  ],
+  series: [],
+};
+const CLUSTERS: Record<DataKind, FeKey[][]> = { pairs: [['ij'], ['i', 'j'], ['i'], ['j']], panel: [['c']], series: [] };
+const SE_WHAT: Record<SeKind, string> = {
+  classic: 'Верны, только если разброс у всех наблюдений одинаков',
+  hc1: 'Поправка на то, что у крупных стран разброс другой',
+  hc3: 'Осторожнее на малых выборках',
+  cluster: 'Наблюдения внутри группы могут быть связаны как угодно',
+  hac: 'Учитывают связь соседних месяцев',
+  dk: 'Учитывают общие шоки для всех стран и связь соседних лет',
+};
+
+const big = capital;
+const isBase = (t: Term) => !t.ln && !t.sq && !t.d && !t.lag && !t.by;
+
+/** Преобразование словами: «ln, 1 г. назад». */
+function changed(t: Term, data: DataKind): string {
+  const out = [t.ln && 'ln', t.sq && 'в квадрате', t.d && 'изменение', t.lag && `${t.lag} ${data === 'series' ? 'мес.' : 'г.'} назад`, t.by && `× ${low(termLabel(data, t.by))}`].filter(Boolean);
+  return out.length ? out.join(', ') : 'как есть';
+}
+
+/** Не даёт собрать то, что посчитать нельзя: при смене метода и данных лишнее исправляется само. */
+export function tidy(c: ModelColumn, data: DataKind): ModelColumn {
+  const out = { ...c };
+  if (!METHODS[data].includes(out.method)) out.method = 'ols';
+  out.fe = out.fe.filter((k) => FE[data].some((f) => f.id === k));
+  // Эффекты «страна-год» уже содержат эффекты страны и года
+  if (out.fe.includes('it')) out.fe = out.fe.filter((k) => k !== 'i');
+  if (out.fe.includes('jt')) out.fe = out.fe.filter((k) => k !== 'j');
+  if (out.fe.includes('it') || out.fe.includes('jt')) out.fe = out.fe.filter((k) => k !== 't');
+  const ok = errorsFor(out, data);
+  if (!ok.includes(out.se)) out.se = data === 'series' ? 'hac' : data === 'panel' ? 'cluster' : 'hc1';
+  if (out.se !== 'cluster') delete out.cluster;
+  if (out.method === 'ppml' && out.y.ln) out.y = { ...out.y, ln: undefined };
+  if (data === 'pairs' && out.method === 'ols' && out.y.v === 'v' && !out.y.ln) out.y = { ...out.y, ln: true };
+  return out;
+}
+
+function errorsFor(c: ModelColumn, data: DataKind): SeKind[] {
+  if (data === 'series') return ['hac', 'hc1', 'hc3', 'classic'];
+  const base: SeKind[] = c.method === 'ppml' ? ['hc1', 'cluster'] : ['hc1', 'cluster', ...(c.fe.length < 2 ? (['hc3'] as const) : []), 'classic'];
+  return data === 'panel' && c.method === 'ols' ? [...base, 'dk'] : base;
+}
+
+const EVENTS: Record<DataKind, Event> = {
+  pairs: { year: 2022, from: ['CHN'], to: ['g:cis'], label: 'Китай в СНГ после 2022 года' },
+  panel: { year: 2022, countries: ['g:cis'], label: 'СНГ после 2022 года' },
+  series: { year: 2022, month: 3, label: 'После февраля 2022 года' },
+};
+
+export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelRecipe; change: ReturnType<typeof useRecipe>['change']; live: Live; onView(v: Partial<View>, tag?: string): void }) {
+  const { model } = recipe;
+  const { data } = model;
+  const baci = useBaci()?.years ?? [2012, 2024];
+  const [at, setAt] = useState(model.cols.length - 1);
+  const k = Math.min(at, model.cols.length - 1);
+  const col = model.cols[k];
+  const now = new Date().getFullYear();
+  const range: [number, number] = data === 'pairs' ? [baci[0], baci[1]] : data === 'panel' ? [1991, now - 1] : [2012, now];
+
+  const set = (patch: Partial<ModelSpec>, tag?: string) => change((r) => (r.mode === 'model' ? { ...r, model: { ...r.model, ...patch } } : r), tag);
+  const sample = (patch: Partial<Sample>, tag?: string) => set({ sample: { ...model.sample, ...patch } }, tag);
+  const setCol = (patch: Partial<ModelColumn>, tag?: string) => {
+    const next = tidy({ ...col, ...patch }, data);
+    const uses = [next.y, ...next.x].some((t) => t.v === 'event' || t.by?.v === 'event');
+    set({ cols: model.cols.map((c, i) => (i === k ? next : c)), ...(uses && !model.event ? { event: EVENTS[data] } : {}) }, tag);
+  };
+  const names = model.event ? { event: model.event.label } : undefined;
+  const s = live.error ? undefined : live.out?.steps;
+  const usesEvent = model.cols.some((c) => c.x.some((t) => t.v === 'event' || t.by?.v === 'event'));
+  const many = model.sample.years[1] > model.sample.years[0];
+  return (
+    <>
+      <Step n={1} name="Данные" info={s?.data} busy={live.busy}>
+        <Setting label="Набор" value={KINDS.find((x) => x.id === data)!.label}>
+          {(close) => (
+            <List<DataKind>
+              label="Набор данных"
+              value={data}
+              options={KINDS}
+              onPick={(id) => {
+                close();
+                if (id === data) return;
+                const start = PRESET.get(KINDS.find((x) => x.id === id)!.start)!.recipe;
+                setAt(9);
+                change({ ...start, title: undefined, preset: undefined });
+              }}
+            />
+          )}
+        </Setting>
+        <Setting label="Годы" value={yearsWord(model.sample.years)} width={380}>
+          {() => <Years value={model.sample.years} range={range} onChange={(years) => sample({ years }, 'years')} />}
+        </Setting>
+      </Step>
+      <Step n={2} name="Отбор" info={s?.filter} busy={live.busy}>
+        {data === 'pairs' && (
+          <>
+            <Setting label="Экспортёры" value={big(countriesWord(model.sample.from ?? [], 'n', 'все'))}>
+              {(close) => <Countries max={60} empty="Все страны мира" value={model.sample.from ?? []} onChange={(from) => sample({ from: from.length ? from : undefined })} onDone={close} />}
+            </Setting>
+            <Setting label="Импортёры" value={big(countriesWord(model.sample.to ?? [], 'n', 'все'))}>
+              {(close) => <Countries max={60} empty="Все страны мира" value={model.sample.to ?? []} onChange={(to) => sample({ to: to.length ? to : undefined })} onDone={close} />}
+            </Setting>
+            <Setting label="Товары" value={model.sample.goods?.length ? `${productLabel(model.sample.goods[0])}${model.sample.goods.length > 1 ? ` и ещё ${model.sample.goods.length - 1}` : ''}` : 'Все'}>
+              {() => (
+                <Many
+                  label="Группы товаров"
+                  all="Все товары"
+                  value={model.sample.goods ?? []}
+                  options={BROADS.map((b) => ({ id: `b:${b.id}`, label: b.name }))}
+                  onChange={(goods) => sample({ goods: goods.length ? goods : undefined })}
+                />
+              )}
+            </Setting>
+          </>
+        )}
+        {data === 'panel' && (
+          <Setting label="Страны" value={big(countriesWord(model.sample.countries ?? [], 'n', 'все'))}>
+            {(close) => <Countries max={120} empty="Все страны мира" value={model.sample.countries ?? []} onChange={(countries) => sample({ countries: countries.length ? countries : undefined })} onDone={close} />}
+          </Setting>
+        )}
+        {data !== 'series' && (
+          <Setting label="Размер стран" value={model.sample.minPop ? `От ${fmt(model.sample.minPop, 1)} млн жителей` : 'Любой'}>
+            {() => <NumberPick label="Не меньше стольких миллионов жителей" value={model.sample.minPop ?? 0} min={0} max={50} hint="Карликовые страны часто искажают модель: у них мало товаров и много пропусков. Обычно берут от 1 млн." onChange={(v) => sample({ minPop: v || undefined }, 'pop')} />}
+          </Setting>
+        )}
+      </Step>
+      <Step n={3} name="Модель" info={s?.calc} busy={live.busy}>
+        <div className="cols">
+          {model.cols.length > 1 && <Segmented size="s" label="Столбец таблицы" value={String(k)} options={model.cols.map((c, i) => ({ id: String(i), label: `(${i + 1})`, name: `Столбец ${i + 1}${c.name ? `, ${c.name}` : ''}` }))} onChange={(v) => setAt(Number(v))} />}
+          {model.cols.length < 6 && (
+            <button
+              type="button"
+              className="cols-add"
+              onClick={() => {
+                set({ cols: [...model.cols, { ...col, name: undefined }] });
+                setAt(model.cols.length);
+              }}
+            >
+              <Icon name="plus" size={16} />
+              {model.cols.length > 1 ? 'Столбец' : 'Сравнить с другой моделью'}
+            </button>
+          )}
+        </div>
+        <TermRow label="Объясняем" t={col.y} data={data} many={many} outcome method={col.method} onChange={(y) => setCol({ y })} names={names} />
+        <div className="terms">
+          <p className="terms-name">Чем объясняем</p>
+          {col.x.map((t, i) => (
+            <TermRow
+              key={`${t.v}${i}`}
+              t={t}
+              data={data}
+              many={many}
+              names={names}
+              onChange={(n) => setCol({ x: col.x.map((o, j) => (j === i ? n : o)) }, `x${i}`)}
+              onTwin={(n) => setCol({ x: [...col.x.slice(0, i + 1), n, ...col.x.slice(i + 1)] })}
+              onRemove={col.x.length > 1 ? () => setCol({ x: col.x.filter((_, j) => j !== i) }) : undefined}
+            />
+          ))}
+          <AddTerm data={data} used={col.x} y={col.y} onAdd={(t) => setCol({ x: [...col.x, t] })} />
+        </div>
+        {METHODS[data].length > 1 && (
+          <Setting label="Метод" value={METHOD[col.method]}>
+            {(close) => <List<Method> label="Метод оценки" value={col.method} options={METHODS[data].map((id) => ({ id, label: METHOD[id], what: METHOD_WHAT[id] }))} onPick={(method) => (setCol({ method }), close())} />}
+          </Setting>
+        )}
+        {FE[data].length > 0 && (
+          <Setting label="Эффекты" title="Фиксированные эффекты" value={col.fe.length ? big(col.fe.map((f) => FE_NAME[data][f]).join(', ')) : 'Без них'} width={420}>
+            {() => (
+              <Many
+                label="Фиксированные эффекты"
+                all="Без эффектов"
+                value={col.fe}
+                options={FE[data].filter((f) => many || !['it', 'jt', 'ij', 't'].includes(f.id)).map((f) => ({ id: f.id, label: big(FE_NAME[data][f.id]!), what: f.what }))}
+                onChange={(fe) => setCol({ fe: fe as FeKey[] })}
+              />
+            )}
+          </Setting>
+        )}
+        <Setting label="Ошибки" title="Стандартные ошибки" value={col.se === 'cluster' ? `Группы: ${(col.cluster ?? CLUSTERS[data][0]).map((c) => FE_NAME[data][c]).join(' и ')}` : big(SE_NAME[col.se])} width={420}>
+          {(close) => (
+            <List
+              label="Стандартные ошибки"
+              value={col.se === 'cluster' ? `cluster:${(col.cluster ?? CLUSTERS[data][0]).join('+')}` : col.se}
+              options={errorsFor(col, data).flatMap((id) =>
+                id === 'cluster'
+                  ? CLUSTERS[data].filter((c) => many || !c.includes('ij')).map((c) => ({ id: `cluster:${c.join('+')}`, label: `Группы: ${c.map((x) => FE_NAME[data][x]).join(' и ')}`, what: SE_WHAT.cluster }))
+                  : [{ id: id as string, label: big(SE_NAME[id]), what: SE_WHAT[id] }],
+              )}
+              onPick={(id) => {
+                const [se, by] = id.split(':');
+                setCol({ se: se as SeKind, cluster: by ? (by.split('+') as FeKey[]) : undefined });
+                close();
+              }}
+            />
+          )}
+        </Setting>
+        {usesEvent && model.event && <EventRow data={data} e={model.event} range={range} onChange={(event, tag) => set({ event }, tag)} />}
+        {model.cols.length > 1 && (
+          <button
+            type="button"
+            className="block-off"
+            onClick={() => {
+              set({ cols: model.cols.filter((_, i) => i !== k) });
+              setAt(Math.max(0, k - 1));
+            }}
+          >
+            <Icon name="trash" size={18} />
+            Убрать столбец ({k + 1})
+          </button>
+        )}
+      </Step>
+      <ChartStep recipe={recipe} out={live.error ? null : live.out} busy={live.busy} onView={onView}>
+        {data === 'pairs' && (
+          <Setting label="Факт против модели" value={big(countriesWord(model.focus ?? [], 'n', 'СНГ и Китай'))}>
+            {(close) => <Countries max={20} empty="СНГ и Китай" value={model.focus ?? []} onChange={(focus) => set({ focus: focus.length ? focus : undefined })} onDone={close} />}
+          </Setting>
+        )}
+        <Title recipe={recipe} change={change} />
+      </ChartStep>
+      <p className="setup-more">Каждый столбец таблицы это отдельная модель на тех же данных. Меняйте в них по одному условию и смотрите, держится ли вывод.</p>
+    </>
+  );
+}
+
+/** Несколько вариантов сразу: эффекты, группы товаров. */
+function Many({ value, options, onChange, label, all }: { value: string[]; options: { id: string; label: string; what?: string }[]; onChange(v: string[]): void; label: string; all: string }) {
+  return (
+    <div className="list" role="listbox" aria-label={label} aria-multiselectable="true">
+      <button type="button" role="option" className="row" aria-selected={!value.length} onClick={() => onChange([])}>
+        <span className="row-text">
+          <span>{all}</span>
+        </span>
+        <Icon name="check" className="row-check" />
+      </button>
+      {options.map((o) => {
+        const on = value.includes(o.id);
+        return (
+          <button key={o.id} type="button" role="option" className="row" aria-selected={on} onClick={() => onChange(on ? value.filter((v) => v !== o.id) : [...value, o.id])}>
+            <span className="row-text">
+              <span>{o.label}</span>
+              {o.what && <small>{o.what}</small>}
+            </span>
+            <Icon name="check" className="row-check" />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Toggle({ on, label, what, onChange }: { on: boolean; label: string; what: string; onChange(v: boolean): void }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} className="row toggle" onClick={() => onChange(!on)}>
+      <span className="row-text">
+        <span>{label}</span>
+        <small>{what}</small>
+      </span>
+      <i aria-hidden="true" />
+    </button>
+  );
+}
+
+const entry = (v: Variable) => ({ id: v.id, label: v.label, what: v.what, group: v.group, more: v.code });
+
+/** Одна переменная: что это и в каком виде входит в модель. */
+function TermRow({
+  label,
+  t,
+  data,
+  many,
+  outcome,
+  method,
+  names,
+  onChange,
+  onTwin,
+  onRemove,
+}: {
+  label?: string;
+  t: Term;
+  data: DataKind;
+  many: boolean;
+  outcome?: boolean;
+  method?: Method;
+  names?: Record<string, string>;
+  onChange(t: Term): void;
+  onTwin?: (t: Term) => void;
+  onRemove?: () => void;
+}) {
+  const v = variable(data, t.v);
+  const [swap, setSwap] = useState(false);
+  const step = data === 'series' ? 'месяц' : 'год';
+  const time = !v.fixed && (many || data !== 'pairs') && !['season', 'trend', 'event'].includes(t.v);
+  const list = VARS[data].filter((x) => (outcome ? x.outcome : x.id !== 'v' || data !== 'pairs'));
+  const clean = (o: Term): Term => Object.fromEntries(Object.entries(o).filter(([, x]) => x)) as unknown as Term;
+  return (
+    <Setting label={label ?? names?.[t.v] ?? v.label} value={label ? termLabel(data, t, names) : isBase(t) && (v.dummy || !v.log) ? '' : changed(t, data)} title={names?.[t.v] ?? v.label} width={420}>
+      {(close) =>
+        swap ? (
+          <Catalog
+            now={t.v}
+            label="Переменные"
+            hint="Например: ВВП, расстояние, курс"
+            items={list.map(entry)}
+            onPick={(id) => {
+              const n = variable(data, id);
+              onChange(n.log && method !== 'ppml' ? { v: id, ln: true } : { v: id });
+              setSwap(false);
+              close();
+            }}
+          />
+        ) : (
+          <div className="term">
+            <p className="hint">{v.what}</p>
+            {list.length > 1 && (
+              <button type="button" className="btn btn-soft btn-small" onClick={() => setSwap(true)}>
+                Заменить переменную
+              </button>
+            )}
+            {!v.dummy && v.log && t.v !== 'season' && !(outcome && method === 'ppml') && !(outcome && data === 'pairs') && (
+              <Toggle on={!!t.ln} label="Логарифм" what="Коэффициент читается в процентах, крупные страны не перетягивают результат" onChange={(ln) => onChange(clean({ ...t, ln }))} />
+            )}
+            {time && <Toggle on={!!t.d} label={`Изменение за ${step}`} what="Убирает общий рост рядов, из-за которого связь кажется сильнее" onChange={(d) => onChange(clean({ ...t, d }))} />}
+            {time && !outcome && (
+              <div className="term-lag">
+                <span>{data === 'series' ? 'Сдвиг назад, месяцев' : 'Сдвиг назад, лет'}</span>
+                <span className="term-step">
+                  <button type="button" className="round" aria-label="Меньше" disabled={!t.lag} onClick={() => onChange(clean({ ...t, lag: (t.lag ?? 0) - 1 }))}>
+                    <Icon name="minus" />
+                  </button>
+                  <output>{t.lag ?? 0}</output>
+                  <button type="button" className="round" aria-label="Больше" disabled={(t.lag ?? 0) >= (data === 'series' ? 12 : 5)} onClick={() => onChange(clean({ ...t, lag: (t.lag ?? 0) + 1 }))}>
+                    <Icon name="plus" />
+                  </button>
+                </span>
+              </div>
+            )}
+            {onTwin && !v.dummy && !t.sq && !['season', 'trend'].includes(t.v) && (
+              <button type="button" className="btn btn-soft btn-small" onClick={() => (onTwin(clean({ ...t, sq: true })), close())}>
+                Добавить квадрат
+              </button>
+            )}
+            {onRemove && (
+              <button type="button" className="block-off" onClick={() => (close(), onRemove())}>
+                <Icon name="trash" size={18} />
+                Убрать из модели
+              </button>
+            )}
+          </div>
+        )
+      }
+    </Setting>
+  );
+}
+
+function AddTerm({ data, used, y, onAdd }: { data: DataKind; used: Term[]; y: Term; onAdd(t: Term): void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const start = (id: string): Term => (variable(data, id).log ? { v: id, ln: true } : { v: id });
+  return (
+    <>
+      <button ref={ref} type="button" className="add" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name="plus" />
+        Добавить переменную
+      </button>
+      <Panel open={open} onClose={() => setOpen(false)} anchor={ref} title="Переменная" width={440}>
+        <Catalog
+          now={used.map((t) => t.v)}
+          label="Переменные"
+          hint="Например: ВВП, расстояние, курс"
+          items={VARS[data].filter((v) => v.id !== 'v' || data !== 'pairs').map((v) => ({ ...entry(v), off: used.some((t) => sameTerm(t, start(v.id))) ? 'Уже в модели' : v.id === y.v ? 'Её мы объясняем' : undefined }))}
+          onPick={(id) => {
+            setOpen(false);
+            onAdd(start(id));
+          }}
+        />
+      </Panel>
+    </>
+  );
+}
+
+const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+
+/** Событие: когда началось и кого коснулось. */
+function EventRow({ data, e, range, onChange }: { data: DataKind; e: Event; range: [number, number]; onChange(e: Event, tag?: string): void }) {
+  return (
+    <div className="terms">
+      <p className="terms-name">Событие</p>
+      <Setting label="С какого года" value={String(e.year)} width={380}>
+        {() => <Years single value={[e.year, e.year]} range={range} onChange={([year]) => onChange({ ...e, year }, 'event')} />}
+      </Setting>
+      {data === 'series' && (
+        <Setting label="С месяца" value={MONTHS[(e.month ?? 1) - 1]}>
+          {(close) => <List label="Месяц" value={String(e.month ?? 1)} options={MONTHS.map((label, i) => ({ id: String(i + 1), label }))} onPick={(m) => (onChange({ ...e, month: Number(m) }), close())} />}
+        </Setting>
+      )}
+      {data === 'pairs' && (
+        <>
+          <Setting label="Экспортёры" value={big(countriesWord(e.from ?? [], 'n', 'все'))}>
+            {(close) => <Countries max={40} empty="Все страны" value={e.from ?? []} onChange={(from) => onChange({ ...e, from: from.length ? from : undefined })} onDone={close} />}
+          </Setting>
+          <Setting label="Импортёры" value={big(countriesWord(e.to ?? [], 'n', 'все'))}>
+            {(close) => <Countries max={40} empty="Все страны" value={e.to ?? []} onChange={(to) => onChange({ ...e, to: to.length ? to : undefined })} onDone={close} />}
+          </Setting>
+        </>
+      )}
+      {data === 'panel' && (
+        <Setting label="Каких стран коснулось" value={big(countriesWord(e.countries ?? [], 'n', 'всех'))}>
+          {(close) => <Countries max={60} empty="Все страны" value={e.countries ?? []} onChange={(countries) => onChange({ ...e, countries: countries.length ? countries : undefined })} onDone={close} />}
+        </Setting>
+      )}
+      <Setting label="Как назвать" value={e.label}>
+        {(close) => (
+          <form className="picker" onSubmit={(x) => (x.preventDefault(), close())}>
+            <input data-focus className="field" type="text" maxLength={80} value={e.label} aria-label="Название события" enterKeyHint="done" onChange={(x) => onChange({ ...e, label: x.target.value }, 'label')} />
+          </form>
+        )}
+      </Setting>
+    </div>
+  );
+}

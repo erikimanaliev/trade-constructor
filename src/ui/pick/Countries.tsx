@@ -2,7 +2,7 @@ import { useDeferredValue, useMemo, useState } from 'react';
 import { count, plural } from '@/engine/format';
 import { COUNTRIES, FOCUS, GROUPS, type CountryGroup } from '@/engine/refs';
 import { Icon } from '../icons';
-import { countryWord } from '../words';
+import { countryWord, norm } from '../words';
 import { useArrows } from './List';
 
 interface Props {
@@ -25,12 +25,10 @@ interface Props {
   taken?: string[];
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е').trim();
-
 /** Выбор одной или нескольких стран: группы, соседи и поиск по всему списку. */
 export function Countries({ value, onChange, max, onDone, unions, groups = max > 1, world, every, empty, only, taken = [] }: Props) {
   const [q, setQ] = useState('');
-  const query = norm(useDeferredValue(q));
+  const query = norm(useDeferredValue(q).trim());
   const nav = useArrows();
   const single = max === 1;
   const has = new Set(value);

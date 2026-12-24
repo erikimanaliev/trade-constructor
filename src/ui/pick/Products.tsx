@@ -4,6 +4,7 @@ import { BROADS, CHAPTERS, HEADINGS, productLabel } from '@/engine/refs';
 import { useNames6 } from '../data';
 import { Icon } from '../icons';
 import { Segmented } from '../Segmented';
+import { norm } from '../words';
 import { useArrows } from './List';
 
 interface Props {
@@ -17,7 +18,6 @@ interface Props {
   max?: number;
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е');
 interface Node {
   id: string;
   name: string;

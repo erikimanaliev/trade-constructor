@@ -29,9 +29,14 @@ export function Step({ n, name, info, busy, children }: { n: number; name: strin
 }
 
 /** Последний шаг одинаков для всех режимов: вид графика и то, какие строки на нём видны. */
-export function ChartStep({ recipe, out, busy, onView, n = 4 }: { recipe: Recipe; out: Outcome | null; busy: boolean; onView(v: Partial<View>, tag?: string): void; n?: number }) {
+export function ChartStep({ recipe, out, busy, onView, n = 4, children }: { recipe: Recipe; out: Outcome | null; busy: boolean; onView(v: Partial<View>, tag?: string): void; n?: number; children?: ReactNode }) {
   const { view } = recipe;
-  if (!out) return <Step n={n} name="График" />;
+  if (!out)
+    return (
+      <Step n={n} name="График">
+        {children}
+      </Step>
+    );
   const kinds = kindsOf(out).filter((k) => k !== 'table');
   const kind = kindOf(out, view, wishOf(recipe));
   const many = out.table && out.table.rows.length > 1;
@@ -66,6 +71,7 @@ export function ChartStep({ recipe, out, busy, onView, n = 4 }: { recipe: Recipe
           )}
         </Setting>
       )}
+      {children}
     </Step>
   );
 }
