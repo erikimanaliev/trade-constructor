@@ -1,0 +1,197 @@
+import { useMemo, type ReactNode } from 'react';
+import { SITE } from '@/config';
+import type { Outcome, TableResult } from '@/engine/outcome';
+import type { Recipe, View } from '@/engine/recipe';
+import { seriesCodes, sourceLines } from '@/export/sources';
+import { PRESET } from '@/presets';
+import type { Point } from '@/ui/charts/common';
+import { useBaci, useReporting, useSources } from '@/ui/data';
+import { indicator, type Fault, type Live } from '@/ui/engine';
+import { Explain } from '@/ui/Explain';
+import { Icon } from '@/ui/icons';
+import { MethodView } from '@/ui/MethodView';
+import { Notes } from '@/ui/Notes';
+import { ResultChart } from '@/ui/ResultChart';
+import { Segmented } from '@/ui/Segmented';
+import { ColumnsTable, ResultTable } from '@/ui/Table';
+import { choose, KINDS, kindOf, kindsOf, mirrorMarks, mirrorYears, reporters } from '@/ui/view';
+import { FitTable } from './FitTable';
+import { wishOf } from './wish';
+
+interface Props {
+  recipe: Recipe;
+  live: Live;
+  at: Point | null;
+  onAt(p: Point): void;
+  onView(v: Partial<View>, tag?: string): void;
+  onBack?(): void;
+  /** Что ещё можно сделать с ответом: открыть как формулу */
+  more?: ReactNode;
+}
+
+/** Точка, на которой раскрыт расчёт, пока человек не выбрал свою: первая строка, последний период. */
+export function firstPoint(out: Outcome, recipe: Recipe): Point | null {
+  const t = out.table;
+  if (!t?.rows.length) return null;
+  const c = choose(t, recipe.view, kindOf(out, recipe.view, wishOf(recipe)));
+  const w = t.axis.labels.length;
+  for (const i of c.rows) for (let k = w - 1; k >= 0; k--) if (Number.isFinite(t.y[i * w + k])) return { row: t.rows[i].id, period: t.axis.labels[k] };
+  return null;
+}
+
+const has = (t: TableResult | undefined, p: Point | null) => !!p && !!t && t.axis.labels.includes(p.period) && t.rows.some((r) => r.id === p.row);
+
+export function Result({ recipe, live, at, onAt, onView, onBack, more }: Props) {
+  const { out, of, busy, progress, error } = live;
+  const reporting = useReporting();
+  const wish = wishOf(recipe);
+
+  const marks = useMemo(() => {
+    const t = out?.table;
+    if (!t || !of || t.axis.kind !== 'year' || !out.sources.includes('baci')) return [];
+    const who = reporters(of);
+    const l = t.axis.labels;
+    return mirrorMarks(mirrorYears(who, reporting, Number(l[0]), Number(l[l.length - 1])), who.length).filter((m) => !(m.from === l[0] && m.to === l[l.length - 1]));
+  }, [out, of, reporting]);
+
+  if (error && !busy) return <Trouble error={error} onBack={onBack} onRetry={live.retry} />;
+  if (!out) return <Wait text={progress} />;
+
+  const kinds = kindsOf(out).filter((k) => k !== 'table');
+  const kind = kindOf(out, recipe.view, wish);
+  const point = has(out.table, at) ? at : firstPoint(out, recipe);
+  const row = out.table?.rows.find((r) => r.id === point?.row);
+  const preset = recipe.preset ? PRESET.get(recipe.preset) : undefined;
+  const explained = of && (of.mode === 'formula' || (of.mode === 'indicator' && !!indicator(of.id)?.sheet));
+  const notes = preset?.careful ? [{ level: 'warn' as const, title: 'Чего этот расчёт не доказывает', text: preset.careful }, ...out.notes] : out.notes;
+
+  return (
+    <div className="result" data-busy={busy || undefined} aria-busy={busy}>
+      <header className="result-head">
+        <h1>{out.title}</h1>
+        {out.say.length > 0 && (
+          <div className="say">
+            {out.say.map((s) => (
+              <p key={s}>{s}</p>
+            ))}
+          </div>
+        )}
+      </header>
+
+      {kinds.length > 0 && kind !== 'table' && (
+        <section className="result-chart" aria-label="График">
+          {kinds.length > 1 && (
+            <div className="kinds">
+              <Segmented
+                size="s"
+                label="Вид графика"
+                value={kind}
+                onChange={(chart) => onView({ chart })}
+                options={kinds.map((k) => ({
+                  id: k,
+                  name: KINDS[k].label,
+                  label: (
+                    <>
+                      <Icon name={KINDS[k].icon} size={18} />
+                      <span className="kind-name">{KINDS[k].label}</span>
+                    </>
+                  ),
+                }))}
+              />
+            </div>
+          )}
+          <ResultChart out={out} kind={kind} view={recipe.view} onView={onView} marks={marks} at={point} onAt={explained ? onAt : undefined} />
+        </section>
+      )}
+
+      <Notes notes={notes} />
+
+      {out.model && <FitTable m={out.model} />}
+
+      {explained && of && row && (
+        <section>
+          <h2 className="part">Как получилось это число</h2>
+          <Explain recipe={of} at={point} label={row.label} />
+        </section>
+      )}
+
+      {out.table && (
+        <section>
+          <h2 className="part">Все числа</h2>
+          <ResultTable key={out.title} t={out.table} at={point} onAt={explained ? onAt : undefined} />
+        </section>
+      )}
+      {out.columns && (
+        <section>
+          <h2 className="part">Все числа</h2>
+          <ColumnsTable key={out.title} t={out.columns} />
+        </section>
+      )}
+
+      <section>
+        <h2 className="part">Методика</h2>
+        <MethodView m={out.method} />
+      </section>
+
+      <Sources out={out} recipe={of ?? recipe} />
+      {more}
+    </div>
+  );
+}
+
+/** Откуда взяты числа этого ответа, с версиями и датами. */
+function Sources({ out, recipe }: { out: Outcome; recipe: Recipe }) {
+  const sources = useSources();
+  const baci = useBaci();
+  const lines = sourceLines(out.sources, { sources: sources ?? {}, baci: baci ? { hs: 'HS2012', ...baci } : undefined }, seriesCodes(recipe));
+  return (
+    <section>
+      <h2 className="part">Источники</h2>
+      <ul className="src">
+        {lines.map((s, i) => (
+          <li key={s.id + i}>
+            <a href={s.url} target="_blank" rel="noreferrer">
+              {s.name}
+              <Icon name="out" size={14} />
+            </a>
+            <span>{[s.version, s.period && `период ${s.period}`].filter(Boolean).join(', ')}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="hint">Числа посчитаны в вашем браузере. {SITE} ничего не отправляет на сервер.</p>
+    </section>
+  );
+}
+
+function Trouble({ error, onBack, onRetry }: { error: Fault; onBack?(): void; onRetry(): void }) {
+  return (
+    <div className="trouble" role="alert">
+      <Icon name="warn" size={28} />
+      <h1>{error.title}</h1>
+      <p>{error.text}</p>
+      <div>
+        {onBack && (
+          <button type="button" className="btn btn-main" onClick={onBack}>
+            Вернуть как было
+          </button>
+        )}
+        <button type="button" className="btn btn-soft" onClick={onRetry}>
+          Повторить
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Wait({ text }: { text: string }) {
+  return (
+    <div className="result wait" aria-busy="true">
+      <div className="wait-title" />
+      <div className="wait-line" />
+      <div className="chart-wait" style={{ height: 340 }} />
+      <p className="muted" role="status">
+        {text || 'Загружаю данные'}
+      </p>
+    </div>
+  );
+}
