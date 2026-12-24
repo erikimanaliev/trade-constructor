@@ -1,11 +1,10 @@
 import { useGSAP } from '@gsap/react';
 import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { SplitText } from 'gsap/SplitText';
 import { useRef, type ReactNode } from 'react';
 import { calm } from './hooks';
 
-gsap.registerPlugin(useGSAP, ScrollTrigger, SplitText);
+gsap.registerPlugin(useGSAP, SplitText);
 export { gsap, SplitText, useGSAP };
 
 /** Название страницы встаёт на место построчно, как на главной. */

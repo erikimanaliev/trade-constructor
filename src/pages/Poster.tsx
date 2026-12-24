@@ -7,7 +7,7 @@ import { plural } from '@/engine/format';
 import { calm } from '@/ui/hooks';
 import { Icon } from '@/ui/icons';
 import { gsap, SplitText, useGSAP } from '@/ui/motion';
-import { crane, OUT, rewind, words } from './posterScene';
+import { aim, crane, follow, OUT, rewind, words } from './posterScene';
 import { drawRig, GONE, PIVOT, slings } from './ropes';
 
 /** Груз, стропы и их связь с прокруткой при нынешнем размере экрана. */
@@ -56,16 +56,22 @@ function scene(el: HTMLElement, art: HTMLImageElement, intro: { t: number }) {
   const hold = phone ? 170 : Math.max(140, room);
   // На низком экране контейнер сначала должен показаться целиком
   const start = Math.max(0, y + rect.height - innerHeight);
-  const roll = { p: 0 };
+  const goal = () => aim(scrollY - start, hold);
+  const roll = { p: goal(), v: 0 };
   const show = () => void load.time(Math.min(intro.t, rewind(roll.p)), false);
-  const pull = gsap.to(roll, { p: 2, ease: 'none', onUpdate: show, scrollTrigger: { start, end: start + hold * 2, scrub: 0.3 } });
+  const tick = (_: number, ms: number) => {
+    const to = goal();
+    if (to === roll.p && !roll.v) return;
+    follow(roll, to, ms / 1000);
+    show();
+  };
+  gsap.ticker.add(tick);
   load.time(0.001, false);
   show();
   return {
     show,
     end() {
-      pull.scrollTrigger?.kill();
-      pull.kill();
+      gsap.ticker.remove(tick);
       load.revert();
       canvas.remove();
       box.style.transform = cargo.style.top = '';
@@ -96,7 +102,7 @@ export function Poster() {
       let stage = scene(el, art, intro);
       const go = contextSafe!(() => {
         if (still) return ((intro.t = +still), stage.show());
-        gsap.to(intro, { t: GONE, duration: GONE, ease: 'none', onUpdate: () => stage.show() });
+        gsap.to(intro, { t: GONE, duration: GONE * 1.35, ease: 'none', onUpdate: () => stage.show() });
       });
       Promise.allSettled([box.decode(), art.decode()]).then(go);
 
