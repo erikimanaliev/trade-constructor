@@ -24,4 +24,6 @@ export interface SheetRun {
   gaps: Gap[];
   records: number;
   sources: SourceId[];
+  /** Страны, для которых таких данных нет: остальные посчитаны без них */
+  skipped?: { id: string; label: string; why: string }[];
 }

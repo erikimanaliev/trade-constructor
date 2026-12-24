@@ -1,0 +1,226 @@
+import { width, type Gap, type Grid, type Item, type Val } from './data/grid';
+import { loadMacro } from './data/macro';
+import { loadReported } from './data/reported';
+import { loadSeries, SERIES_BY_ID } from './data/series';
+import { NotAvailable, type Store } from './data/store';
+import { loadTrade, SelfTrade, type Ctx } from './data/trade';
+import { evaluate, FormulaError, normalizeId, parse, refs, type Env, type Node } from './lang';
+import { count } from './format';
+import type { Row, SourceId, TableResult } from './outcome';
+import type { Block, CalcBlock, Sheet } from './recipe';
+import { countryLabel, expandCountries } from './refs';
+import type { CountryRun, SheetRun } from './sheetrun';
+
+/** Больше строк ни страница, ни Excel по-человечески не покажут. */
+const MAX_ROWS = 60_000;
+/** Со стольких стран пишем, сколько уже посчитано */
+const MANY = 12;
+
+/** Страны листа: группы раскрываются, группа «как одно целое» остаётся одной строкой. */
+export function sheetCountries(tokens: string[]): string[] {
+  return [...new Set(tokens.flatMap((t) => (t.startsWith('u:') || t === 'world' ? [t] : expandCountries([t]))))];
+}
+
+type DataBlock = Exclude<Block, CalcBlock>;
+const isCalc = (b: Block): b is CalcBlock => b.kind === 'calc';
+
+/** Зависит ли блок от страны, для которой считаем. */
+export function usesThis(b: DataBlock): boolean {
+  if (b.kind === 'series') return false;
+  if (b.kind === 'macro') return b.who === 'this';
+  if (b.kind === 'reported') return b.who === 'this' || b.partner === 'this';
+  return [b.who, ...b.partners, ...b.exceptPartners].includes('this');
+}
+
+/** Ошибка в промежуточной формуле называет эту формулу, место в тексте относится к ней же. */
+function named<T>(id: string, f: () => T): T {
+  try {
+    return f();
+  } catch (e) {
+    if (!(e instanceof FormulaError)) throw e;
+    throw Object.assign(new FormulaError(`Формула ${id}: ${e.message}`, e.at, e.len), { block: id });
+  }
+}
+
+interface Plan {
+  root: Node;
+  calc: Record<string, Node>;
+  /** Промежуточные формулы в порядке, в котором их нужно считать */
+  order: string[];
+  /** Блоки данных, на которые кто-нибудь ссылается */
+  data: DataBlock[];
+}
+
+/** Разбирает формулы и находит порядок: сначала то, от чего зависят другие. */
+export function planSheet(sheet: Sheet): Plan {
+  const root = parse(sheet.expr);
+  const byId = new Map(sheet.blocks.map((b) => [normalizeId(b.id), b]));
+  const calc: Record<string, Node> = {};
+  const order: string[] = [];
+  const data = new Map<string, DataBlock>();
+  const path: string[] = [];
+  const visit = (n: Node) => {
+    for (const id of refs(n)) {
+      const b = byId.get(id);
+      if (!b) {
+        const list = [...byId.keys()];
+        const at = place(n, id);
+        throw new FormulaError(`Блока ${id} нет.${list.length ? ` Есть ${list.join(', ')}` : ' Добавьте блок данных'}`, at.at, at.len);
+      }
+      if (!isCalc(b)) {
+        data.set(id, b);
+        continue;
+      }
+      if (path.includes(id)) {
+        const at = place(n, id);
+        throw new FormulaError(`Формулы ссылаются друг на друга по кругу: ${[...path.slice(path.indexOf(id)), id].join(' → ')}`, at.at, at.len);
+      }
+      if (order.includes(id)) continue;
+      path.push(id);
+      named(id, () => visit((calc[id] = parse(b.expr))));
+      path.pop();
+      order.push(id);
+    }
+  };
+  visit(root);
+  return { root, calc, order, data: [...data.values()] };
+}
+
+/** Где в тексте стоит ссылка на блок. */
+function place(n: Node, id: string): { at: number; len: number } {
+  if (n.t === 'ref') return n.id === id ? n : { at: 0, len: 0 };
+  const kids = n.t === 'call' ? n.args : n.t === 'bin' ? [n.a, n.b] : n.t === 'neg' || n.t === 'pct' ? [n.a] : [];
+  return kids.map((k) => place(k, id)).find((p) => p.len) ?? { at: 0, len: 0 };
+}
+
+function load(store: Store, b: DataBlock, ctx: Ctx): Promise<Grid> {
+  switch (b.kind) {
+    case 'trade':
+      return loadTrade(store, b, ctx);
+    case 'macro':
+      return loadMacro(store, b.code, b.who === 'this' ? ctx.me : b.who, ctx.years);
+    case 'series':
+      return loadSeries(store, b.code, ctx.years);
+    case 'reported':
+      return loadReported(store, b, ctx);
+  }
+}
+
+const sourceOf = (b: DataBlock): SourceId => (b.kind === 'trade' ? 'baci' : b.kind === 'macro' ? 'wb' : b.kind === 'reported' ? 'comtrade' : (SERIES_BY_ID.get(b.code)?.source ?? 'cbr'));
+
+/** Отдаёт управление, чтобы воркер успел услышать, что расчёт больше не нужен. */
+const breathe = () => new Promise<void>((r) => setTimeout(r));
+
+export async function runSheet(store: Store, sheet: Sheet, progress?: (text: string) => void): Promise<SheetRun> {
+  const plan = planSheet(sheet);
+  if (!plan.data.length) throw new FormulaError('В формуле нет ни одного блока данных. Сошлитесь на блок, например A', 0, sheet.expr.length);
+  const perCountry = plan.data.some(usesThis);
+  const wanted = perCountry ? sheetCountries(sheet.countries) : [''];
+  if (!wanted.length) throw new NotAvailable('Не выбрана ни одна страна.', 'Добавьте страну в первом шаге.');
+
+  const shared = new Map<DataBlock, Promise<Grid>>();
+  const fetch = (b: DataBlock, me: string) => {
+    if (usesThis(b)) return load(store, b, { me, years: sheet.years, many: wanted.length });
+    if (!shared.has(b)) shared.set(b, load(store, b, { me, years: sheet.years }));
+    return shared.get(b)!;
+  };
+
+  progress?.(wanted.length < MANY ? 'Загружаю данные' : `Загружаю данные: ${count(wanted.length, 'страна', 'страны', 'стран')}`);
+  const skipped: { id: string; label: string; why: string }[] = [];
+  const failed: unknown[] = [];
+  const loaded = await Promise.all(
+    wanted.map(async (me) => {
+      try {
+        return { me, grids: await Promise.all(plan.data.map((b) => fetch(b, me))) };
+      } catch (e) {
+        if (!(e instanceof NotAvailable)) throw e;
+        failed.push(e);
+        // Сама с собой страна не торгует: это не нехватка данных, говорить не о чем
+        if (!(e instanceof SelfTrade)) skipped.push({ id: me, label: countryLabel(me), why: e.what });
+        return null;
+      }
+    }),
+  );
+  const ready = loaded.filter((x) => x !== null);
+  if (!ready.length) throw failed.find((e) => !(e instanceof SelfTrade)) ?? failed[0];
+
+  progress?.('Считаю');
+  const runs: CountryRun[] = [];
+  const gaps = new Map<string, Gap>();
+  let records = 0;
+  let counted = true;
+  const seen = new Set<Grid>();
+  let since = Date.now();
+  for (const { me, grids } of ready) {
+    const env: Env = {};
+    plan.data.forEach((b, i) => {
+      const g = grids[i];
+      env[normalizeId(b.id)] = g;
+      if (seen.has(g)) return;
+      seen.add(g);
+      records += g.rows;
+      if (g.counted === false) counted = false;
+      for (const x of g.gaps) addGap(gaps, wanted.length > 1 && usesThis(b) ? { ...x, who: x.who ?? me } : x);
+    });
+    const memo = new Map<Node, Val>();
+    for (const id of plan.order) env[id] = named(id, () => evaluate(plan.calc[id], env, memo));
+    runs.push({ id: me, label: me && countryLabel(me), env, memo, value: evaluate(plan.root, env, memo) });
+    if (Date.now() - since > 60) {
+      await breathe();
+      since = Date.now();
+      progress?.(`Считаю: ${runs.length} из ${ready.length}`);
+    }
+  }
+
+  return {
+    blocks: sheet.blocks,
+    root: plan.root,
+    calc: plan.calc,
+    runs,
+    table: assemble(runs, wanted.length > 1, sheet),
+    gaps: [...gaps.values()],
+    // Ноль значит «неизвестно»: часть чисел взята из готовых сумм
+    records: counted ? records : 0,
+    sources: [...new Set(plan.data.map(sourceOf))],
+    ...(skipped.length ? { skipped } : {}),
+  };
+}
+
+function addGap(all: Map<string, Gap>, g: Gap): void {
+  const key = `${g.who ?? ''}|${g.partner}|${g.hidden ? 1 : 0}`;
+  const old = all.get(key);
+  all.set(key, old ? { ...old, years: [...new Set([...old.years, ...g.years])].sort((a, b) => a - b) } : g);
+}
+
+/** Одна таблица из результатов по странам: строка это страна, партнёр (товар) или их сочетание. */
+function assemble(runs: CountryRun[], several: boolean, sheet: Sheet): TableResult {
+  const first = runs[0].value;
+  const w = width(first);
+  const rows: { row: Row; y: Float64Array }[] = [];
+  let dim = first.dim;
+  for (const r of runs) {
+    r.value.items.forEach((it: Item, i) => {
+      const y = r.value.y.subarray(i * w, (i + 1) * w);
+      if (r.value.dim === 'total') {
+        const id = r.id || 'total';
+        rows.push({ row: { id, label: r.label || 'Всего', ...(r.id ? { country: r.id } : {}) }, y });
+      } else {
+        const id = several ? `${r.id}|${it.id}` : it.id;
+        rows.push({ row: { id, label: several ? `${r.label} · ${it.label}` : it.label, ...(r.id ? { country: r.id } : {}), item: it.id }, y });
+      }
+    });
+    if (rows.length > MAX_ROWS) throw new NotAvailable(`Получилось больше ${MAX_ROWS / 1000} тысяч строк: столько не прочитать.`, 'Возьмите меньше стран или укрупните товары до групп.');
+  }
+  if (dim === 'total' && runs[0].id) dim = 'country';
+  // Крупные строки сверху: порядок по последнему периоду, где что-то есть. Выбранные по одной страны остаются в порядке выбора
+  const keep = dim === 'country' && !sheet.countries.some((t) => t === 'all' || t.startsWith('g:'));
+  if (!keep) {
+    let last = w - 1;
+    while (last > 0 && rows.every((r) => Number.isNaN(r.y[last]))) last--;
+    const at = (y: Float64Array) => (Number.isNaN(y[last]) ? -Infinity : y[last]);
+    rows.sort((a, b) => at(b.y) - at(a.y) || 0);
+  }
+  const y = new Float64Array(rows.length * w);
+  rows.forEach((r, i) => y.set(r.y, i * w));
+  return { axis: first.axis, dim, rows: rows.map((r) => r.row), y, unit: sheet.unit ?? first.unit };
+}

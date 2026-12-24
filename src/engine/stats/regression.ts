@@ -1,249 +1,248 @@
-import { normalTwoSided, tQuantile, tTwoSided } from './dist';
+import type { Cov } from './api';
+import { fTail, normalTwoSided, tQuantile, tTwoSided } from './dist';
+import { cross2, groups, nested, periods, type Groups } from './hdfe';
+
+/** Общая кухня регрессий: матрица X'WX, отсев лишних столбцов и ковариация оценок. */
+
+export type Vec = Float64Array;
+export type Matrix = number[][];
+
+/** X'WZ */
+export function cross(X: Vec[], Z: Vec[], w?: Vec): Matrix {
+  return X.map((x) =>
+    Z.map((z) => {
+      let s = 0;
+      if (w) for (let r = 0; r < x.length; r++) s += x[r] * z[r] * w[r];
+      else for (let r = 0; r < x.length; r++) s += x[r] * z[r];
+      return s;
+    }),
+  );
+}
+
+export const times = (A: Matrix, B: Matrix): Matrix => A.map((row) => B[0].map((_, c) => row.reduce((s, v, q) => s + v * B[q][c], 0)));
+export const apply = (A: Matrix, v: number[]) => A.map((row) => row.reduce((s, a, q) => s + a * v[q], 0));
+/** v'Av */
+export const quad = (A: Matrix, v: number[]) => apply(A, v).reduce((s, a, q) => s + a * v[q], 0);
+export const pick = (A: Matrix, rows: number[]): Matrix => rows.map((a) => rows.map((b) => A[a][b]));
 
 /**
- * Регрессии для гравитационной модели: МНК и PPML с робастными ошибками (HC1)
- * и фиксированными эффектами, которые убираются центрированием, а не сотнями фиктивных переменных.
+ * Обратная к X'WX разложением Холецкого. Столбец, который выражается через предыдущие
+ * (остаток меньше tol от его исходной суммы квадратов scale), пропускается.
  */
-export interface Fit {
-  names: string[];
-  beta: number[];
-  se: number[];
-  /** t для МНК, z для PPML */
-  stat: number[];
-  p: number[];
-  ci: [number, number][];
-  n: number;
-  /** Число оценённых параметров вместе с фиксированными эффектами */
-  k: number;
-  r2: number;
-  /** Предсказание в единицах зависимой переменной */
-  fitted: Float64Array;
-  /** Переменные, которые нельзя отделить от остальных */
-  dropped: string[];
-  converged: boolean;
-  iterations: number;
-}
-
-export interface FitOptions {
-  names?: string[];
-  /** Номера групп для фиксированных эффектов, например экспортёр и импортёр */
-  fe?: ArrayLike<number>[];
-}
-
-type Column = Float64Array;
-
-function groups(raw: ArrayLike<number>): { id: Int32Array; size: number } {
-  const map = new Map<number, number>();
-  const id = new Int32Array(raw.length);
-  for (let r = 0; r < raw.length; r++) {
-    let g = map.get(raw[r]);
-    if (g === undefined) map.set(raw[r], (g = map.size));
-    id[r] = g;
-  }
-  return { id, size: map.size };
-}
-
-/** Вычитает взвешенные средние по каждой группе по очереди, пока столбец не перестанет меняться. */
-function demean(col: Column, fe: { id: Int32Array; size: number }[], w?: Column): Column {
-  const out = Float64Array.from(col);
-  if (!fe.length) return out;
-  let scale = 0;
-  for (let r = 0; r < out.length; r++) scale = Math.max(scale, Math.abs(out[r]));
-  const sums = fe.map((f) => new Float64Array(f.size));
-  const mass = fe.map((f) => {
-    const m = new Float64Array(f.size);
-    for (let r = 0; r < out.length; r++) m[f.id[r]] += w ? w[r] : 1;
-    return m;
-  });
-  for (let it = 0; it < 5000; it++) {
-    let shift = 0;
-    fe.forEach((f, g) => {
-      const s = sums[g].fill(0);
-      for (let r = 0; r < out.length; r++) s[f.id[r]] += out[r] * (w ? w[r] : 1);
-      for (let q = 0; q < s.length; q++) {
-        s[q] = mass[g][q] ? s[q] / mass[g][q] : 0;
-        shift = Math.max(shift, Math.abs(s[q]));
-      }
-      for (let r = 0; r < out.length; r++) out[r] -= s[f.id[r]];
-    });
-    if (fe.length === 1 || shift <= 1e-12 * (scale || 1)) break;
-  }
-  return out;
-}
-
-/** Обратная матрица к X'WX. Столбцы, которые выражаются через предыдущие, исключаются. */
-function gramInverse(X: Column[], w?: Column): { keep: number[]; inv: number[][] } {
-  const k = X.length;
-  const A = Array.from({ length: k }, () => new Array<number>(k).fill(0));
-  for (let a = 0; a < k; a++)
-    for (let b = a; b < k; b++) {
-      let s = 0;
-      for (let r = 0; r < X[a].length; r++) s += X[a][r] * X[b][r] * (w ? w[r] : 1);
-      A[a][b] = A[b][a] = s;
-    }
-  const L: number[][] = [];
+export function invert(A: Matrix, scale: ArrayLike<number> = A.map((r, a) => r[a]), tol = 1e-10): { keep: number[]; inv: Matrix } {
+  const L: Matrix = [];
   const keep: number[] = [];
-  for (let a = 0; a < k; a++) {
+  for (let a = 0; a < A.length; a++) {
     const row: number[] = [];
     let diag = A[a][a];
     keep.forEach((b, m) => {
       let s = A[a][b];
       for (let q = 0; q < m; q++) s -= row[q] * L[m][q];
-      const v = s / L[m][m];
-      row.push(v);
-      diag -= v * v;
+      row.push(s / L[m][m]);
+      diag -= row[m] ** 2;
     });
-    if (diag > 1e-10 * A[a][a] && A[a][a] > 0) {
-      row.push(Math.sqrt(diag));
-      L.push(row);
-      keep.push(a);
-    }
+    if (!(diag > tol * scale[a]) || !(diag > tol * A[a][a])) continue;
+    row.push(Math.sqrt(diag));
+    L.push(row);
+    keep.push(a);
   }
   const m = keep.length;
   const inv = Array.from({ length: m }, () => new Array<number>(m).fill(0));
   for (let c = 0; c < m; c++) {
     const y = new Array<number>(m).fill(0);
-    for (let a = 0; a < m; a++) {
+    for (let a = c; a < m; a++) {
       let s = a === c ? 1 : 0;
-      for (let b = 0; b < a; b++) s -= L[a][b] * y[b];
+      for (let b = c; b < a; b++) s -= L[a][b] * y[b];
       y[a] = s / L[a][a];
     }
-    for (let a = m - 1; a >= 0; a--) {
+    for (let a = m - 1; a >= c; a--) {
       let s = y[a];
       for (let b = a + 1; b < m; b++) s -= L[b][a] * inv[b][c];
-      inv[a][c] = s / L[a][a];
+      inv[a][c] = inv[c][a] = s / L[a][a];
     }
   }
   return { keep, inv };
 }
 
-function multiply(X: Column[], v: Column, w?: Column): number[] {
-  return X.map((x) => {
-    let s = 0;
-    for (let r = 0; r < x.length; r++) s += x[r] * v[r] * (w ? w[r] : 1);
-    return s;
+/** Параметры, которые съели эффекты: на каждую группировку после первой одна группа лишняя (так считают fixest и reghdfe). */
+export const absorbed = (fe: { size: number }[]) => (fe.length ? fe.reduce((s, f) => s + f.size, 0) - (fe.length - 1) : 0);
+
+export interface Scores {
+  /** Столбцы за вычетом эффектов (для IV предсказанные инструментами) */
+  X: Vec[];
+  /** Остаток: e у МНК, y - mu у PPML */
+  u: Vec;
+  /** (X'WX)^-1 */
+  bread: Matrix;
+  /** Веса PPML */
+  w?: Vec;
+  fe: Groups[];
+  /** Строки исходной таблицы, на которых идёт расчёт: по ним берутся кластеры и время */
+  rows?: Int32Array;
+}
+
+export interface Covariance {
+  vcov: Matrix;
+  df: number;
+  clusters?: number[];
+}
+
+/** Лаги по умолчанию, правило Ньюи и Веста: 4(T/100)^(2/9) */
+export const defaultLags = (periods: number) => Math.floor(4 * (periods / 100) ** (2 / 9));
+
+/** Сумма произведений с весами Бартлетта; строки S идут по порядку времени. */
+function bartlett(S: Vec[], lags: number): Matrix {
+  const T = S[0]?.length ?? 0;
+  const meat = cross(S, S);
+  for (let l = 1; l <= Math.min(lags, T - 1); l++) {
+    const lag = cross(S.map((s) => s.subarray(l)), S.map((s) => s.subarray(0, T - l)));
+    const weight = 1 - l / (lags + 1);
+    for (let a = 0; a < S.length; a++) for (let b = 0; b < S.length; b++) meat[a][b] += weight * (lag[a][b] + lag[b][a]);
+  }
+  return meat;
+}
+
+/** Суммы вклада наблюдений по группам */
+function collect(S: Vec[], by: Groups): Vec[] {
+  return S.map((s) => {
+    const out = new Float64Array(by.size);
+    for (let r = 0; r < s.length; r++) out[by.id[r]] += s[r];
+    return out;
   });
 }
 
-const apply = (inv: number[][], v: number[]) => inv.map((row) => row.reduce((s, a, n) => s + a * v[n], 0));
-
-/** Робастная (HC1) ковариация: хлеб * сумма x·x'·e² * хлеб, с поправкой n/(n-k). */
-function robust(X: Column[], inv: number[][], e: Column, n: number, k: number): number[] {
-  const m = X.length;
-  const meat = Array.from({ length: m }, () => new Array<number>(m).fill(0));
-  for (let a = 0; a < m; a++)
-    for (let b = a; b < m; b++) {
-      let s = 0;
-      for (let r = 0; r < e.length; r++) s += X[a][r] * X[b][r] * e[r] * e[r];
-      meat[a][b] = meat[b][a] = s;
-    }
-  const left = inv.map((row) => meat[0].map((_, c) => row.reduce((s, v, q) => s + v * meat[q][c], 0)));
-  return inv.map((_, a) => Math.sqrt((left[a].reduce((s, v, q) => s + v * inv[q][a], 0) * n) / (n - k)));
+/**
+ * Ковариация оценок. Поправки на малую выборку, n наблюдений, k параметров вместе с эффектами:
+ *   classic  МНК: s² = SSR/(n-k); PPML: (n-1)/(n-k). Как fixest vcov = "iid".
+ *   hc1      n/(n-k). Как fixest vcov = "hetero".
+ *   hc3      без множителя, e/(1-h). Как sandwich::vcovHC(type = "HC3") и statsmodels.
+ *   cluster  G/(G-1) · (n-1)/(n-k'), в k' не входят эффекты, вложенные в кластер; при двух
+ *            группировках V1 + V2 - V12 и меньшее из G. t с G-1 степенями свободы. Как fixest cluster = ~a + b.
+ *   hac      n/(n-k), ядро Бартлетта. Как sandwich::NeweyWest(prewhite = FALSE, adjust = TRUE) и statsmodels use_correction.
+ *   dk       n/(n-k), ядро Бартлетта по периодам. Как linearmodels cov_type = "kernel".
+ * У PPML везде нормальное распределение (df = Infinity).
+ */
+export function covariance(s: Scores, cov: Cov, normal: boolean): Covariance {
+  const n = s.u.length;
+  const { X, u, bread } = s;
+  const k = X.length + absorbed(s.fe);
+  const sandwich = (meat: Matrix, f: number) => times(times(bread, meat), bread).map((row) => row.map((v) => v * f));
+  const df = normal ? Infinity : n - k;
+  if (!X.length) return { vcov: [], df };
+  if (cov.kind === 'classic') {
+    let ssr = 0;
+    for (let r = 0; r < n; r++) ssr += u[r] * u[r];
+    const f = normal ? (n - 1) / (n - k) : ssr / (n - k);
+    return { vcov: bread.map((row) => row.map((v) => v * f)), df };
+  }
+  const score = X.map((x) => x.map((v, r) => v * u[r]));
+  if (cov.kind === 'hc1') return { vcov: sandwich(cross(score, score), n / (n - k)), df };
+  if (cov.kind === 'hc3') {
+    const h = leverage(s);
+    const S = score.map((c) => c.map((v, r) => v / (1 - h[r])));
+    return { vcov: sandwich(cross(S, S), 1), df };
+  }
+  if (cov.kind === 'hac') return { vcov: sandwich(bartlett(score, cov.lags ?? defaultLags(n)), n / (n - k)), df };
+  if (cov.kind === 'dk') {
+    const time = periods(cov.time, s.rows);
+    return { vcov: sandwich(bartlett(collect(score, time), cov.lags ?? defaultLags(time.size)), n / (n - k)), df };
+  }
+  const by = cov.by.map((g) => groups(g, s.rows));
+  if (by.length < 1 || by.length > 2) throw new Error('Кластеров может быть один или два');
+  const G = Math.min(...by.map((g) => g.size));
+  if (G < 2) throw new Error('Для кластерных ошибок нужно хотя бы два кластера');
+  const inside = s.fe.filter((f) => by.some((g) => nested(f, g)));
+  const free = k - inside.reduce((t, f) => t + f.size, 0) + inside.length;
+  const f = (G / (G - 1)) * ((n - 1) / (n - free));
+  const part = (g: Groups) => {
+    const S = collect(score, g);
+    return cross(S, S);
+  };
+  let meat = part(by[0]);
+  if (by.length === 2) {
+    const second = part(by[1]);
+    const both = part(cross2(by[0], by[1]));
+    meat = meat.map((row, a) => row.map((v, b) => v + second[a][b] - both[a][b]));
+  }
+  return { vcov: positive(sandwich(meat, f)), df: normal ? Infinity : G - 1, clusters: by.map((g) => g.size) };
 }
 
-const absorbed = (fe: { size: number }[]) => (fe.length ? fe.reduce((s, f) => s + f.size, 0) - (fe.length - 1) : 0);
+/** Вес наблюдения в собственном предсказании, h = w·x'(X'WX)^-1·x плюс доля в своём эффекте. */
+export function leverage(s: Pick<Scores, 'X' | 'bread' | 'w' | 'fe' | 'u'>): Vec {
+  const { X, bread, w, fe } = s;
+  if (fe.length > 1) throw new Error('HC3 не считается при двух и более наборах фиксированных эффектов: возьмите HC1 или кластеры');
+  const n = s.u.length;
+  const h = new Float64Array(n);
+  X.forEach((x, a) =>
+    X.forEach((z, b) => {
+      for (let r = 0; r < n; r++) h[r] += x[r] * z[r] * bread[a][b];
+    }),
+  );
+  if (fe.length) {
+    const mass = new Float64Array(fe[0].size);
+    for (let r = 0; r < n; r++) mass[fe[0].id[r]] += w ? w[r] : 1;
+    for (let r = 0; r < n; r++) h[r] += 1 / mass[fe[0].id[r]];
+  }
+  if (w) for (let r = 0; r < n; r++) h[r] *= w[r];
+  return h;
+}
 
-function report(names: string[], beta: number[], se: number[], quantile: number, pvalue: (z: number) => number) {
+/**
+ * Двусторонняя кластеризация может дать отрицательную дисперсию. Тогда, как в fixest,
+ * отрицательные собственные числа матрицы заменяются нулём (Cameron, Gelbach, Miller, 2011).
+ */
+function positive(V: Matrix): Matrix {
+  if (V.every((row, a) => row[a] > 0)) return V;
+  const { values, vectors } = eigen(V);
+  return V.map((_, a) => V.map((_, b) => values.reduce((s, v, q) => s + Math.max(v, 1e-10) * vectors[a][q] * vectors[b][q], 0)));
+}
+
+/** Собственные числа симметричной матрицы вращениями Якоби. */
+export function eigen(M: Matrix): { values: number[]; vectors: Matrix } {
+  const n = M.length;
+  const A = M.map((row) => [...row]);
+  const V: Matrix = M.map((_, a) => M.map((_, b) => (a === b ? 1 : 0)));
+  const size = Math.max(...A.map((row, a) => Math.abs(row[a])), Number.MIN_VALUE);
+  for (let sweep = 0; sweep < 100; sweep++) {
+    let off = 0;
+    for (let p = 0; p < n; p++)
+      for (let q = p + 1; q < n; q++) {
+        off = Math.max(off, Math.abs(A[p][q]));
+        if (Math.abs(A[p][q]) < 1e-300) continue;
+        const t0 = (A[q][q] - A[p][p]) / (2 * A[p][q]);
+        const t = Math.sign(t0 || 1) / (Math.abs(t0) + Math.sqrt(t0 * t0 + 1));
+        const c = 1 / Math.sqrt(t * t + 1);
+        const s = t * c;
+        for (let r = 0; r < n; r++) [A[r][p], A[r][q]] = [c * A[r][p] - s * A[r][q], s * A[r][p] + c * A[r][q]];
+        for (let r = 0; r < n; r++) [A[p][r], A[q][r]] = [c * A[p][r] - s * A[q][r], s * A[p][r] + c * A[q][r]];
+        for (let r = 0; r < n; r++) [V[r][p], V[r][q]] = [c * V[r][p] - s * V[r][q], s * V[r][p] + c * V[r][q]];
+      }
+    if (off <= 1e-17 * size) break;
+  }
+  return { values: A.map((row, a) => row[a]), vectors: V };
+}
+
+/** Совместная проверка: коэффициенты с номерами at все равны нулю. F(q, df) или хи-квадрат/q при df = Infinity. */
+export function jointZero(beta: number[], vcov: Matrix, at: number[], df: number): { stat: number; df1: number; df2: number; p: number } | undefined {
+  if (!at.length) return undefined;
+  const { keep, inv } = invert(pick(vcov, at), undefined, 1e-14);
+  if (!keep.length) return undefined;
+  const stat = quad(inv, keep.map((a) => beta[at[a]])) / keep.length;
+  return { stat, df1: keep.length, df2: df, p: fTail(stat, keep.length, df) };
+}
+
+/** Таблица оценок: статистика, p-value и 95% интервал. */
+export function table(names: string[], beta: number[], { vcov, df }: Covariance) {
+  const se = beta.map((_, a) => Math.sqrt(vcov[a][a]));
   const stat = beta.map((b, a) => b / se[a]);
+  const q = Number.isFinite(df) ? tQuantile(0.975, df) : 1.959963984540054;
   return {
     names,
     beta,
     se,
     stat,
-    p: stat.map((z) => pvalue(Math.abs(z))),
-    ci: beta.map((b, a) => [b - quantile * se[a], b + quantile * se[a]] as [number, number]),
-  };
-}
-
-export function ols(y: Column, X: Column[], opt: FitOptions = {}): Fit {
-  const n = y.length;
-  const labels = opt.names ?? X.map((_, a) => `x${a + 1}`);
-  const fe = (opt.fe ?? []).map(groups);
-  const yd = demean(y, fe);
-  const all = X.map((x) => demean(x, fe));
-  const { keep, inv } = gramInverse(all);
-  const Xd = keep.map((a) => all[a]);
-  const beta = apply(inv, multiply(Xd, yd));
-  const e = Float64Array.from(yd);
-  Xd.forEach((x, a) => {
-    for (let r = 0; r < n; r++) e[r] -= beta[a] * x[r];
-  });
-  const k = keep.length + absorbed(fe);
-  const mean = y.reduce((s, v) => s + v, 0) / n;
-  let ssr = 0;
-  let sst = 0;
-  for (let r = 0; r < n; r++) {
-    ssr += e[r] * e[r];
-    sst += (y[r] - mean) ** 2;
-  }
-  return {
-    ...report(keep.map((a) => labels[a]), beta, robust(Xd, inv, e, n, k), tQuantile(0.975, n - k), (t) => tTwoSided(t, n - k)),
-    n,
-    k,
-    r2: 1 - ssr / sst,
-    fitted: Float64Array.from(y, (v, r) => v - e[r]),
-    dropped: labels.filter((_, a) => !keep.includes(a)),
-    converged: true,
-    iterations: 1,
-  };
-}
-
-/** Псевдо-МНК Пуассона (Santos Silva, Tenreyro, 2006): итерационный взвешенный МНК, нули остаются в выборке. */
-export function ppml(y: Column, X: Column[], opt: FitOptions = {}): Fit {
-  const n = y.length;
-  const labels = opt.names ?? X.map((_, a) => `x${a + 1}`);
-  const fe = (opt.fe ?? []).map(groups);
-  const mean = y.reduce((s, v) => s + v, 0) / n;
-  const mu = Float64Array.from(y, (v) => (v + mean) / 2);
-  const eta = Float64Array.from(mu, Math.log);
-  const z = new Float64Array(n);
-  let deviance = Infinity;
-  let converged = false;
-  let it = 0;
-  let last = { keep: [] as number[], inv: [] as number[][], Xd: [] as Column[], beta: [] as number[] };
-  while (it < 200 && !converged) {
-    it++;
-    for (let r = 0; r < n; r++) z[r] = eta[r] + (y[r] - mu[r]) / mu[r];
-    const zd = demean(z, fe, mu);
-    const all = X.map((x) => demean(x, fe, mu));
-    const { keep, inv } = gramInverse(all, mu);
-    const Xd = keep.map((a) => all[a]);
-    const beta = apply(inv, multiply(Xd, zd, mu));
-    let dev = 0;
-    for (let r = 0; r < n; r++) {
-      let e = zd[r];
-      for (let a = 0; a < Xd.length; a++) e -= beta[a] * Xd[a][r];
-      eta[r] = Math.max(-60, Math.min(60, z[r] - e));
-      mu[r] = Math.exp(eta[r]);
-      dev += 2 * ((y[r] > 0 ? y[r] * Math.log(y[r] / mu[r]) : 0) - (y[r] - mu[r]));
-    }
-    converged = Math.abs(deviance - dev) <= 1e-11 * (Math.abs(dev) + 0.1);
-    deviance = dev;
-    last = { keep, inv, Xd, beta };
-  }
-  // Матрицы для ошибок считаем на весах последнего приближения
-  const all = X.map((x) => demean(x, fe, mu));
-  const Xd = last.keep.map((a) => all[a]);
-  const { inv } = gramInverse(Xd, mu);
-  const e = Float64Array.from(y, (v, r) => v - mu[r]);
-  const k = last.keep.length + absorbed(fe);
-  const mm = mu.reduce((s, v) => s + v, 0) / n;
-  let cov = 0;
-  let vy = 0;
-  let vm = 0;
-  for (let r = 0; r < n; r++) {
-    cov += (y[r] - mean) * (mu[r] - mm);
-    vy += (y[r] - mean) ** 2;
-    vm += (mu[r] - mm) ** 2;
-  }
-  return {
-    ...report(last.keep.map((a) => labels[a]), last.beta, robust(Xd, inv, e, n, k), 1.959963984540054, normalTwoSided),
-    n,
-    k,
-    r2: (cov * cov) / (vy * vm),
-    fitted: mu,
-    dropped: labels.filter((_, a) => !last.keep.includes(a)),
-    converged,
-    iterations: it,
+    p: stat.map((z) => (Number.isFinite(df) ? tTwoSided(z, df) : normalTwoSided(z))),
+    ci: beta.map((b, a) => [b - q * se[a], b + q * se[a]] as [number, number]),
+    vcov,
   };
 }

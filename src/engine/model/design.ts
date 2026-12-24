@@ -1,0 +1,87 @@
+import type { FeKey, ModelColumn, Term } from '../recipe';
+import type { Column } from '../stats/api';
+import { reason, values, type Frame, type Lost } from './frame';
+import { sameTerm, termCode, termLabel } from './terms';
+
+/** Что подаётся в оценку: столбцы чисел без пропусков и учёт того, что ушло. */
+export interface Design {
+  col: ModelColumn;
+  y: Float64Array;
+  x: Column[];
+  z: Column[];
+  /** Имя столбца -> переменная и подпись */
+  terms: Map<string, Term>;
+  labels: Map<string, string>;
+  yCode: string;
+  yLabel: string;
+  /** Какой строке набора соответствует наблюдение */
+  rows: Int32Array;
+  lost: Lost[];
+  /** Сколько строк было в выборке до отсева */
+  sample: number;
+  season: boolean;
+}
+
+export const SEASON = Array.from({ length: 11 }, (_, k) => k + 2);
+
+/** Сезонность это одиннадцать переменных: месяцы со второго по двенадцатый, сравнение с январём. */
+export function spread(list: Term[]): Term[] {
+  return list.flatMap((t) => (t.v === 'season' ? SEASON.map((m) => ({ v: `season.${m}` })) : [t]));
+}
+
+const isSeason = (t: Term) => t.v.startsWith('season.');
+
+export function design(f: Frame, col: ModelColumn, names: Record<string, string> = {}): Design {
+  const unique: Term[] = [];
+  for (const t of spread(col.x)) if (!unique.some((u) => sameTerm(u, t)) && !sameTerm(t, col.y)) unique.push(t);
+  const zs = (col.method === 'iv' ? (col.instruments ?? []) : []).filter((t, n, a) => a.findIndex((u) => sameTerm(u, t)) === n);
+  const all = [col.y, ...unique, ...zs];
+  const data = all.map((t) => values(f, t));
+
+  const keep = new Int32Array(f.n);
+  const why = new Map<string, number>();
+  let n = 0;
+  let sample = 0;
+  for (let r = 0; r < f.n; r++) {
+    if (!f.inside[r]) continue;
+    sample++;
+    const bad = data.findIndex((a) => !Number.isFinite(a[r]));
+    if (bad < 0) keep[n++] = r;
+    else {
+      const w = isSeason(all[bad]) ? 'нет данных' : reason(f, all[bad], r);
+      why.set(w, (why.get(w) ?? 0) + 1);
+    }
+  }
+  const rows = keep.slice(0, n);
+  const pick = (a: Float64Array) => Float64Array.from(rows, (r) => a[r]);
+  const terms = new Map<string, Term>();
+  const labels = new Map<string, string>();
+  const column = (t: Term, a: Float64Array): Column => {
+    const name = codeOf(f, t);
+    terms.set(name, t);
+    labels.set(name, isSeason(t) ? `Месяц ${t.v.slice(7)}` : termLabel(f.kind, t, names));
+    return { name, v: pick(a) };
+  };
+  return {
+    col,
+    y: pick(data[0]),
+    x: unique.map((t, k) => column(t, data[1 + k])),
+    z: zs.map((t, k) => column(t, data[1 + unique.length + k])),
+    terms,
+    labels,
+    yCode: termCode(f.kind, col.y),
+    yLabel: termLabel(f.kind, col.y, names),
+    rows,
+    lost: [...why].map(([w, k]) => ({ why: w, n: k })).sort((a, b) => b.n - a.n),
+    sample,
+    season: unique.some(isSeason),
+  };
+}
+
+export const codeOf = (f: Frame, t: Term): string => (isSeason(t) ? `m${t.v.slice(7)}` : termCode(f.kind, t));
+
+/** Номера групп для наблюдений, которые вошли в оценку. */
+export const groupIds = (f: Frame, d: Design, key: FeKey): Int32Array => {
+  const id = f.ids(key);
+  return Int32Array.from(d.rows, (r) => id[r]);
+};

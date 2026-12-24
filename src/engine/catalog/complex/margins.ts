@@ -1,0 +1,298 @@
+import { margins as marginsOf, theil, type ByProduct, type Margins } from '../../calc/margins';
+import { width, yearAxis, type Grid } from '../../data/grid';
+import type { Store } from '../../data/store';
+import { loadGrid } from '../../data/trade';
+import { loadWorldProducts } from '../../data/world';
+import { and, count, fmt } from '../../format';
+import { eq, frac, id, num, op, paren, row, sub, sum } from '../../formula';
+import type { Note, TableResult } from '../../outcome';
+import type { Params } from '../../recipe';
+import { countryLabel, expandCountries } from '../../refs';
+import type { Indicator } from '../types';
+import { cell, columnsOf, COUNT, info, inFocus, mirrored, num as digits, preliminary, SHARE, span } from './common';
+
+export const byProduct = (g: Grid): ByProduct => new Map(g.items.map((it, n) => [it.id, g.y.subarray(n * width(g), (n + 1) * width(g))]));
+
+const line = (t: TableResult, n: number) => t.y.subarray(n * t.axis.labels.length, (n + 1) * t.axis.labels.length);
+/** Первое и последнее известное значение ряда. */
+function ends(y: ArrayLike<number>): [number, number] | null {
+  let a = 0;
+  let b = y.length - 1;
+  while (a < y.length && Number.isNaN(y[a])) a++;
+  while (b > a && Number.isNaN(y[b])) b--;
+  return a < b ? [a, b] : null;
+}
+
+/** Шесть знаков есть у стран СНГ и Китая. Если среди выбранных есть другие, для честного сравнения всем берём четыре. */
+function levelFor(p: Params, chosen: string[]): { level: 4 | 6; notes: Note[] } {
+  const market = p.partner && p.partner !== 'world' ? p.partner : null;
+  const deep = market ? inFocus(market) : chosen.every(inFocus);
+  const want = p.level === 4 ? 4 : 6;
+  if (want === 4 || deep) return { level: want, notes: [] };
+  return {
+    level: 4,
+    notes: [info('Посчитано по четырём знакам', `Шесть знаков на сайте есть только для стран СНГ и Китая. Числа по четырём и по шести знакам нельзя сравнивать, поэтому четыре взяты для всех выбранных стран.`)],
+  };
+}
+
+const MARGIN: Record<string, { get: (m: Margins) => Float64Array; name: string }> = {
+  ext: { get: (m) => m.ext, name: 'Ширина' },
+  int: { get: (m) => m.int, name: 'Глубина' },
+  share: { get: (m) => m.share, name: 'Экспорт к экспорту остальных' },
+};
+const lines = (level: number) => (level === 6 ? 'шести' : 'четырёх');
+
+export const marginsIndicator: Indicator = {
+  id: 'margins',
+  group: 'structure',
+  name: 'Ширина и глубина экспорта',
+  short: 'Страна растёт за счёт новых товаров или за счёт больших продаж прежних',
+  aka: ['extensive margin', 'intensive margin', 'экстенсивная граница', 'интенсивная граница', 'экстенсивная маржа', 'интенсивная маржа', 'Hummels Klenow', 'Хаммелс Кленоу', 'диверсификация'],
+  what: 'Ширина показывает, какая часть рынка приходится на товары, которые страна вообще вывозит. Глубина показывает её долю внутри этих товаров. Их произведение равно отношению экспорта страны к экспорту всех остальных.',
+  when: 'Когда нужно понять, как страна растёт: осваивает новые товары или продаёт больше прежних. Это обычное разложение в статьях о росте и диверсификации экспорта.',
+  limits: [
+    'Товар считается освоенным при любой поставке, даже на тысячу долларов. Поэтому ширина велика и у небольших стран.',
+    'У авторов каждая страна-покупатель это отдельный рынок, а потом рынки усредняются. Здесь рынок один: весь мир или страна, которую вы назвали.',
+    'По четырём знакам ширина всегда больше, чем по шести. Сравнивайте страны только на одном уровне.',
+  ],
+  refs: ['hummels2005'],
+  formula: row(
+    eq(sub(id('EM'), id('j')), frac(sum(row(id('i'), op('∈'), sub(id('I'), id('j'))), sub(id('x'), row(id('w'), id('i')))), sum(id('i'), sub(id('x'), row(id('w'), id('i')))))),
+    op(','),
+    eq(sub(id('IM'), id('j')), frac(sum(row(id('i'), op('∈'), sub(id('I'), id('j'))), sub(id('x'), row(id('j'), id('i')))), sum(row(id('i'), op('∈'), sub(id('I'), id('j'))), sub(id('x'), row(id('w'), id('i')))))),
+  ),
+  where: [
+    ['EM_j', 'ширина (extensive margin)'],
+    ['IM_j', 'глубина (intensive margin)'],
+    ['I_j', 'товары, которые вывозит страна j'],
+    ['x_ji', 'экспорт товара i из страны j'],
+    ['x_wi', 'экспорт товара i из всех остальных стран, без страны j'],
+  ],
+  controls: [
+    { k: 'countries', step: 'data', label: 'Экспортёры', max: 10, unions: false },
+    { k: 'partner', step: 'data', label: 'Рынок', world: true },
+    { k: 'level', step: 'data', options: [4, 6] },
+    { k: 'years', step: 'filter', min: 2 },
+    { k: 'products', step: 'filter' },
+    {
+      k: 'variant',
+      step: 'calc',
+      label: 'Что показать',
+      options: [
+        { id: 'ext', label: 'Ширину', what: 'Какая часть рынка приходится на товары, которые страна вывозит' },
+        { id: 'int', label: 'Глубину', what: 'Доля страны внутри этих товаров' },
+        { id: 'growth', label: 'Вклад в рост', what: 'Что изменило вес страны за период: новые товары или большие продажи прежних' },
+      ],
+    },
+  ],
+  defaults: { countries: ['RUS', 'KAZ', 'BLR', 'UZB', 'KGZ', 'ARM'], partner: 'world', level: 6, years: [2012, 2024], products: [], variant: 'ext' },
+  chart: 'line',
+  sources: ['baci'],
+  title: (p) => {
+    const where = p.partner && p.partner !== 'world' ? ` на рынке ${countryLabel(p.partner, 'g')}` : '';
+    return p.variant === 'growth' ? `Что изменило вес стран${where}, ${span(p.years)}: ширина или глубина` : `${p.variant === 'int' ? 'Глубина' : 'Ширина'} экспорта${where}, ${span(p.years)}`;
+  },
+  async compute(store, p) {
+    const market = p.partner && p.partner !== 'world' ? p.partner : null;
+    const chosen = expandCountries(p.countries).filter((i) => i !== market);
+    const { level, notes } = levelFor(p, chosen);
+    const [from, to] = p.years;
+    const size = to - from + 1;
+    const goods = { years: p.years, level, products: p.products ?? [], exceptProducts: p.exceptProducts ?? [] };
+    const [world, ...own] = await Promise.all([
+      market ? loadGrid(store, { ...goods, reporter: market, flow: 'm', by: 'product' }) : loadWorldProducts(store, goods),
+      ...chosen.map((iso) => loadGrid(store, { ...goods, reporter: iso, flow: 'x', by: 'product', ...(market ? { partners: [market] } : {}) })),
+    ]);
+    const all = byProduct(world);
+    const list = chosen.map((iso, n) => ({ iso, m: marginsOf(byProduct(own[n]), all, size) }));
+    const last = size - 1;
+    const common = {
+      notes: [...notes, ...(await preliminary(store, to)), ...(await mirrored(store, chosen, p.years))],
+      records: own.reduce((s, g) => s + g.rows, 0) + world.rows,
+      steps: {
+        data: { text: `Экспорт ${count(chosen.length, 'страны', 'стран', 'стран')} и ${market ? `весь ввоз ${countryLabel(market, 'g')}` : 'весь мировой экспорт'} по товарам из ${lines(level)} знаков` },
+        filter: { text: `${span(p.years)}, ${count(list[0]?.m.all[last] ?? 0, 'товар', 'товара', 'товаров')} на рынке в ${to} году` },
+        calc: { text: `Из рынка вычтен экспорт самой страны. Ширина × глубина = экспорт страны к экспорту остальных` },
+      },
+    };
+    if (p.variant === 'growth') {
+      return {
+        ...common,
+        columns: columnsOf(
+          list.map(({ iso, m }) => ({ iso, m, span: ends(m.share) })).filter((r) => r.span),
+          (r) => ({ id: r.iso, label: countryLabel(r.iso), country: r.iso }),
+          [
+            { id: 'share', label: 'Экспорт к остальным, рост', unit: SHARE, what: 'На сколько изменилось отношение экспорта страны к экспорту остальных', get: ({ m, span: s }) => m.share[s![1]] / m.share[s![0]] - 1 },
+            { id: 'dext', label: 'Ширина, рост', unit: SHARE, get: ({ m, span: s }) => m.ext[s![1]] / m.ext[s![0]] - 1 },
+            { id: 'dint', label: 'Глубина, рост', unit: SHARE, get: ({ m, span: s }) => m.int[s![1]] / m.int[s![0]] - 1 },
+            { id: 'ext0', label: `Ширина, ${from}`, unit: SHARE, get: ({ m, span: s }) => m.ext[s![0]] },
+            { id: 'ext1', label: `Ширина, ${to}`, unit: SHARE, get: ({ m, span: s }) => m.ext[s![1]] },
+            { id: 'int0', label: `Глубина, ${from}`, unit: { k: 'share', digits: 2 }, get: ({ m, span: s }) => m.int[s![0]] },
+            { id: 'int1', label: `Глубина, ${to}`, unit: { k: 'share', digits: 2 }, get: ({ m, span: s }) => m.int[s![1]] },
+            { id: 'goods', label: `Товаров вывозит, ${to}`, unit: COUNT, get: ({ m, span: s }) => m.goods[s![1]] },
+          ],
+          'share',
+        ),
+      };
+    }
+    const pick = MARGIN[p.variant ?? 'ext'] ?? MARGIN.ext;
+    const y = new Float64Array(chosen.length * size);
+    list.forEach(({ m }, n) => y.set(pick.get(m), n * size));
+    return {
+      ...common,
+      table: { axis: yearAxis(from, to), dim: 'country', rows: chosen.map((iso) => ({ id: iso, label: countryLabel(iso), country: iso })), y, unit: { k: 'share', digits: p.variant === 'int' ? 2 : 1 } },
+    };
+  },
+  say({ table: t, columns: c }, p) {
+    if (c) {
+      if (!c.rows.length) return [];
+      const pct = (i: number, col: string) => {
+        const v = cell(c, i, col) * 100;
+        return `${v > 0 ? '+' : ''}${fmt(v, 0)} %`;
+      };
+      const n = c.rows.length - 1;
+      const tell = (i: number) => `${c.rows[i].label}: вес на рынке ${pct(i, 'share')}, ширина ${pct(i, 'dext')}, глубина ${pct(i, 'dint')}.`;
+      return n ? [tell(0), tell(n)] : [tell(0)];
+    }
+    if (!t) return [];
+    const wide = p.variant !== 'int';
+    const rows = t.rows.flatMap((r, n) => {
+      const y = line(t, n);
+      const e = ends(y);
+      return e ? [{ r, a: y[e[0]], b: y[e[1]] }] : [];
+    });
+    if (!rows.length) return [];
+    rows.sort((a, b) => b.b - a.b);
+    const digit = wide ? 0 : 2;
+    const out = [
+      wide
+        ? `Самый широкий набор товаров у ${countryLabel(rows[0].r.id, 'g')}: на них приходится ${fmt(rows[0].b * 100, digit)} % рынка.`
+        : `Больше всех внутри своих товаров занимает ${rows[0].r.label}: ${fmt(rows[0].b * 100, digit)} % от экспорта остальных.`,
+    ];
+    if (rows.length > 1) {
+      const by = [...rows].sort((a, b) => b.b / b.a - a.b / a.a)[0];
+      out.push(`Сильнее всех ${wide ? 'ширина' : 'глубина'} изменилась вверх у ${countryLabel(by.r.id, 'g')}: с ${fmt(by.a * 100, digit)} до ${fmt(by.b * 100, digit)} %.`);
+    }
+    return out;
+  },
+};
+
+async function countLines(store: Store, level: 4 | 6): Promise<number> {
+  const { k } = await store.parquet('baci/w/products.parquet');
+  const seen = new Set<number>();
+  for (let r = 0; r < k.length; r++) seen.add(level === 6 ? k[r] : Math.floor(k[r] / 100));
+  return seen.size;
+}
+
+const PARTS = [
+  { id: 'ext', name: 'ширина' },
+  { id: 'int', name: 'глубина' },
+] as const;
+
+export const theilParts: Indicator = {
+  id: 'theil-parts',
+  group: 'concentration',
+  name: 'Индекс Тейла: ширина и глубина',
+  short: 'Экспорт сосредоточен из-за малого числа товаров или из-за перекоса между ними',
+  aka: ['Theil index', 'decomposition', 'разложение индекса Тейла', 'between', 'within', 'диверсификация экспорта', 'Cadot', 'горб диверсификации', 'extensive margin', 'intensive margin'],
+  what: 'Индекс Тейла равен нулю, когда страна вывозит все товары поровну, и растёт вместе с концентрацией. Он раскладывается на две части: сколько товаров страна не вывозит совсем (ширина) и насколько неравны те, что вывозит (глубина).',
+  when: 'Когда изучают диверсификацию: экспорт стал разнообразнее, потому что появились новые товары или потому что выровнялись прежние. На этом разложении построена работа о «горбе» диверсификации.',
+  limits: [
+    'Число товаров в справочнике влияет на индекс. Сравнивайте только расчёты с одинаковым числом знаков.',
+    'Товар с поставкой на тысячу долларов уже считается вывозимым.',
+    'Индекс зависит от цен: когда дорожает нефть, концентрация экспорта России или Казахстана растёт без всяких изменений в производстве.',
+  ],
+  refs: ['cadot2011', 'theil1967'],
+  formula: row(
+    id('T'),
+    op('='),
+    id('ln'),
+    paren(frac(id('n'), sub(id('n'), num('1')))),
+    op('+'),
+    sum(row(id('k'), op('∈'), id('A')), row(sub(id('s'), id('k')), op('·'), id('ln'), paren(row(sub(id('n'), num('1')), op('·'), sub(id('s'), id('k')))))),
+  ),
+  where: [
+    ['T', 'индекс Тейла: 0 при равных долях всех товаров, ln n при одном товаре'],
+    ['n', 'сколько товаров есть в справочнике'],
+    ['n_1', 'сколько товаров вывозит страна'],
+    ['A', 'товары, которые страна вывозит'],
+    ['s_k', 'доля товара k в экспорте страны'],
+    ['первая часть', 'ширина: неравенство между вывозимыми и невывозимыми товарами'],
+    ['вторая часть', 'глубина: неравенство внутри вывозимых товаров'],
+  ],
+  controls: [
+    { k: 'countries', step: 'data', label: 'Страны', max: 10, unions: false },
+    { k: 'level', step: 'data', options: [4, 6] },
+    { k: 'years', step: 'filter' },
+    {
+      k: 'variant',
+      step: 'calc',
+      label: 'Что показать',
+      options: [
+        { id: 'parts', label: 'Обе части', what: 'Ширина и глубина, вместе дают индекс Тейла' },
+        { id: 'total', label: 'Весь индекс', what: 'Удобно, когда стран несколько' },
+        { id: 'ext', label: 'Ширину', what: 'Концентрация из-за товаров, которых страна не вывозит' },
+        { id: 'int', label: 'Глубину', what: 'Концентрация внутри вывозимых товаров' },
+      ],
+    },
+  ],
+  defaults: { countries: ['KAZ'], level: 6, years: [2012, 2024], variant: 'parts' },
+  chart: 'area',
+  sources: ['baci'],
+  title: (p) => {
+    const what = { total: 'Индекс Тейла', ext: 'Индекс Тейла, ширина', int: 'Индекс Тейла, глубина' }[p.variant ?? ''] ?? 'Из чего складывается индекс Тейла';
+    return `${what}${p.countries.length === 1 ? ` для экспорта ${countryLabel(p.countries[0], 'g')}` : ''}, ${span(p.years)}`;
+  },
+  async compute(store, p) {
+    const chosen = expandCountries(p.countries);
+    const { level, notes } = levelFor({ ...p, partner: 'world' }, chosen);
+    const [from, to] = p.years;
+    const size = to - from + 1;
+    const [n, ...own] = await Promise.all([countLines(store, level), ...chosen.map((iso) => loadGrid(store, { reporter: iso, flow: 'x', years: p.years, by: 'product', level }))]);
+    const list = chosen.map((iso, i) => ({ iso, t: theil(byProduct(own[i]), n, size) }));
+    const rows =
+      (p.variant ?? 'parts') === 'parts'
+        ? list.flatMap(({ iso, t }) => PARTS.map((part) => ({ iso, id: chosen.length > 1 ? `${iso}:${part.id}` : part.id, label: chosen.length > 1 ? `${countryLabel(iso)}: ${part.name}` : part.name[0].toUpperCase() + part.name.slice(1), item: part.id, y: t[part.id] })))
+        : list.map(({ iso, t }) => ({ iso, id: iso, label: countryLabel(iso), item: undefined, y: t[p.variant as 'total' | 'ext' | 'int'] }));
+    const y = new Float64Array(rows.length * size);
+    rows.forEach((r, i) => y.set(r.y, i * size));
+    const active = list.map(({ iso, t }) => `${countryLabel(iso)} ${fmt(t.active[size - 1], 0)}`);
+    return {
+      table: {
+        axis: yearAxis(from, to),
+        dim: (p.variant ?? 'parts') === 'parts' ? 'part' : 'country',
+        rows: rows.map((r) => ({ id: r.id, label: r.label, country: r.iso, ...(r.item ? { item: r.item } : {}) })),
+        y,
+        unit: digits(2),
+      },
+      notes: [...notes, ...(await preliminary(store, to)), ...(await mirrored(store, chosen, p.years))],
+      records: own.reduce((s, g) => s + g.rows, 0),
+      steps: {
+        data: { text: `Экспорт ${count(chosen.length, 'страны', 'стран', 'стран')} по товарам из ${lines(level)} знаков` },
+        filter: { text: `${span(p.years)}. Сколько товаров вывозили в ${to} году: ${and(active)} из ${fmt(n, 0)}` },
+        calc: { text: `Наибольшее возможное значение ln ${fmt(n, 0)} = ${fmt(Math.log(n), 2)}: весь экспорт из одного товара` },
+      },
+    };
+  },
+  say({ table: t }, p) {
+    if (!t) return [];
+    if ((p.variant ?? 'parts') !== 'parts' || t.rows.length !== 2) {
+      const rows = t.rows.map((r, n) => ({ r, v: line(t, n)[t.axis.labels.length - 1] })).filter((x) => !Number.isNaN(x.v));
+      if (rows.length < 2) return [];
+      rows.sort((a, b) => b.v - a.v);
+      return [`В ${p.years[1]} году выше всех ${rows[0].r.label} (${fmt(rows[0].v, 2)}), ниже всех ${rows[rows.length - 1].r.label} (${fmt(rows[rows.length - 1].v, 2)}).`];
+    }
+    const [ext, int] = [line(t, 0), line(t, 1)];
+    const e = ends(ext);
+    if (!e) return [];
+    const [a, b] = e;
+    const total = (i: number) => ext[i] + int[i];
+    const d = total(b) - total(a);
+    const [de, di] = [ext[b] - ext[a], int[b] - int[a]];
+    const main = Math.abs(de) > Math.abs(di) ? 'из-за числа товаров' : 'из-за перекоса между уже вывозимыми товарами';
+    return [
+      `Индекс Тейла экспорта ${countryLabel(p.countries[0], 'g')} ${d > 0 ? 'вырос' : 'снизился'} с ${fmt(total(a), 2)} в ${t.axis.labels[a]} до ${fmt(total(b), 2)} в ${t.axis.labels[b]}: экспорт стал ${d > 0 ? 'сосредоточеннее' : 'разнообразнее'}.`,
+      `Изменение в основном ${main}: ширина ${de > 0 ? '+' : ''}${fmt(de, 2)}, глубина ${di > 0 ? '+' : ''}${fmt(di, 2)}.`,
+    ];
+  },
+};

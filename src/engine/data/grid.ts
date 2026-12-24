@@ -18,6 +18,10 @@ export interface Item {
 export interface Gap {
   partner: string;
   years: number[];
+  /** Чья торговля с этим партнёром неизвестна, если считали для нескольких стран */
+  who?: string;
+  /** Партнёр не показан отдельно, но в итог его торговля не вошла */
+  hidden?: boolean;
 }
 
 export type Dimension = 'total' | 'partner' | 'product' | 'country' | 'part';
@@ -40,6 +44,8 @@ export interface Grid extends Val {
   gaps: Gap[];
   /** Сколько записей источника сложено */
   rows: number;
+  /** false: сложены готовые суммы, и число исходных записей неизвестно */
+  counted?: boolean;
 }
 
 export const yearAxis = (from: number, to: number): Axis => ({

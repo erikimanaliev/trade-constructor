@@ -1,0 +1,172 @@
+import { fmt } from '../format';
+import type { Coef, FitColumn } from '../outcome';
+import type { FeKey, Method, ModelColumn, SeKind } from '../recipe';
+import type { Cov, FitOut } from '../stats/api';
+import { fit } from '../stats/fit';
+import { design, groupIds, type Design } from './design';
+import type { Frame } from './frame';
+import { sayCoef, sig, type SayContext } from './say';
+import { low } from './terms';
+import type { DataKind } from './types';
+import { variable } from './vars';
+
+export interface Fitted {
+  d: Design;
+  out: FitOut;
+  title: string;
+  col: ModelColumn;
+  fe: FeKey[];
+  cluster: FeKey[];
+  /** Точка поворота для переменных с квадратом: имя столбца квадрата -> значение переменной */
+  turns: Map<string, Turn>;
+}
+
+export interface Turn {
+  linear: string;
+  at: number;
+  /** Границы 95 % по дельта-методу */
+  lo: number;
+  hi: number;
+  /** Доля наблюдений ниже точки поворота */
+  below: number;
+}
+
+export const METHOD: Record<Method, string> = {
+  ols: 'МНК',
+  ppml: 'PPML',
+  iv: 'Инструменты (2МНК)',
+  re: 'Случайные эффекты',
+  be: 'Между странами',
+  fd: 'Первые разности',
+};
+
+export const FE_NAME: Record<DataKind, Partial<Record<FeKey, string>>> = {
+  pairs: { i: 'экспортёр', j: 'импортёр', t: 'год', it: 'экспортёр-год', jt: 'импортёр-год', ij: 'пара стран' },
+  panel: { c: 'страна', t: 'год' },
+  series: {},
+};
+
+/** По чему группируются ошибки, если человек не выбрал сам: в панели по объекту, на одном годе по обеим странам. */
+export function clusterOf(f: Frame, col: ModelColumn): FeKey[] {
+  if (col.se !== 'cluster') return [];
+  if (col.cluster?.length) return col.cluster;
+  if (f.kind === 'panel') return ['c'];
+  return f.span[0] === f.span[1] ? ['i', 'j'] : ['ij'];
+}
+
+export function covOf(f: Frame, d: Design, col: ModelColumn): Cov {
+  if (col.se === 'cluster') return { kind: 'cluster', by: clusterOf(f, col).map((k) => groupIds(f, d, k)) };
+  if (col.se === 'hac') return { kind: 'hac', lags: col.lags };
+  if (col.se === 'dk') return { kind: 'dk', time: Int32Array.from(d.rows, (r) => f.time[r]), lags: col.lags };
+  return { kind: col.se };
+}
+
+export const SE_NAME: Record<SeKind, string> = {
+  classic: 'обычные',
+  hc1: 'устойчивые к разному разбросу (HC1)',
+  hc3: 'устойчивые к разному разбросу (HC3)',
+  cluster: 'сгруппированы',
+  hac: 'Ньюи-Вест',
+  dk: 'Дрисколл-Край',
+};
+
+export function estimate(f: Frame, col: ModelColumn, names: Record<string, string>, title: string): Fitted {
+  const d = design(f, col, names);
+  const fe = [...new Set(col.fe)];
+  const endog = new Set(col.endogenous ?? []);
+  const out = fit({
+    y: d.y,
+    x: d.x,
+    method: col.method === 'ppml' ? 'ppml' : col.method === 'iv' ? 'iv' : 'ols',
+    fe: fe.map((k) => ({ name: k, id: groupIds(f, d, k) })),
+    cov: covOf(f, d, col),
+    ...(col.method === 'iv' ? { endog: d.x.filter((x) => endog.has(x.name) || endog.has(d.terms.get(x.name)!.v)).map((x) => x.name), z: d.z } : {}),
+  });
+  return { d, out, title, col, fe, cluster: clusterOf(f, col), turns: turns(d, out) };
+}
+
+/** Квадрат без первой степени не читается, а вместе они дают точку, где кривая поворачивает. */
+function turns(d: Design, out: FitOut): Map<string, Turn> {
+  const res = new Map<string, Turn>();
+  out.names.forEach((name, b) => {
+    const t = d.terms.get(name);
+    if (!t?.sq) return;
+    const linear = [...d.terms].find(([, u]) => u.v === t.v && !!u.ln === !!t.ln && !u.sq && !!u.d === !!t.d && (u.lag ?? 0) === (t.lag ?? 0) && !u.by)?.[0];
+    const a = linear ? out.names.indexOf(linear) : -1;
+    if (a < 0) return;
+    const [b1, b2] = [out.beta[a], out.beta[b]];
+    const x = -b1 / (2 * b2);
+    // дельта-метод: производные точки поворота по двум коэффициентам
+    const g1 = -1 / (2 * b2);
+    const g2 = b1 / (2 * b2 * b2);
+    const se = Math.sqrt(g1 * g1 * out.vcov[a][a] + 2 * g1 * g2 * out.vcov[a][b] + g2 * g2 * out.vcov[b][b]);
+    const back = (v: number) => (t.ln ? Math.exp(v) : v);
+    const v = d.x.find((c) => c.name === linear)!.v;
+    let below = 0;
+    for (const r of out.used) if (v[r] < x) below++;
+    res.set(name, { linear: linear!, at: back(x), lo: back(x - 1.959963984540054 * se), hi: back(x + 1.959963984540054 * se), below: below / out.used.length });
+  });
+  return res;
+}
+
+export function toColumn(f: Frame, m: Fitted, names: Record<string, string>): FitColumn {
+  const { d, out, col } = m;
+  const ctx: SayContext = { data: f.kind, method: col.method, y: col.y, names };
+  const linear = new Set([...m.turns.values()].map((t) => t.linear));
+  const coefs: Coef[] = out.names.flatMap((name, k): Coef[] => {
+    const t = d.terms.get(name);
+    if (t?.v.startsWith('season.')) return [];
+    const base = { name, beta: out.beta[k], se: out.se[k], stat: out.stat[k], p: out.p[k], ci: out.ci[k] };
+    if (!t) return [{ ...base, label: 'Константа' }];
+    const turn = m.turns.get(name);
+    const squared = turn ? { linear: false, turn: turnText(turn, out.p[k], f, t.v) } : linear.has(name) ? { linear: true } : undefined;
+    return [{ ...base, label: d.labels.get(name)!, say: sayCoef(ctx, t, { beta: out.beta[k], p: out.p[k] }, squared) || undefined }];
+  });
+  const stats: { label: string; value: string }[] = [{ label: 'Наблюдений', value: fmt(out.n, 0) }];
+  const add = (label: string, value: string | undefined) => value !== undefined && stats.push({ label, value });
+  if (f.kind === 'pairs' && f.span[0] < f.span[1]) add('Пар стран', fmt(new Set(pickUnits(f, m)).size, 0));
+  if (f.kind === 'panel') add('Стран', fmt(new Set(pickUnits(f, m)).size, 0));
+  if (col.method === 'ppml') add('Псевдо-R²', r2(out.r2pseudo));
+  else {
+    add('R²', r2(out.r2));
+    if (!m.fe.length) add('Скорректированный R²', r2(out.r2adj));
+  }
+  if (m.fe.length && col.method !== 'ppml') add('R² внутри эффектов', r2(out.r2within));
+  if (f.kind !== 'series') add('Фиксированные эффекты', m.fe.length ? m.fe.map((k) => FE_NAME[f.kind][k] ?? k).join(', ') : 'нет');
+  if (d.season) add('Сезонные переменные', 'да');
+  add('Стандартные ошибки', seText(f, m));
+  if (out.first?.length) for (const x of out.first) add(`F первого шага: ${low(d.labels.get(x.name) ?? x.name)}`, fmt(x.f, 1));
+  return {
+    title: m.title,
+    method: METHOD[col.method],
+    y: d.yLabel,
+    coefs,
+    stats,
+    n: out.n,
+    dropped: out.dropped.map((x) => d.labels.get(x) ?? x),
+    converged: out.converged,
+  };
+}
+
+const r2 = (v: number | undefined) => (v === undefined || !Number.isFinite(v) ? undefined : fmt(v, 3, true));
+
+export function* pickUnits(f: Frame, m: Fitted): Generator<number> {
+  for (const r of m.out.used) yield f.unit[m.d.rows[r]];
+}
+
+export function seText(f: Frame, m: Fitted): string {
+  if (m.col.se === 'cluster') {
+    const by = m.cluster.map((k) => FE_NAME[f.kind][k] ?? k).join(' и ');
+    return `группы: ${by} (${(m.out.clusters ?? []).map((g) => fmt(g, 0)).join(' и ')})`;
+  }
+  return SE_NAME[m.col.se];
+}
+
+function turnText(t: Turn, p: number, f: Frame, v: string): string {
+  if (p >= 0.1) return '';
+  const unit = variable(f.kind, v).unit;
+  const show = (x: number) => `${sig(x, 2)}${unit === '$' ? ' $' : unit?.startsWith('%') ? ' %' : ''}`;
+  const out = t.below < 0.02 || t.below > 0.98 ? ' Это за пределами данных, поэтому на деле видна только одна ветвь.' : ` Ниже этой точки ${fmt(t.below * 100, 0)} % наблюдений.`;
+  return `Поворот примерно при ${show(t.at)} (95 %: от ${show(t.lo)} до ${show(t.hi)}).${out}`;
+}
+

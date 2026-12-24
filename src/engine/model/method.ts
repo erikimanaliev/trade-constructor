@@ -1,0 +1,125 @@
+import { and, fmt } from '../format';
+import { eq, id, num, op, paren, row, sub, sup, text, type F } from '../formula';
+import type { Method as MethodText } from '../outcome';
+import type { FeKey, ModelSpec, Term } from '../recipe';
+import { FE_NAME, SE_NAME, type Fitted } from './estimate';
+import type { Frame } from './frame';
+import { low, termLabel } from './terms';
+import type { DataKind } from './types';
+import { variable } from './vars';
+
+/** Запись модели формулами и словами: её вставляют в методику статьи. */
+
+const INDEX: Record<DataKind, string> = { pairs: 'ijt', panel: 'it', series: 't' };
+
+/** Символ переменной с индексами и преобразованиями */
+export function symbol(kind: DataKind, t: Term, single: boolean): F {
+  const v = variable(kind, t.v);
+  const [base, full] = v.sym ?? [(v.code ?? v.id).replace(/_/g, '').toUpperCase(), INDEX[kind]];
+  // год в индексе не нужен, если он один
+  const idx = single ? full.replace('t', '') : full;
+  const lagged = t.lag && idx.includes('t') ? row(...(idx.length > 1 ? [id(idx.replace('t', '')), op(',')] : []), id('t'), op('−'), num(String(t.lag))) : id(idx);
+  let f: F = idx ? sub(id(base), lagged) : id(base);
+  if (t.ln) f = row(op('ln'), f);
+  if (t.sq) f = sup(paren(f), num('2'));
+  if (t.d) f = row(id('Δ'), f);
+  if (t.by) f = row(f, op('·'), symbol(kind, t.by, single));
+  return f;
+}
+
+const EFFECT: Record<FeKey, [string, string]> = { i: ['π', 'i'], j: ['χ', 'j'], t: ['λ', 't'], c: ['α', 'i'], it: ['π', 'it'], jt: ['χ', 'jt'], ij: ['μ', 'ij'] };
+
+export function equation(f: Frame, m: Fitted): F {
+  const single = f.kind === 'pairs' && f.span[0] === f.span[1];
+  const idx = single ? 'ij' : INDEX[f.kind];
+  const plus = (a: F[]) => a.flatMap((x, k) => (k ? [op('+'), x] : [x]));
+  const xs = m.col.x.filter((t) => t.v !== 'season' && !dropped(m, t));
+  const right: F[] = [];
+  if (!m.fe.length) right.push(sub(id('β'), num('0')));
+  xs.forEach((t, k) => right.push(row(sub(id('β'), num(String(k + 1))), symbol(f.kind, t, single))));
+  if (m.col.x.some((t) => t.v === 'season')) right.push(sub(id('γ'), id('m')));
+  for (const k of m.fe) right.push(sub(id(EFFECT[k][0]), id(EFFECT[k][1])));
+  const y = symbol(f.kind, m.col.y, single);
+  if (m.col.method === 'ppml') return eq(y, row(op('exp'), paren(...plus(right)), op('·'), sub(id('ε'), id(idx))));
+  return eq(y, row(...plus([...right, sub(id('ε'), id(idx))])));
+}
+
+const dropped = (m: Fitted, t: Term) => m.out.dropped.some((n) => m.d.terms.get(n) === t);
+
+export function describe(f: Frame, spec: ModelSpec, fits: Fitted[], names: Record<string, string>): MethodText {
+  const seen = new Set<string>();
+  const formulas: MethodText['formulas'] = [];
+  fits.forEach((m, k) => {
+    const e = equation(f, m);
+    const key = JSON.stringify(e);
+    if (seen.has(key)) return;
+    seen.add(key);
+    formulas.push({ title: fits.length > 1 ? `Столбец ${k + 1}` : undefined, f: e });
+  });
+  const single = f.kind === 'pairs' && f.span[0] === f.span[1];
+  const where = new Map<string, string>();
+  for (const m of fits)
+    for (const t of [m.col.y, ...m.col.x, ...(m.col.instruments ?? [])]) {
+      for (let u: Term | undefined = t; u; u = u.by) {
+        if (u.v === 'season') continue;
+        const v = variable(f.kind, u.v);
+        const plain = symbol(f.kind, { v: u.v }, single);
+        const key = plainText(plain);
+        if (!where.has(key)) where.set(key, `${names[u.v] ? `событие «${names[u.v]}»` : low(v.label)}${v.unit ? `, ${v.unit}` : ''}`);
+      }
+    }
+  const effects = [...new Set(fits.flatMap((m) => m.fe))];
+  for (const k of effects) where.set(`${EFFECT[k][0]}_${EFFECT[k][1]}`, `фиксированный эффект: ${FE_NAME[f.kind][k]}`);
+  if (f.kind === 'pairs') where.set(single ? 'i, j' : 'i, j, t', single ? 'экспортёр и импортёр' : 'экспортёр, импортёр и год');
+  else if (f.kind === 'panel') where.set('i, t', 'страна и год');
+  else where.set('t', 'месяц');
+  if (fits.some((m) => m.col.x.some((t) => t.d) || m.col.y.d)) where.set('Δ', f.kind === 'series' ? 'изменение к прошлому месяцу' : 'изменение к прошлому году');
+  where.set('ε', 'случайная ошибка');
+  return { formulas, where: [...where], text: steps(f, spec, fits, names), limits: [], refs: [] };
+}
+
+function plainText(f: F): string {
+  if (f.t === 'sub') return `${plainText(f.a)}_${plainText(f.b)}`;
+  return 'v' in f ? f.v : '';
+}
+
+const HOW: Record<string, string> = {
+  ols: 'Метод наименьших квадратов подбирает коэффициенты так, чтобы сумма квадратов отклонений была наименьшей.',
+  ppml: 'PPML (псевдомаксимальное правдоподобие Пуассона) оценивает модель в исходных долларах, поэтому нулевая торговля остаётся в расчёте, а разный разброс у крупных и мелких наблюдений не смещает коэффициенты.',
+  iv: 'Двухшаговый МНК: сначала переменную, которая сама зависит от результата, предсказывают инструментами, потом в модель ставят предсказание.',
+  re: 'Модель со случайными эффектами считает постоянные отличия стран случайными и не связанными с переменными.',
+  be: 'Модель «между странами» сравнивает средние за все годы, а изменения во времени не использует.',
+  fd: 'Первые разности: вместо уровней берутся изменения к прошлому году, поэтому всё постоянное у страны исчезает.',
+};
+
+function steps(f: Frame, spec: ModelSpec, fits: Fitted[], names: Record<string, string>): string[] {
+  const out: string[] = [];
+  const [a, b] = f.span;
+  if (f.kind === 'pairs') {
+    out.push(
+      `Наблюдение это торговля одной страны с другой${a === b ? ` за ${a} год` : ` за один год, период ${a}–${b}`}. Потоки взяты из BACI, расстояния и признаки пар из базы Gravity (CEPII), ВВП и население из данных Всемирного банка.`,
+      'Если пара стран не торговала, но хотя бы одна из них отчиталась, в расчёт идёт ноль. Если не отчитался никто, пара за этот год исключена.',
+    );
+  } else if (f.kind === 'panel') out.push(`Наблюдение это страна за один год, период ${a}–${b}. Пропуски не заполняются: строка без данных хотя бы по одной переменной в столбец не входит.`);
+  else out.push(`Наблюдение это один месяц, период с ${f.label(f.inside.indexOf(1))} по ${f.label(f.n - 1)}.`);
+  for (const k of new Set(fits.map((m) => m.col.method))) out.push(HOW[k]);
+  const effects = [...new Set(fits.flatMap((m) => m.fe))];
+  if (effects.length)
+    out.push(
+      `Фиксированные эффекты (${and(effects.map((k) => FE_NAME[f.kind][k]!))}) убирают всё, что у этой группы постоянно, даже если мы этого не измеряем. Они вычитаются из переменных перед оценкой, результат такой же, как с отдельной переменной на каждую группу.`,
+    );
+  for (const s of new Set(fits.map((m) => m.col.se))) {
+    const m = fits.find((x) => x.col.se === s)!;
+    if (s === 'cluster') out.push(`Стандартные ошибки сгруппированы (${and(m.cluster.map((k) => FE_NAME[f.kind][k]!))}): внутри группы ошибки могут быть связаны между собой как угодно. Поправка на малое число групп как в fixest и pyfixest.`);
+    else if (s === 'hac') out.push(`Стандартные ошибки Ньюи-Веста: учитывают разный разброс и связь соседних месяцев, окно ${m.col.lags ?? 'по правилу 4(T/100)^(2/9)'}.`);
+    else if (s === 'dk') out.push('Стандартные ошибки Дрисколла-Края: учитывают общие для всех стран потрясения и связь соседних лет.');
+    else out.push(`Стандартные ошибки ${SE_NAME[s]}.`);
+  }
+  const lost = fits.map((m) => m.d.lost.reduce((s, l) => s + l.n, 0) + f.lost.reduce((s, l) => s + l.n, 0));
+  if (Math.max(...lost) > 0) out.push(`Из-за пропусков, нулей под логарифмом и отбора в столбцы не вошло ${and(fits.map((_, k) => fmt(lost[k], 0)))} строк.`);
+  void spec;
+  void names;
+  return out;
+}
+
+export { termLabel, text };

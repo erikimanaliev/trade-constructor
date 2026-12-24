@@ -1,0 +1,120 @@
+import { NotAvailable, type Store } from '../data/store';
+import { readMeta } from '../data/trade';
+import type { FeKey, ModelSpec } from '../recipe';
+import { COUNTRIES } from '../refs';
+import type { Frame, Lost } from './frame';
+import { isoSet } from './pairs';
+import { variable } from './vars';
+
+interface Wb {
+  from: number;
+  to: number;
+  v: Record<string, (number | null)[]>;
+}
+
+const SPECIAL = new Set(['trend', 'event']);
+const POP = 'SP.POP.TOTL';
+
+/** Страны по годам: показатели Всемирного банка и индексы, посчитанные по BACI. */
+export async function loadPanel(store: Store, spec: ModelSpec, need: Set<string>, back: number, progress?: (s: string) => void): Promise<Frame> {
+  const s = spec.sample;
+  const baci = [...need].filter((v) => !SPECIAL.has(v) && variable('panel', v).source === 'baci');
+  const codes = new Set([...need].filter((v) => !SPECIAL.has(v) && variable('panel', v).source === 'wb'));
+  if (s.minPop) codes.add(POP);
+  progress?.('Загружаю показатели стран');
+  const [meta, idx, macro] = await Promise.all([
+    readMeta(store),
+    baci.length ? store.parquet('baci/w/panel.parquet') : null,
+    Promise.all([...codes].map(async (c) => [c, await store.json<Wb>(`wb/${c}.json`)] as const)).then((x) => new Map(x)),
+  ]);
+
+  const [ask0, ask1] = s.years;
+  let first = ask0;
+  let last = ask1;
+  if (idx) {
+    first = Math.max(first, meta.years[0]);
+    last = Math.min(last, meta.years[1]);
+  }
+  for (const w of macro.values()) {
+    first = Math.max(first, w.from);
+    last = Math.min(last, w.to);
+  }
+  if (first > last) throw new NotAvailable('У выбранных переменных нет общих лет', idx ? `Показатели по торговле есть за ${meta.years[0]}–${meta.years[1]} годы.` : 'Выберите другие годы.');
+  const lo = first - back;
+  const T = last - lo + 1;
+
+  const only = isoSet(s.countries);
+  let list = COUNTRIES.filter((c) => !only || only.has(c.i));
+  const all = list.length;
+  if (s.minPop) {
+    const w = macro.get(POP)!;
+    list = list.filter((c) => {
+      const p = (w.v[c.i] ?? []).slice(0, last - w.from + 1).filter((v): v is number => v !== null);
+      return p.length > 0 && p[p.length - 1] >= s.minPop! * 1e6;
+    });
+  }
+  if (!list.length) throw new NotAvailable('Под этот отбор не попала ни одна страна', 'Уберите часть условий.');
+  const C = list.length;
+  const n = C * T;
+  const unit = Int32Array.from({ length: n }, (_, r) => Math.floor(r / T));
+  const time = Int32Array.from({ length: n }, (_, r) => lo + (r % T));
+  const inside = Uint8Array.from(time, (t) => (t >= first ? 1 : 0));
+
+  const at = new Map(list.map((c, k) => [c.c, k]));
+  const ec = isoSet(spec.event?.countries);
+  const hit = list.map((c) => (spec.event && (!ec || ec.has(c.i)) ? 1 : 0));
+
+  const make = (v: string): Float64Array => {
+    if (v === 'trend') return Float64Array.from(time, (t) => t - first + 1);
+    if (v === 'event') return Float64Array.from(time, (t, r) => (hit[unit[r]] && t >= spec.event!.year ? 1 : 0));
+    const out = new Float64Array(n).fill(NaN);
+    const w = macro.get(v);
+    if (w) {
+      list.forEach((c, k) => {
+        const a = w.v[c.i];
+        if (a) for (let t = 0; t < T; t++) out[k * T + t] = a[lo + t - w.from] ?? NaN;
+      });
+      return out;
+    }
+    const col = idx![v] as ArrayLike<number | null> | undefined;
+    if (!col) throw new NotAvailable(`В файле показателей стран нет столбца ${v}`);
+    for (let r = 0; r < idx!.c.length; r++) {
+      const k = at.get(idx!.c[r]);
+      const t = idx!.t[r] + meta.baseYear - lo;
+      if (k !== undefined && t >= 0 && t < T) out[k * T + t] = col[r] ?? NaN;
+    }
+    return out;
+  };
+  const cache = new Map<string, Float64Array>();
+  const lost: Lost[] = [];
+  if (all > C) lost.push({ why: `в стране меньше ${String(s.minPop).replace('.', ',')} млн жителей или нет данных о населении`, n: (all - C) * (last - first + 1) });
+  return {
+    kind: 'panel',
+    n,
+    time,
+    unit,
+    inside,
+    raw: (v) => {
+      let a = cache.get(v);
+      if (!a) cache.set(v, (a = make(v)));
+      return a;
+    },
+    ids: (k: FeKey) => {
+      if (k === 'c') return unit;
+      if (k === 't') return time;
+      throw new Error(`У панели стран нет группировки ${k}`);
+    },
+    label: (r) => `${list[unit[r]].n}, ${time[r]}`,
+    period: (r) => String(time[r]),
+    keys: [
+      { name: 'country', at: (r) => list[unit[r]].i },
+      { name: 'year', at: (r) => time[r] },
+    ],
+    lost,
+    gaps: [],
+    sources: [...(codes.size ? (['wb'] as const) : []), ...(baci.length || need.has('event') ? (['baci'] as const) : [])],
+    records: n,
+    treated: spec.event ? Uint8Array.from(unit, (u) => hit[u]) : undefined,
+    span: [first, last],
+  };
+}

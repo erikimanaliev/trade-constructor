@@ -53,22 +53,46 @@ export function country(iso: string): Country {
   return c;
 }
 
-/** Раскрывает группы («g:cis») в список стран без повторов. */
+const groupOf = (token: string) => (/^[gu]:/.test(token) ? GROUPS.find((g) => g.id === token.slice(2)) : undefined);
+
+/** Раскрывает группы («g:cis», «u:cis») и «all» в список стран без повторов. */
 export function expandCountries(tokens: string[]): string[] {
   const out = new Set<string>();
   for (const t of tokens) {
-    if (t.startsWith('g:')) GROUPS.find((g) => g.id === t.slice(2))?.members.forEach((m) => out.add(m));
+    if (t === 'all') COUNTRIES.forEach((c) => out.add(c.i));
+    else if (/^[gu]:/.test(t)) groupOf(t)?.members.forEach((m) => out.add(m));
     else out.add(t);
   }
   return [...out];
 }
 
-export function countryLabel(token: string, form: 'n' | 'g' = 'n'): string {
-  if (token.startsWith('g:')) {
-    const g = GROUPS.find((x) => x.id === token.slice(2));
-    return g ? (form === 'g' ? g.gen : g.name) : token;
-  }
-  return BY_ISO.get(token)?.[form] ?? token;
+type Form = 'n' | 'g' | 'w' | 'to';
+
+const WHOLE: Record<string, Record<Form, string>> = {
+  world: { n: 'Весь мир', g: 'мира', w: 'со всем миром', to: 'во все страны' },
+  all: { n: 'Все страны', g: 'всех стран', w: 'со всеми странами', to: 'во все страны' },
+};
+
+/** Острова и Украина: «на Кипр», остальные «в Китай» */
+const ON = new Set('ABW AIA ASM BES BHS BLM BMU BRB CCK COK COM CUB CUW CXR CYM CYP DMA FJI FLK GRD GUM HTI JAM KNA LCA LKA MDG MDV MHL MLT MNP MSR MUS MYT NFK NIU NRU PCN PHL PLW SHN SLB SPM SXM SYC TCA TKL TTO TUV TWN UKR VCT VGB WLF WSM'.split(' '));
+
+/** Винительный падеж по именительному и родительному: слова, которые не склоняются, в них совпадают. */
+function accusative(c: Country): string {
+  const gen = c.g.match(/[А-Яа-яЁё’]+/g) ?? [];
+  let n = 0;
+  return c.n.replace(/[А-Яа-яЁё’]+/g, (w) => {
+    if (w === gen[n++] || /^острова$/i.test(w)) return w;
+    return w.replace(/ая$/, 'ую').replace(/яя$/, 'юю').replace(/а$/, 'у').replace(/я$/, 'ю');
+  });
+}
+
+/** Имя страны, группы или всего мира: «Казахстан», «Казахстана», «с Казахстаном», «в Казахстан». */
+export function countryLabel(token: string, form: Form = 'n'): string {
+  const g = groupOf(token);
+  if (g) return { n: g.name, g: g.gen, w: `со странами ${g.gen}`, to: `в страны ${g.gen}` }[form];
+  const c = BY_ISO.get(token);
+  if (c && form === 'to') return `${ON.has(c.i) ? 'на' : /^(Вьетнам|Ф[рл])/.test(c.n) ? 'во' : 'в'} ${accusative(c)}`;
+  return WHOLE[token]?.[form] ?? c?.[form as 'n'] ?? token;
 }
 
 /** Короткое имя товара любого уровня. Для шести знаков имя подгружается отдельно, до этого показываем код. */

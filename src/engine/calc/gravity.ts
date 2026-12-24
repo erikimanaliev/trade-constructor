@@ -1,7 +1,8 @@
 import type { Columns, Store } from '../data/store';
 import { readReporting } from '../data/trade';
 import { BROADS, BY_CODE, BY_ISO, GROUPS } from '../refs';
-import { ols, ppml, type Fit } from '../stats/regression';
+import type { FitOut } from '../stats/api';
+import { fit } from '../stats/fit';
 
 export type GravityVar = 'dist' | 'contig' | 'lang' | 'colony' | 'fta' | 'exussr' | 'eaeu';
 
@@ -27,7 +28,7 @@ export interface GravityPair {
 }
 
 export interface GravityResult {
-  fit: Fit;
+  fit: FitOut;
   pairs: GravityPair[];
   countries: number;
   /** Пары с нулевой торговлей: в МНК с логарифмами не участвуют */
@@ -67,7 +68,6 @@ export async function gravity(store: Store, q: GravityQuery): Promise<GravityRes
   const reported = new Set(reporting.years[String(q.year)] ?? []);
   const exussr = members('exussr');
   const eaeu = members('eaeu');
-  const seen = new Set<number>();
   const rows: { i: number; j: number; v: number; d: number; r: number }[] = [];
   let zeros = 0;
   let unknown = 0;
@@ -82,7 +82,6 @@ export async function gravity(store: Store, q: GravityQuery): Promise<GravityRes
     }
     if (!v) zeros++;
     if (!v && q.method === 'ols') continue;
-    seen.add(i).add(j);
     rows.push({ i, j, v, d: pairs.dist[r], r });
   }
   const column = (f: (x: (typeof rows)[number]) => number) => Float64Array.from(rows, f);
@@ -97,27 +96,29 @@ export async function gravity(store: Store, q: GravityQuery): Promise<GravityRes
     exussr: () => both(exussr),
     eaeu: () => both(eaeu),
   };
-  const names: string[] = [...q.vars];
-  const X = q.vars.map((v) => make[v]());
-  if (!q.fe) {
-    names.unshift('const', 'gdp_o', 'gdp_d');
-    X.unshift(
-      new Float64Array(rows.length).fill(1),
-      column((x) => Math.log(size.get(x.i)!)),
-      column((x) => Math.log(size.get(x.j)!)),
+  const x = q.vars.map((name) => ({ name: name as string, v: make[name]() }));
+  if (!q.fe)
+    x.unshift(
+      { name: 'gdp_o', v: column((r) => Math.log(size.get(r.i)!)) },
+      { name: 'gdp_d', v: column((r) => Math.log(size.get(r.j)!)) },
     );
-  }
-  const fe = q.fe ? [column((x) => x.i), column((x) => x.j)] : undefined;
-  const fit = q.method === 'ols' ? ols(column((x) => Math.log(x.v)), X, { names, fe }) : ppml(column((x) => x.v), X, { names, fe });
+  const model = fit({
+    y: column((r) => (q.method === 'ols' ? Math.log(r.v) : r.v)),
+    x,
+    method: q.method,
+    fe: q.fe ? [{ name: 'экспортёр', id: column((r) => r.i) }, { name: 'импортёр', id: column((r) => r.j) }] : undefined,
+    cov: { kind: 'hc1' },
+  });
+  const kept = Array.from(model.used, (r) => rows[r]);
   return {
-    fit,
-    pairs: rows
+    fit: model,
+    pairs: kept
       .map((x, n) => {
-        const model = q.method === 'ols' ? Math.exp(fit.fitted[n]) : fit.fitted[n];
-        return { from: BY_CODE.get(x.i)!.i, to: BY_CODE.get(x.j)!.i, fact: x.v, model, ratio: x.v / model, dist: x.d };
+        const m = q.method === 'ols' ? Math.exp(model.fitted[n]) : model.fitted[n];
+        return { from: BY_CODE.get(x.i)!.i, to: BY_CODE.get(x.j)!.i, fact: x.v, model: m, ratio: x.v / m, dist: x.d };
       })
       .sort((a, b) => b.ratio - a.ratio),
-    countries: seen.size,
+    countries: new Set(kept.flatMap((x) => [x.i, x.j])).size,
     zeros,
     unknown,
   };

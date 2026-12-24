@@ -41,7 +41,21 @@ export class LoadError extends Error {
     readonly path: string,
     readonly status: number,
   ) {
-    super(status === 404 ? `Файл данных ${path} не найден` : `Не удалось загрузить ${path}${status ? ` (код ${status})` : ''}`);
+    super(status === 404 ? `Файл данных ${path} не найден` : `Не удалось загрузить ${path}${status ? ` (код ${status})` : ''}. Проверьте соединение и попробуйте ещё раз`);
+    this.name = 'LoadError';
+  }
+}
+
+/** Таких данных на сайте нет. Сообщение говорит, чего именно нет и что выбрать вместо этого. */
+export class NotAvailable extends Error {
+  constructor(
+    /** Чего нет */
+    readonly what: string,
+    /** Что поменять, чтобы расчёт получился */
+    readonly hint = '',
+  ) {
+    super(hint ? `${what} ${hint}` : what);
+    this.name = 'NotAvailable';
   }
 }
 

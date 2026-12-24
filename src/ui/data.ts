@@ -1,0 +1,89 @@
+import { useEffect, useState } from 'react';
+import { DATA } from '@/config';
+
+/** Файлы, которые нужны самой странице, а не расчётам: паспорта источников, сверка, названия товаров. */
+const cache = new Map<string, Promise<unknown>>();
+
+export function load<T>(path: string, base = DATA): Promise<T> {
+  let p = cache.get(path) as Promise<T> | undefined;
+  if (!p) {
+    p = fetch(base + path).then((r) => {
+      // Сервер разработки на отсутствующий файл отдаёт страницу, поэтому смотрим и на тип ответа
+      if (!r.ok || !(r.headers.get('content-type') ?? '').includes('json')) throw new Error(String(r.status));
+      return r.json() as Promise<T>;
+    });
+    cache.set(path, p);
+    p.catch(() => cache.delete(path));
+  }
+  return p;
+}
+
+/** undefined: грузится, null: файла нет */
+export function useFile<T>(path: string | null, base?: string): T | null | undefined {
+  const [state, set] = useState<{ path: string | null; v: T | null | undefined }>({ path: null, v: undefined });
+  useEffect(() => {
+    if (!path) return;
+    let live = true;
+    load<T>(path, base).then(
+      (v) => live && set({ path, v }),
+      () => live && set({ path, v: null }),
+    );
+    return () => void (live = false);
+  }, [path, base]);
+  return state.path === path ? state.v : undefined;
+}
+
+export type Names6 = Record<string, [string, number?]>;
+/** Полные названия товаров по шести знакам: отдельный файл на каждую группу. */
+export const useNames6 = (chapter: string | null) => useFile<{ h4: Record<string, string>; h6: Names6 }>(chapter && `refs/names/${chapter}.json`);
+
+export interface SourceInfo {
+  version?: string;
+  released: string;
+  checked: string;
+  period: [string, string];
+  records: number;
+  next?: string;
+}
+export const useSources = () => useFile<{ sources: Record<string, SourceInfo> }>('sources.json')?.sources;
+
+export interface BaciMeta {
+  version: string;
+  years: [number, number];
+  built: string;
+  rows: number;
+}
+export const useBaci = () => useFile<BaciMeta>('baci/meta.json');
+
+/** Какие страны сами отчитались за год. Остальные годы собраны по отчётам партнёров. */
+export const useReporting = () => useFile<{ years: Record<string, number[]> }>('refs/reporting.json')?.years;
+
+export interface CheckRow {
+  what: string;
+  ours: string;
+  theirs: string;
+  diff: string;
+  ok: boolean;
+  source: string;
+  url?: string;
+  note?: string;
+}
+export interface Checks {
+  date: string;
+  groups: { title: string; text?: string; rows: CheckRow[] }[];
+  notChecked?: string[];
+}
+export const useChecks = () => useFile<Checks>('checks.json');
+
+/** Маленькие графики на стартовой странице: посчитаны заранее тем же движком. */
+export interface Preview {
+  title: string;
+  say?: string;
+  spark?: number[][] | number[];
+  bars?: { label: string; value: number; text?: string }[];
+  /** Подписи концов оси */
+  from?: string;
+  to?: string;
+  value?: string;
+}
+export const usePreviews = () => useFile<Record<string, Preview>>('previews.json', './');

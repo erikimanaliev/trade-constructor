@@ -1,0 +1,111 @@
+import { describe, expect, test } from 'vitest';
+import type { Val } from '@/engine/data/grid';
+import { evaluate, parse, type Env } from '@/engine/lang';
+import { excelFormula, priceSums, type Sheets } from '@/engine/lang/excel';
+
+const LABELS = ['2021', '2022', '2023'];
+const val = (dim: Val['dim'], rows: Record<string, number[]>, fill = 0, labels = LABELS): Val => ({
+  axis: { kind: 'year', labels },
+  dim,
+  items: Object.keys(rows).map((id) => ({ id, label: id })),
+  y: Float64Array.from(Object.values(rows).flat()),
+  unit: { k: 'num' },
+  fill,
+});
+const env: Env = {
+  A: val('partner', { CHN: [20, 30, 60], DEU: [30, 30, 20], KAZ: [0, 20, 20] }),
+  B: val('partner', { CHN: [1, 2, 3], USA: [4, 5, 6] }),
+  // Сальдо: есть отрицательные строки
+  S: val('partner', { CHN: [5, 5, 5], DEU: [-3, -3, -3], KAZ: [1, 1, 1] }),
+  // Есть пропуск
+  H: val('partner', { CHN: [1, 2, NaN], DEU: [3, 4, 5], KAZ: [1, 1, 1] }, NaN),
+  R: val('total', { total: [100, 200, 400] }),
+};
+const cols = new Map([['2021', 'C'], ['2022', 'D'], ['2023', 'E']]);
+const rowsOf = (...ids: string[]) => new Map(ids.map((id) => [id, { CHN: 5, DEU: 6, KAZ: 7, USA: 8 }[id]!]));
+const sheets: Sheets = {
+  A: { name: 'Данные A', row: rowsOf('CHN', 'DEU', 'KAZ'), first: 5, last: 8, col: cols },
+  B: { name: 'B', row: rowsOf('CHN', 'USA'), first: 5, last: 8, col: cols },
+  S: { name: 'S', row: rowsOf('CHN', 'DEU', 'KAZ'), first: 5, last: 8, col: cols },
+  H: { name: 'H', row: rowsOf('CHN', 'DEU', 'KAZ'), first: 5, last: 8, col: cols },
+  R: { name: 'R', row: new Map([['total', 5]]), first: 5, last: 5, col: cols },
+};
+function xl(s: string, item = 'CHN', t = 2) {
+  const n = parse(s);
+  const memo = new Map();
+  evaluate(n, env, memo);
+  return excelFormula(n, { sheets, env, memo }, item, t);
+}
+const plain = (f: string) => ({ f, array: false });
+const array = (f: string) => ({ f, array: true });
+
+describe('формулы Excel: листы и строки', () => {
+  test('имя листа с пробелом или похожее на адрес берётся в кавычки', () => {
+    expect(xl('A/R')).toEqual(plain("'Данные A'!E5/'R'!E5"));
+  });
+  test('строки нет в блоке: торговли не было, это ноль; у показателя без нуля формулы нет', () => {
+    expect(xl('A+B', 'USA')).toEqual(plain('0+B!E8'));
+    expect(xl('H+B', 'USA')).toBeNull();
+  });
+  test('условие записано так, как его написал бы человек', () => {
+    expect(xl('ЕСЛИ(A>25; A; 0)')).toEqual(plain("IF('Данные A'!E5>25,'Данные A'!E5,0)"));
+    expect(xl('ЕСЛИПУСТО(H; 0)')).toEqual(plain('IF(ISNUMBER(H!E5),H!E5,0)'));
+  });
+});
+
+describe('формулы Excel: свёртка строк', () => {
+  test('по одному блоку хватает обычной функции', () => {
+    expect(xl('СРЕДНЕЕ(H)', 'total')).toEqual(plain('AVERAGE(H!E$5:E$8)'));
+    expect(xl('НОРМ(B)')).toEqual(plain('(B!E5-AVERAGE(B!E$5:E$8))/STDEV(B!E$5:E$8)'));
+    expect(xl('МИНМАКС(B)')).toEqual(plain('(B!E5-MIN(B!E$5:E$8))/(MAX(B!E$5:E$8)-MIN(B!E$5:E$8))'));
+  });
+  test('деление по строкам: нули в знаменателе пропускаются, формула массива', () => {
+    expect(xl('СРЕДНЕЕ(B/S)', 'total')).toEqual(array('AVERAGE(IF(S!E$5:E$8<>0,B!E$5:E$8/S!E$5:E$8,""))'));
+  });
+  test('пропуск в данных не превращается в ноль', () => {
+    expect(xl('СУММА(S-H)', 'total')).toEqual(array('SUM(IF(ISNUMBER(H!E$5:E$8),S!E$5:E$8-H!E$5:E$8,""))'));
+  });
+  test('строка, которой нет ни в одном из блоков, в среднем не участвует', () => {
+    // В листе четыре строки, а у S их три: USA пустая
+    expect(xl('СРЕДНЕЕ(S*2)', 'total')).toEqual(array('AVERAGE(IF(ISNUMBER(S!E$5:E$8),S!E$5:E$8*2,""))'));
+  });
+  test('концентрация берёт только положительные строки', () => {
+    expect(xl('HHI(S)', 'total')).toEqual(array('SUMSQ(IF(S!E$5:E$8>0,S!E$5:E$8,""))/SUM(IF(S!E$5:E$8>0,S!E$5:E$8,""))^2*10000'));
+    expect(xl('CR(B; 3)', 'total')).toEqual(plain('(LARGE(B!E$5:E$8,1)+LARGE(B!E$5:E$8,2))/SUM(B!E$5:E$8)*100'));
+  });
+  test('готовая сумма под таблицей заменяет повторное сложение', () => {
+    const n = parse('ДОЛЯ(A)*HHI(A)');
+    const memo = new Map();
+    evaluate(n, env, memo);
+    const own = { ...sheets, A: { ...sheets.A, sum: 10 } };
+    expect(excelFormula(n, { sheets: own, env, memo }, 'CHN', 2)).toEqual(plain("'Данные A'!E5/'Данные A'!E$10*(SUMSQ('Данные A'!E$5:E$8)/'Данные A'!E$10^2*10000)"));
+  });
+  test('Джини записывается через попарные разности', () => {
+    const r = 'B!E$5:E$8';
+    expect(xl('ДЖИНИ(B)', 'total')).toEqual(array(`SUM((${r}>0)*(TRANSPOSE(${r})>0)*ABS(${r}-TRANSPOSE(${r})))/(2*COUNTIF(${r},">0")*SUM(${r}))`));
+  });
+});
+
+describe('формулы Excel: время и цены', () => {
+  test('отрезок времени пропускает пустые годы', () => {
+    expect(xl('СРЕДНЕЕ_ЗА(H*2; 2021; 2023)', 'CHN', 0)).toEqual(plain('AVERAGE(H!C5*2,H!D5*2)'));
+    expect(xl('СРЕДНЕЕ_ЗА(H; 2021; 2023)', 'CHN', 0)).toEqual(plain('AVERAGE(H!C5:E5)'));
+  });
+  test('корреляция берёт общие годы', () => {
+    expect(xl('КОРРЕЛ(A; R)', 'CHN', 0)).toEqual(plain("CORREL('Данные A'!C5:E5,'R'!C5:E5)"));
+  });
+  test('индекс цен ссылается на лист с промежуточными суммами', () => {
+    const n = parse('ФИШЕР(A; B; 5)');
+    const memo = new Map();
+    evaluate(n, env, memo);
+    const prices = new Map([[n, { name: 'Индекс цен', level: 12, cover: 13, col: cols }]]);
+    expect(excelFormula(n, { sheets, env, memo, prices }, 'total', 2)).toEqual(plain("'Индекс цен'!E12"));
+    expect(excelFormula(n, { sheets, env, memo }, 'total', 2)).toBeNull();
+  });
+  test('суммы индекса цен берут товары, у которых всё известно в обоих периодах', () => {
+    const s = priceSums('V0', 'V1', 'Q0', 'Q1', Infinity);
+    expect(s.p0q0).toBe('SUMPRODUCT((V0>0)*(V1>0)*(Q0>0)*(Q1>0)*V0)');
+    expect(s.p1q0).toBe('SUMPRODUCT((V0>0)*(V1>0)*(Q0>0)*(Q1>0)*V1/(Q1+(Q1<=0))*Q0)');
+    expect(priceSums('V0', 'V1', 'Q0', 'Q1', 5).p0q0).toContain('<=5)');
+  });
+});

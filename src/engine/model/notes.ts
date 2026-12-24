@@ -1,0 +1,140 @@
+import { and, count, fmt, NBSP } from '../format';
+import type { Note } from '../outcome';
+import type { ModelSpec } from '../recipe';
+import { countryLabel } from '../refs';
+import { METHOD, type Fitted } from './estimate';
+import type { Frame } from './frame';
+import { FTA_LAST } from './pairs';
+import { low, parts, sameTerm } from './terms';
+
+/** Честные предупреждения: что в этой модели может обмануть. Каждое появляется только там, где оно к месту. */
+
+const cols = (list: Fitted[], all: Fitted[]) => (all.length < 2 ? '' : list.length === all.length ? 'во всех столбцах' : `${list.length > 1 ? 'в столбцах' : 'в столбце'} ${and(list.map((m) => String(all.indexOf(m) + 1)))}`);
+const where = (s: string) => (s ? ` (${s})` : '');
+
+export function modelNotes(f: Frame, spec: ModelSpec, fits: Fitted[], extra: { vif: { label: string; v: number }[] }): Note[] {
+  const out: Note[] = [];
+  const some = (test: (m: Fitted) => boolean) => fits.filter(test);
+  const uses = (m: Fitted, v: string) => [m.col.y, ...m.col.x].some((t) => parts(t).includes(v));
+
+  const bad = some((m) => !m.out.converged);
+  if (bad.length)
+    out.push({
+      level: 'stop',
+      title: 'Расчёт не сошёлся',
+      text: `Оценкам${where(cols(bad, fits))} верить нельзя. Обычно помогает убрать часть переменных или эффектов.`,
+    });
+
+  const weak = fits.flatMap((m) => (m.out.first ?? []).filter((x) => x.f < 10));
+  if (weak.length)
+    out.push({
+      level: 'warn',
+      title: 'Слабые инструменты',
+      text: `F первого шага ${fmt(Math.min(...weak.map((x) => x.f)), 1)}, а нужно хотя бы 10. При таких инструментах оценка смещена почти так же, как обычный МНК, и доверительный интервал слишком узкий.`,
+    });
+
+  const few = some((m) => m.col.se === 'cluster' && Math.min(...(m.out.clusters ?? [Infinity])) < 40);
+  if (few.length) {
+    const g = Math.min(...few.flatMap((m) => m.out.clusters ?? []));
+    out.push({
+      level: 'warn',
+      title: 'Мало групп для ошибок',
+      text: `Ошибки посчитаны по ${count(g, 'группе', 'группам', 'группам')}${where(cols(few, fits))}. Надёжно это работает примерно от 40 групп, при меньшем числе настоящая неопределённость больше показанной.`,
+    });
+  }
+
+  if (f.kind === 'pairs') {
+    const trade = some((m) => m.col.y.v === 'v');
+    const single = f.span[0] === f.span[1];
+    const ok = (m: Fitted) => (m.fe.includes('it') || (single && m.fe.includes('i'))) && (m.fe.includes('jt') || (single && m.fe.includes('j')));
+    const gold = trade.filter((m) => !ok(m) && !(m.fe.includes('i') && m.fe.includes('j')));
+    if (gold.length)
+      out.push({
+        level: 'warn',
+        title: 'Не учтены барьеры со всеми остальными странами',
+        text: `Торговля пары зависит и от того, насколько дорого обеим странам торговать с прочими. Без эффектов экспортёра и импортёра${where(cols(gold, fits))} коэффициенты смещены: это ошибка МакКаллума, её ещё называют золотой медалью среди ошибок гравитации. Добавьте эффекты экспортёра и импортёра${single ? '' : ' за каждый год'}.`,
+      });
+    const flat = trade.filter((m) => !single && !ok(m) && !gold.includes(m));
+    if (flat.length)
+      out.push({
+        level: 'info',
+        title: 'Эффекты стран одинаковы во все годы',
+        text: `За несколько лет барьеры и спрос меняются, поэтому обычно берут эффекты экспортёр-год и импортёр-год${where(cols(flat, fits))}. Здесь эффекты стран постоянны.`,
+      });
+    const logs = trade.filter((m) => m.col.y.ln && m.d.lost.some((l) => l.why.startsWith('торговли не было')));
+    if (logs.length) {
+      const m = logs[0];
+      const zero = m.d.lost.find((l) => l.why.startsWith('торговли не было'))!.n;
+      out.push({
+        level: 'info',
+        title: 'Нулевая торговля выпала',
+        text: `У нуля нет логарифма, поэтому МНК не видит ${count(zero, 'наблюдение', 'наблюдения', 'наблюдений')} без торговли${where(cols(logs, fits))}. Метод PPML их сохраняет и к тому же не искажается из-за разного разброса у крупных и мелких пар.`,
+      });
+    }
+    if (f.carried)
+      out.push({
+        level: 'info',
+        title: `Соглашения известны по ${FTA_LAST} год`,
+        text: `CEPII ведёт список торговых соглашений до ${FTA_LAST} года, для следующих лет держим значение ${FTA_LAST} года. В списке только соглашения, о которых уведомили ВТО: например, соглашения ЕАЭС с Вьетнамом и Сербией у пар с Россией там нет.`,
+      });
+    if (f.silent?.length)
+      out.push({
+        level: 'info',
+        title: 'Часть торговли известна только со слов партнёров',
+        text: `Нет отчётов в ООН: ${f.silent.map((s) => `${countryLabel(s.iso)} за ${s.years}`).join('; ')}. Эти потоки BACI берёт из отчётов другой стороны, а торговля двух молчащих стран неизвестна и в расчёт не входит.`,
+      });
+  }
+
+  const event = [...fits].reverse().find((m) => m.col.x.some((t) => t.v === 'event'));
+  if (event && f.treated) {
+    const hit = new Set<number>();
+    for (const q of event.out.used) if (f.treated[event.d.rows[q]]) hit.add(f.unit[event.d.rows[q]]);
+    if (hit.size < 20)
+      out.push({
+        level: 'warn',
+        title: 'Событие коснулось немногих',
+        text: `В расчёте ${count(hit.size, f.kind === 'pairs' ? 'затронутая пара' : 'затронутая страна', f.kind === 'pairs' ? 'затронутые пары' : 'затронутые страны', f.kind === 'pairs' ? 'затронутых пар' : 'затронутых стран')}. Когда их меньше двух десятков, обычные стандартные ошибки занижены: относитесь к интервалу как к нижней границе неопределённости.`,
+      });
+  }
+
+  const nickell = some((m) => (m.fe.includes('c') || m.fe.includes('ij')) && m.col.x.some((t) => !t.by && (t.lag ?? 0) > 0 && sameTerm({ ...t, lag: 0 }, { ...m.col.y, lag: 0 })));
+  if (nickell.length)
+    out.push({
+      level: 'warn',
+      title: 'Прошлое значение вместе с эффектами',
+      text: `Когда справа стоит вчерашнее значение того же показателя и есть эффекты стран или пар, коэффициент при нём занижен (смещение Никелла). Чем меньше лет, тем сильнее${where(cols(nickell, fits))}.`,
+    });
+
+  const drops = fits.flatMap((m) => m.out.dropped.map((x) => m.d.labels.get(x) ?? x));
+  if (drops.length)
+    out.push({
+      level: 'info',
+      title: 'Часть переменных не оценивается',
+      text: `${and([...new Set(drops)].map((x) => `«${x}»`))}: такая переменная полностью выражается через другие переменные или эффекты, отдельного влияния у неё нет. Она убрана.`,
+    });
+
+  const high = extra.vif.filter((v) => v.v > 10);
+  if (high.length)
+    out.push({
+      level: 'warn',
+      title: 'Переменные повторяют друг друга',
+      text: `${and(high.slice(0, 4).map((v) => `«${v.label}» (VIF ${fmt(v.v, 0)})`))}. При VIF больше 10 трудно отделить влияние одной переменной от другой: ошибки велики, а знак может прыгать. Попробуйте оставить одну из них.`,
+    });
+
+  if (uses(fits[fits.length - 1], 'event') || spec.event)
+    out.push({
+      level: 'info',
+      title: 'Событие это не эксперимент',
+      text: 'Вывод верен, если без события выбранные и остальные вели бы себя одинаково. Посмотрите на годы до события: там отклонения должны быть около нуля.',
+    });
+  else
+    out.push({
+      level: 'info',
+      title: 'Связь это ещё не причина',
+      text: 'Модель показывает, что меняется вместе, но не доказывает, что одно вызвало другое. Для вывода о причине нужны событие, инструмент или другие доводы.',
+    });
+  return out;
+}
+
+export const lostText = (list: { why: string; n: number }[]) => list.map((l) => `${fmt(l.n, 0)}${NBSP}строк: ${low(l.why)}`).join('; ');
+export { METHOD };

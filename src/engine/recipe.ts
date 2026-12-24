@@ -166,7 +166,9 @@ export interface ModelSpec {
   /** Для месячных рядов: что именно делаем */
   task?: SeriesTask;
   /** Событие: с какого года и для каких пар или стран считать его действующим */
-  event?: { year: number; from?: string[]; to?: string[]; countries?: string[]; label: string };
+  event?: { year: number; /** Для месячных рядов: месяц от 1 до 12, пусто это январь */ month?: number; from?: string[]; to?: string[]; countries?: string[]; label: string };
+  /** Для каких стран показать факт против модели, пусто: СНГ и Китай */
+  focus?: string[];
 }
 
 export type ChartKind = 'line' | 'area' | 'share' | 'bar' | 'heat' | 'scatter' | 'table' | 'coef' | 'fit' | 'irf';

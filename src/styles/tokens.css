@@ -1,0 +1,74 @@
+/* Шрифт для математики: подмножество STIX Two Math с таблицей MATH, лицензия рядом в fonts/STIX-OFL.txt */
+@font-face {
+  font-family: 'STIX Two Math';
+  src: url('./fonts/stix-two-math.woff2') format('woff2');
+  font-display: swap;
+}
+/* Пока грузится основной шрифт, текст стоит на том же месте: подогнанный под него Arial */
+@font-face {
+  font-family: 'Golos Fallback';
+  src: local('Arial'), local('Liberation Sans'), local('Helvetica');
+  size-adjust: 106.3%;
+  ascent-override: 92.2%;
+  descent-override: 20.7%;
+  line-gap-override: 0%;
+}
+
+:root {
+  color-scheme: light;
+
+  --ink: #14211b;
+  --ink-2: #45534c;
+  --ink-3: #5f6c66;
+  --paper: #ffffff;
+  --fog: #f3f6f5;
+  --fog-2: #e8edeb;
+  --fog-3: #dbe2df;
+  --line: #dfe5e2;
+  --line-2: #c3cdc8;
+
+  --green: #0b6b4a;
+  --green-2: #095439;
+  --mint: #e4f1ea;
+  --mint-2: #cde4d9;
+  --mint-line: #9cc8b5;
+
+  --amber: #855600;
+  --amber-ink: #6f4800;
+  --amber-bg: #fdf3dc;
+  --red: #b3261e;
+  --red-ink: #9c1f18;
+  --red-bg: #fdeceb;
+
+  --font: 'Golos Text Variable', 'Golos Fallback', system-ui, sans-serif;
+  --math: 'STIX Two Math', 'Cambria Math', 'Latin Modern Math', math, serif;
+  --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+
+  /* Кегли: 13 подписи, 14 мелкий текст, 16 интерфейс, 17 чтение */
+  --t-13: 0.8125rem;
+  --t-14: 0.875rem;
+  --t-15: 0.9375rem;
+  --t-16: 1rem;
+  --t-17: 1.0625rem;
+  --t-20: 1.25rem;
+  --t-24: 1.5rem;
+  --t-h2: clamp(1.75rem, 1.35rem + 1.5vw, 2.5rem);
+  --t-hero: clamp(2.125rem, 1.05rem + 4.4vw, 4rem);
+
+  --r-s: 10px;
+  --r-m: 14px;
+  --r-l: 20px;
+  --r-xl: 28px;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --shadow-pop: 0 1px 2px rgb(20 33 27 / 0.06), 0 12px 40px -8px rgb(20 33 27 / 0.22);
+  --shadow-pill: 0 1px 2px rgb(20 33 27 / 0.1), 0 2px 8px -2px rgb(20 33 27 / 0.12);
+
+  --page: 1240px;
+  --gutter: clamp(16px, 4vw, 40px);
+  --head: 60px;
+  --safe-b: env(safe-area-inset-bottom, 0px);
+}

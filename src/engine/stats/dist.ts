@@ -1,98 +1,104 @@
-/** Функции распределений для p-value и доверительных интервалов. Сверены со scipy в tests/stats.test.ts. */
+/**
+ * Хвосты распределений для p-value и доверительных интервалов.
+ * Точность около 1e-12 относительно самого p-value, в том числе для p порядка 1e-300 (сверено со scipy и mpmath в tests/stats.test.ts).
+ */
 
+const HALF_LN_2PI = 0.91893853320467274178;
 const LANCZOS = [
   676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905,
   -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7,
 ];
 
-function lnGamma(x: number): number {
-  if (x < 0.5) return Math.log(Math.PI / Math.abs(Math.sin(Math.PI * x))) - lnGamma(1 - x);
-  x -= 1;
-  let a = 0.99999999999980993;
-  const t = x + 7.5;
-  LANCZOS.forEach((c, i) => (a += c / (x + i + 1)));
-  return 0.5 * Math.log(2 * Math.PI) + (x + 0.5) * Math.log(t) - t + Math.log(a);
+/** Поправка к формуле Стирлинга: ln Г(x) = (x - 1/2) ln x - x + ln(2п)/2 + stirling(x) */
+function stirling(x: number): number {
+  if (x < 10) return lnGamma(x) - ((x - 0.5) * Math.log(x) - x + HALF_LN_2PI);
+  const q = 1 / (x * x);
+  return (1 / 12 - q * (1 / 360 - q * (1 / 1260 - q * (1 / 1680 - q * (1 / 1188 - (q * 691) / 360360))))) / x;
 }
 
-/** Непрерывная дробь для неполной бета-функции (метод Ленца). */
-function betaFraction(x: number, a: number, b: number): number {
-  const tiny = 1e-300;
-  let c = 1;
-  let d = 1 - ((a + b) * x) / (a + 1);
-  d = 1 / (Math.abs(d) < tiny ? tiny : d);
-  let h = d;
-  for (let m = 1; m <= 500; m++) {
-    const m2 = 2 * m;
-    let k = (m * (b - m) * x) / ((a + m2 - 1) * (a + m2));
-    d = 1 + k * d;
-    c = 1 + k / c;
-    d = 1 / (Math.abs(d) < tiny ? tiny : d);
-    c = Math.abs(c) < tiny ? tiny : c;
-    h *= d * c;
-    k = (-(a + m) * (a + b + m) * x) / ((a + m2) * (a + m2 + 1));
-    d = 1 + k * d;
-    c = 1 + k / c;
-    d = 1 / (Math.abs(d) < tiny ? tiny : d);
-    c = Math.abs(c) < tiny ? tiny : c;
-    const step = d * c;
-    h *= step;
-    if (Math.abs(step - 1) < 1e-15) break;
+export function lnGamma(x: number): number {
+  if (x < 0.5) return Math.log(Math.PI / Math.abs(Math.sin(Math.PI * x))) - lnGamma(1 - x);
+  if (x >= 10) return (x - 0.5) * Math.log(x) - x + HALF_LN_2PI + stirling(x);
+  const s = x - 1;
+  let a = 0.99999999999980993;
+  LANCZOS.forEach((c, i) => (a += c / (s + i + 1)));
+  const t = s + 7.5;
+  return HALF_LN_2PI + (s + 0.5) * Math.log(t) - t + Math.log(a);
+}
+
+/** Непрерывная дробь методом Ленца: next(i) возвращает очередные числитель и знаменатель. */
+function fraction(first: number, next: (i: number) => [number, number]): number {
+  const guard = (v: number) => (Math.abs(v) < 1e-300 ? 1e-300 : v);
+  let h = guard(first);
+  let c = h;
+  let d = 0;
+  for (let i = 1; i <= 20000; i++) {
+    const [a, b] = next(i);
+    d = 1 / guard(b + a * d);
+    c = guard(b + a / c);
+    h *= c * d;
+    if (Math.abs(c * d - 1) < 1e-16) break;
   }
   return h;
 }
 
-/** Регуляризованная неполная бета-функция I_x(a, b). */
-function betaInc(x: number, a: number, b: number): number {
-  if (x <= 0) return 0;
-  if (x >= 1) return 1;
-  const front = Math.exp(lnGamma(a + b) - lnGamma(a) - lnGamma(b) + a * Math.log(x) + b * Math.log(1 - x));
-  return x < (a + 1) / (a + b + 2) ? (front * betaFraction(x, a, b)) / a : 1 - (front * betaFraction(1 - x, b, a)) / b;
+/** Неполная бета-функция I_x(a, b) при x = 1/(1 + r): отношение r известно точнее, чем x, когда x близок к единице. */
+function betaTail(r: number, a: number, b: number): number {
+  if (r <= 0) return 1;
+  if (r === Infinity) return 0;
+  const x = 1 / (1 + r);
+  const y = r / (1 + r);
+  const lnBeta =
+    a >= 10 || b >= 10
+      ? -(a - 0.5) * Math.log1p(b / a) - (b - 0.5) * Math.log1p(a / b) - 0.5 * Math.log(a + b) + HALF_LN_2PI + stirling(a) + stirling(b) - stirling(a + b)
+      : lnGamma(a) + lnGamma(b) - lnGamma(a + b);
+  const front = Math.exp(b * Math.log(r) - (a + b) * Math.log1p(r) - lnBeta);
+  const tail = (v: number, p: number, q: number) =>
+    front /
+    (p *
+      fraction(1, (i) => {
+        const m = i >> 1;
+        return [i % 2 ? (-(p + m) * (p + q + m) * v) / ((p + 2 * m) * (p + 2 * m + 1)) : (m * (q - m) * v) / ((p + 2 * m - 1) * (p + 2 * m)), 1];
+      }));
+  return x < (a + 1) / (a + b + 2) ? tail(x, a, b) : 1 - tail(y, b, a);
 }
 
-/** Верхняя неполная гамма-функция Q(1/2, x): через неё выражается хвост нормального распределения. */
-function gammaQHalf(x: number): number {
-  const front = Math.exp(-x + 0.5 * Math.log(x) - lnGamma(0.5));
-  if (x < 1.5) {
-    let sum = 2;
-    let term = 2;
-    for (let n = 1; n < 500; n++) {
-      term *= x / (0.5 + n);
-      sum += term;
-      if (term < sum * 1e-17) break;
-    }
-    return 1 - front * sum;
+/** Верхняя неполная гамма-функция Q(a, x). */
+function gammaTail(a: number, x: number): number {
+  if (x <= 0) return 1;
+  if (x === Infinity) return 0;
+  const m = (x - a) / a;
+  const ln = a < 10 ? a * Math.log(x) - x - lnGamma(a) : -a * (m - Math.log1p(m)) + 0.5 * Math.log(a) - HALF_LN_2PI - stirling(a);
+  if (x < a + 1) {
+    let sum = 1 / a;
+    let term = sum;
+    for (let i = 1; i < 20000 && term > sum * 1e-17; i++) sum += term *= x / (a + i);
+    return 1 - Math.exp(ln) * sum;
   }
-  const tiny = 1e-300;
-  let b = x + 0.5;
-  let c = 1 / tiny;
-  let d = 1 / b;
-  let h = d;
-  for (let i = 1; i < 500; i++) {
-    const an = -i * (i - 0.5);
-    b += 2;
-    d = an * d + b;
-    d = 1 / (Math.abs(d) < tiny ? tiny : d);
-    c = b + an / c;
-    c = Math.abs(c) < tiny ? tiny : c;
-    const step = d * c;
-    h *= step;
-    if (Math.abs(step - 1) < 1e-16) break;
-  }
-  return front * h;
-}
-
-export function normalCdf(z: number): number {
-  if (z === 0) return 0.5;
-  const tail = 0.5 * gammaQHalf((z * z) / 2);
-  return z > 0 ? 1 - tail : tail;
+  return Math.exp(ln) / fraction(x + 1 - a, (i) => [-i * (i - a), x + 2 * i + 1 - a]);
 }
 
 export function normalTwoSided(z: number): number {
-  return z === 0 ? 1 : gammaQHalf((z * z) / 2);
+  return gammaTail(0.5, (z * z) / 2);
+}
+
+export function normalCdf(z: number): number {
+  const tail = normalTwoSided(z) / 2;
+  return z > 0 ? 1 - tail : tail;
 }
 
 export function tTwoSided(t: number, df: number): number {
-  return betaInc(df / (df + t * t), df / 2, 0.5);
+  return Number.isFinite(df) ? betaTail((t * t) / df, df / 2, 0.5) : normalTwoSided(t);
+}
+
+/** Вероятность, что хи-квадрат с df степенями свободы больше x. */
+export function chiTail(x: number, df: number): number {
+  return gammaTail(df / 2, x / 2);
+}
+
+/** Вероятность, что F(df1, df2) больше f; при df2 = Infinity это хи-квадрат/df1. */
+export function fTail(f: number, df1: number, df2: number): number {
+  return Number.isFinite(df2) ? betaTail((df1 * f) / df2, df2 / 2, df1 / 2) : chiTail(f * df1, df1);
 }
 
 /** Квантиль Стьюдента делением отрезка пополам: точности с запасом хватает для интервалов. */

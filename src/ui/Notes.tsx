@@ -1,0 +1,33 @@
+import { useState } from 'react';
+import type { Note } from '@/engine/outcome';
+import { Icon } from './icons';
+
+const ICON = { info: 'info', warn: 'warn', stop: 'stop' } as const;
+const RANK = { stop: 0, warn: 1, info: 2 };
+const SAY = { info: 'К сведению', warn: 'Осторожно', stop: 'Вывод делать нельзя' };
+
+/** Предупреждения прямо под графиком. Важные раскрыты, справочные свёрнуты до заголовка. */
+export function Notes({ notes }: { notes: Note[] }) {
+  const list = [...notes].sort((a, b) => RANK[a.level] - RANK[b.level]);
+  const [flip, setFlip] = useState<Record<string, boolean>>({});
+  if (!list.length) return null;
+  const loud = list.filter((n) => n.level !== 'info').length;
+  return (
+    <ul className="notes">
+      {list.map((n, i) => {
+        const open = flip[n.title] ?? (n.level === 'stop' || (n.level === 'warn' && i < 2 && loud <= 3));
+        return (
+          <li key={n.title + i} className="note" data-level={n.level}>
+            <button type="button" aria-expanded={open} onClick={() => setFlip({ ...flip, [n.title]: !open })}>
+              <Icon name={ICON[n.level]} />
+              <span className="sr">{SAY[n.level]}:</span>
+              <span className="note-title">{n.title}</span>
+              <Icon name="down" size={18} className="turn" />
+            </button>
+            {open && <p>{n.text}</p>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

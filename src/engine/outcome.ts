@@ -39,6 +39,8 @@ export interface ColumnsResult {
   scatter?: { x: string; y: string; size?: string };
   /** Столбец, по которому отсортировано */
   sort: string;
+  /** Столбцы со словами: крупнейший поставщик, группа товара. По одному значению на строку */
+  texts?: { id: string; label: string; v: string[] }[];
 }
 
 /** Литература и документы, на которые опирается метод. Описания лежат в src/engine/catalog/refs.ts */
@@ -122,7 +124,7 @@ export interface ModelResult {
   /** Код, который повторяет расчёт */
   code: { py: string; r: string; stata: string };
   /** Таблица данных модели для выгрузки */
-  data: { cols: string[]; rows: (string | number | null)[][] };
+  data: { cols: string[]; rows: (string | number | null)[][]; /** Сколько строк в полной таблице, если здесь только начало */ total?: number };
 }
 
 export interface Outcome {

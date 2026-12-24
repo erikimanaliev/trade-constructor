@@ -1,0 +1,111 @@
+import { fmt, money, NBSP, plural } from '../format';
+import type { Method, Term } from '../recipe';
+import { low, termLabel } from './terms';
+import type { DataKind } from './types';
+import { variable } from './vars';
+
+/** Коэффициенты словами. Каждая фраза собирается из вида переменных слева и справа. */
+
+export const pText = (p: number) => (p < 0.001 ? `p${NBSP}<${NBSP}0,001` : `p${NBSP}=${NBSP}${fmt(p, p < 0.01 ? 4 : p < 0.1 ? 3 : 2)}`);
+
+/** Число с нужным количеством знаков: 1,18; 0,035; 1 250 */
+export function sig(v: number, digits = 2): string {
+  const a = Math.abs(v);
+  if (!a) return '0';
+  const need = a >= 100 ? 0 : a >= 1 ? digits : Math.min(8, digits - 1 - Math.floor(Math.log10(a)));
+  return fmt(v, need);
+}
+
+/** «2,4 раза», «5 раз» */
+export function times(r: number): string {
+  const s = sig(r, 1);
+  return `${s} ${s.includes(',') ? 'раза' : plural(Math.round(r), 'раз', 'раза', 'раз')}`;
+}
+
+const moreLess = (up: boolean) => (up ? 'больше' : 'меньше');
+
+/** «на 35 %» или «в 2,4 раза» по логарифмическому сдвигу */
+export function shiftText(logShift: number): string {
+  const r = Math.exp(logShift);
+  if (r >= 2) return `${moreLess(true)} в ${times(r)}`;
+  if (r <= 0.5) return `${moreLess(false)} в ${times(1 / r)}`;
+  const p = (r - 1) * 100;
+  return `${moreLess(p > 0)} на ${sig(Math.abs(p), Math.abs(p) < 10 ? 2 : 1)}${NBSP}%`;
+}
+
+export interface SayContext {
+  data: DataKind;
+  method: Method;
+  y: Term;
+  /** Свои подписи: событие называется так, как его назвал человек */
+  names?: Record<string, string>;
+}
+
+/** Единица сдвига y, если y не в логарифме */
+function inUnits(c: SayContext, v: number): string {
+  const y = variable(c.data, c.y.v);
+  const a = Math.abs(v);
+  if (y.unit === 'тыс. $') return money(a, 'usd');
+  if (y.unit?.startsWith('%')) return `${sig(a)}${NBSP}п.${NBSP}п.`;
+  if (y.unit === 'доля') return `${sig(a * 100)}${NBSP}п.${NBSP}п.`;
+  return y.unit && !y.unit.startsWith('$ ') ? `${sig(a)}${NBSP}${y.unit}` : sig(a);
+}
+
+const AGO: Record<DataKind, [string, string]> = { pairs: ['год', 'лет'], panel: ['год', 'лет'], series: ['месяц', 'мес.'] };
+const during: Record<DataKind, string> = { pairs: 'за год', panel: 'за год', series: 'за месяц' };
+
+/** «расстояние», «нефть Brent (1 месяц назад)» */
+function subject(c: SayContext, t: Term): string {
+  const name = c.names?.[t.v] ?? variable(c.data, t.v).label;
+  return `${low(name)}${t.lag ? ` (${t.lag}${NBSP}${t.lag === 1 ? AGO[c.data][0] : AGO[c.data][1]} назад)` : ''}`;
+}
+
+export interface Estimate {
+  beta: number;
+  p: number;
+}
+
+export function sayCoef(c: SayContext, t: Term, e: Estimate, squared?: { linear: boolean; turn?: string }): string {
+  if (!Number.isFinite(e.beta) || !Number.isFinite(e.p)) return '';
+  if (e.p >= 0.1) return `Связь не видна: коэффициент нельзя отличить от нуля (${pText(e.p)}).`;
+  const weak = e.p >= 0.05 ? ' Значимо только на уровне 10 %.' : '';
+  if (squared?.linear) return `Читается вместе с квадратом этой же переменной.${weak}`;
+  if (squared) return `${e.beta > 0 ? 'Кривая изогнута как U: сначала снижение, потом рост' : 'Кривая изогнута как перевёрнутая U: сначала рост, потом снижение'}.${squared.turn ? ` ${squared.turn}` : ''}${weak}`;
+
+  const y = c.y;
+  const Y = low(c.names?.[y.v] ?? variable(c.data, y.v).label);
+  const relative = y.ln || c.method === 'ppml';
+  if (t.by) {
+    const a = variable(c.data, t.v);
+    const b = variable(c.data, t.by.v);
+    const cond = b.dummy ? `Когда выполняется «${b.label}»` : `Когда ${subject(c, t.by)} больше ${t.by.ln ? 'в 2,7 раза' : (b.step ?? 'на 1')}`;
+    return `${cond}, коэффициент при «${a.label}» ${e.beta > 0 ? 'выше' : 'ниже'} на ${sig(Math.abs(e.beta * (t.by.ln || b.dummy ? 1 : (b.size ?? 1))), 3)}.${weak}`;
+  }
+  const v = variable(c.data, t.v);
+  const x = subject(c, t);
+  if (v.dummy && !t.d) {
+    const effect = relative ? shiftText(e.beta) : `${moreLess(e.beta > 0)} на ${inUnits(c, e.beta)}`;
+    if (t.v === 'event')
+      return `${c.names?.event ? `«${c.names.event}»` : 'Событие'}: ${Y}${c.data === 'pairs' ? ' выбранных пар' : c.data === 'panel' ? ' выбранных стран' : ''} в среднем ${effect}, чем было бы по модели без события.${weak}`;
+    const lead = v.when ?? `Если есть «${v.label}»,`;
+    return `${lead} ${Y} в среднем ${effect} при прочих равных.${weak}`;
+  }
+  const size = v.size ?? 1;
+  const step = v.step ?? 'на 1';
+  // изменения: «если нефть за месяц растёт на 1 %, экспорт меняется на +0,35 %»
+  if (t.d || y.d) {
+    const signed = (n: string, up: boolean) => `${up ? '+' : '−'}${n}`;
+    const left = t.d ? `Если ${x} ${during[c.data]} растёт ${t.ln ? 'на 1 %' : step}` : `Если ${x} больше ${t.ln ? 'на 1 %' : step}`;
+    const shift = relative ? (t.ln ? e.beta : (Math.exp(e.beta * size) - 1) * 100) : t.ln ? e.beta * Math.log(1.01) : e.beta * size;
+    const right = relative ? `${signed(sig(Math.abs(shift)), shift > 0)} %` : signed(inUnits(c, shift), shift > 0);
+    return `${left}, ${Y} ${y.d ? `${during[c.data]} ` : ''}в среднем меняется на ${right}.${weak}`;
+  }
+  if (v.id === 'trend') return `С каждым ${c.data === 'series' ? 'месяцем' : 'годом'} ${Y} в среднем ${relative ? shiftText(e.beta) : `${moreLess(e.beta > 0)} на ${inUnits(c, e.beta)}`} при прочих равных.${weak}`;
+  // эластичность читается прямо по коэффициенту: 1 % к b %
+  if (relative && t.ln) return `Если ${x} больше на 1 %, ${Y} в среднем ${moreLess(e.beta > 0)} на ${sig(Math.abs(e.beta))} % при прочих равных.${weak}`;
+  if (relative) return `Если ${x} больше ${step}, ${Y} в среднем ${shiftText(e.beta * size)} при прочих равных.${weak}`;
+  if (t.ln) return `Если ${x} больше на 10 %, ${Y} в среднем ${moreLess(e.beta > 0)} на ${inUnits(c, e.beta * Math.log(1.1))} при прочих равных.${weak}`;
+  return `Если ${x} больше ${step}, ${Y} в среднем ${moreLess(e.beta > 0)} на ${inUnits(c, e.beta * size)} при прочих равных.${weak}`;
+}
+
+export const label = (c: SayContext, t: Term) => termLabel(c.data, t, c.names);

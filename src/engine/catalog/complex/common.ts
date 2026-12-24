@@ -1,0 +1,110 @@
+import type { Store } from '../../data/store';
+import { readReporting } from '../../data/trade';
+import { and, count, fmt, NBSP, years as yearList } from '../../format';
+import type { ColumnsResult, Note, Row } from '../../outcome';
+import { country, countryLabel, FOCUS } from '../../refs';
+import type { Unit } from '../../unit';
+
+export const SHARE: Unit = { k: 'share' };
+export const COUNT: Unit = { k: 'count' };
+export const RATIO: Unit = { k: 'ratio' };
+export const PPP: Unit = { k: 'num', label: '$ по ППС 2021 года', digits: 0 };
+export const num = (digits: number): Unit => ({ k: 'num', digits });
+
+export interface Col<T> {
+  id: string;
+  label: string;
+  unit: Unit;
+  what?: string;
+  get(r: T): number;
+}
+
+/** Собирает таблицу «строка на страну или товар»: сортирует по убыванию столбца sort, пропуски внизу. */
+export function columnsOf<T>(
+  list: T[],
+  row: (r: T) => Row,
+  cols: Col<T>[],
+  sort: string,
+  more: { scatter?: ColumnsResult['scatter']; texts?: { id: string; label: string; get(r: T): string }[]; keep?: boolean } = {},
+): ColumnsResult {
+  const key = cols.find((c) => c.id === sort);
+  const v = (r: T) => (key ? key.get(r) : NaN);
+  const sorted = more.keep || !key ? list : [...list].sort((a, b) => (Number.isNaN(v(a)) ? 1 : Number.isNaN(v(b)) ? -1 : v(b) - v(a)));
+  const y = new Float64Array(sorted.length * cols.length);
+  sorted.forEach((r, i) => cols.forEach((c, j) => (y[i * cols.length + j] = c.get(r))));
+  return {
+    rows: sorted.map(row),
+    cols: cols.map(({ id, label, unit, what }) => ({ id, label, unit, ...(what ? { what } : {}) })),
+    y,
+    ...(more.scatter ? { scatter: more.scatter } : {}),
+    sort,
+    ...(more.texts ? { texts: more.texts.map((t) => ({ id: t.id, label: t.label, v: sorted.map(t.get) })) } : {}),
+  };
+}
+
+/** Число из готовой таблицы: нужно, чтобы пересказать её словами. */
+export function cell(c: ColumnsResult, rowIndex: number, col: string): number {
+  const j = c.cols.findIndex((x) => x.id === col);
+  return j < 0 || rowIndex < 0 || rowIndex >= c.rows.length ? NaN : c.y[rowIndex * c.cols.length + j];
+}
+
+/** Год заметно беднее соседних по числу отчитавшихся стран: отчёты за него ещё приходят. */
+export async function preliminary(store: Store, year: number): Promise<Note[]> {
+  const { years } = await readReporting(store);
+  const now = years[String(year)]?.length;
+  const before = [1, 2, 3].flatMap((n) => years[String(year - n)]?.length ?? []);
+  if (!now || !before.length) return [];
+  const usual = before.reduce((a, b) => a + b, 0) / before.length;
+  if (now >= usual * 0.93) return [];
+  return [
+    {
+      level: 'warn',
+      title: `${year} год предварительный`,
+      text: `За него отчитались ${count(now, 'страна', 'страны', 'стран')}, а обычно их около ${fmt(usual, 0)}. Торговлю остальных видно только по отчётам партнёров, поэтому цифры ещё изменятся. Для надёжного вывода проверьте ${year - 1} год.`,
+    },
+  ];
+}
+
+/** Страны, которые за часть лет не передали данные: их торговля собрана по отчётам партнёров. */
+export async function mirrored(store: Store, who: string[], [from, to]: [number, number]): Promise<Note[]> {
+  const { years } = await readReporting(store);
+  const bad = who.flatMap((iso) => {
+    const c = country(iso).c;
+    const list = Array.from({ length: to - from + 1 }, (_, t) => from + t).filter((y) => years[String(y)] && !years[String(y)].includes(c));
+    return list.length ? [{ iso, list }] : [];
+  });
+  if (!bad.length) return [];
+  const said = bad.slice(0, 6).map((b) => (from === to ? countryLabel(b.iso) : `${countryLabel(b.iso)} (${yearList(b.list)})`));
+  const both = to >= 2022 && who.some((i) => i === 'RUS' || i === 'BLR') ? ', например России и Беларуси с 2022 года,' : '';
+  return [
+    {
+      level: 'warn',
+      title: 'Часть торговли видна только со стороны партнёров',
+      text: `Данные в ООН${from === to ? ` за ${from} год` : ''} не передали: ${and(said)}${bad.length > 6 ? ` и ещё ${count(bad.length - 6, 'страна', 'страны', 'стран')}` : ''}. Цифры собраны по отчётам их партнёров. Торговля двух молчащих стран друг с другом${both} в расчёт не попала.`,
+    },
+  ];
+}
+
+export const info = (title: string, text: string): Note => ({ level: 'info', title, text });
+export const warn = (title: string, text: string): Note => ({ level: 'warn', title, text });
+
+export const inFocus = (iso: string) => FOCUS.includes(iso);
+
+/** «2019–2024» или «2024» */
+export const span = ([a, b]: [number, number]) => (a === b ? String(a) : `${a}–${b}`);
+/** «в 2024 году», «в 2019–2024 годах» */
+export const during = ([a, b]: [number, number]) => (a === b ? `в ${a}${NBSP}году` : `в ${a}–${b}${NBSP}годах`);
+
+/** Полные названия товаров из шести знаков: справочник разбит на файлы по группам, грузим только нужные. */
+export async function namesOf(store: Store, codes: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  await Promise.all(
+    [...new Set(codes.map((c) => c.slice(0, 2)))].map(async (h) => {
+      const path = `refs/names/${h}.json`;
+      if (!(await store.has(path))) return;
+      const f = await store.json<{ h6: Record<string, [string, ...unknown[]]> }>(path);
+      for (const c of codes) if (c.startsWith(h) && f.h6[c]) out.set(c, f.h6[c][0]);
+    }),
+  );
+  return out;
+}

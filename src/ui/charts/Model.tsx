@@ -1,0 +1,131 @@
+import { useMemo, useState, type PointerEvent, type RefObject } from 'react';
+import { scaleLinear } from 'd3-scale';
+import { fmt, period } from '@/engine/format';
+import type { FitColumn } from '@/engine/outcome';
+import { clip, textWidth, useFonts, useWidth } from '../hooks';
+import { ChartFrame, Legend, svgProps, ticksOf, tickWidth, Tip, YAxis } from './common';
+import { AXIS, CAT, GRID, INK, INK2, INK3, PAPER } from './palette';
+
+const num = (v: number) => fmt(v, Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : Math.abs(v) >= 1 ? 2 : 3);
+
+/** Коэффициенты с доверительными интервалами. Столбцы таблицы стоят рядом: видно, меняется ли вывод. */
+export function CoefChart({ title, cols, svg }: { title: string; cols: FitColumn[]; svg?: RefObject<SVGSVGElement | null> }) {
+  const [box, w] = useWidth<HTMLDivElement>();
+  const fonts = useFonts();
+  const [hover, setHover] = useState<string | null>(null);
+  const names = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const c of cols) for (const k of c.coefs) if (!/^(const|_cons|\(Intercept\))$/i.test(k.name)) m.set(k.name, k.label);
+    return [...m];
+  }, [cols]);
+  const narrow = w < 560;
+  const label = narrow ? 0 : Math.min(260, Math.max(0, ...names.map(([, l]) => textWidth(l, 14))) + 18);
+  const line = Math.max(18, 15 * cols.length + 8);
+  const row = line + (narrow ? 26 : 14);
+  const h = names.length * row + 34;
+  const all = cols.flatMap((c) => c.coefs.filter((k) => names.some(([n]) => n === k.name)).flatMap((k) => k.ci)).filter(Number.isFinite);
+  const tk = ticksOf(Math.min(0, ...all), Math.max(0, ...all), narrow ? 4 : 6);
+  const x = scaleLinear().domain(tk.domain).range([label + 8, w - 14]);
+  void fonts;
+  const said = hover?.split('|');
+  const cur = said && cols[Number(said[0])]?.coefs.find((k) => k.name === said[1]);
+  return (
+    <ChartFrame title={title} say={cur ? `${cur.label}: ${num(cur.beta)}, от ${num(cur.ci[0])} до ${num(cur.ci[1])}` : ''}>
+      {cols.length > 1 && <Legend items={cols.map((c, i) => ({ id: String(i), label: c.title, color: CAT[i % CAT.length] }))} />}
+      <div ref={box} className="chart-box" style={{ height: h }}>
+        {w > 0 && (
+          <svg ref={svg} {...svgProps(w, h)}>
+            {tk.ticks.map((t) => (
+              <g key={t}>
+                <line x1={x(t)} x2={x(t)} y1={0} y2={h - 26} stroke={t === 0 ? INK3 : GRID} strokeWidth={t === 0 ? 1.5 : 1} />
+                <text x={x(t)} y={h - 8} textAnchor="middle" fill={INK3} style={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {fmt(t, tk.digits, true)}
+                </text>
+              </g>
+            ))}
+            {names.map(([name, l], r) => (
+              <g key={name} transform={`translate(0 ${r * row})`}>
+                {r > 0 && <line x1={0} x2={w} y1={0} y2={0} stroke={GRID} />}
+                <text x={0} y={narrow ? 17 : row / 2} dy={narrow ? 0 : '0.34em'} fontSize={14} fill={INK}>
+                  {clip(l, narrow ? w : label - 10, 14)}
+                </text>
+                {cols.map((c, i) => {
+                  const k = c.coefs.find((q) => q.name === name);
+                  if (!k || !Number.isFinite(k.beta)) return null;
+                  const y = (narrow ? 24 : 7) + line / 2 + (i - (cols.length - 1) / 2) * 15;
+                  const key = `${i}|${name}`;
+                  const [a, b] = [Math.max(tk.domain[0], k.ci[0]), Math.min(tk.domain[1], k.ci[1])];
+                  return (
+                    <g key={i} onPointerEnter={() => setHover(key)} onPointerLeave={() => setHover(null)} onPointerDown={() => setHover(key)}>
+                      <rect x={x(a) - 10} y={y - 8} width={x(b) - x(a) + 20} height={16} fill="transparent" />
+                      <line x1={x(a)} x2={x(b)} y1={y} y2={y} stroke={CAT[i % CAT.length]} strokeWidth={hover === key ? 4 : 2.5} strokeLinecap="round" />
+                      <circle cx={x(k.beta)} cy={y} r={5} fill={k.p < 0.05 ? CAT[i % CAT.length] : PAPER} stroke={k.p < 0.05 ? PAPER : CAT[i % CAT.length]} strokeWidth={2} />
+                    </g>
+                  );
+                })}
+              </g>
+            ))}
+          </svg>
+        )}
+        {cur && said && (
+          <Tip
+            w={w}
+            x={x(cur.beta)}
+            y={names.findIndex(([n]) => n === cur.name) * row}
+            head={cols.length > 1 ? cols[Number(said[0])].title : cur.label}
+            rows={[
+              { id: 'b', label: 'оценка', value: num(cur.beta) },
+              { id: 'c', label: '95% интервал', value: `${num(cur.ci[0])} … ${num(cur.ci[1])}` },
+              { id: 'p', label: 'p-value', value: cur.p < 0.001 ? '< 0,001' : fmt(cur.p, 3) },
+            ]}
+          />
+        )}
+      </div>
+      <p className="chart-note">Точка это оценка, линия это 95% доверительный интервал. Полая точка: отличие от нуля статистически не подтверждено (p ≥ 0,05).</p>
+    </ChartFrame>
+  );
+}
+
+/** Отклик во времени с доверительной полосой: импульсные функции и событие по годам. */
+export function PathChart({ path, svg }: { path: { title: string; x: string[]; y: number[]; lo: number[]; hi: number[]; mark?: string }; svg?: RefObject<SVGSVGElement | null> }) {
+  const [box, w] = useWidth<HTMLDivElement>();
+  useFonts();
+  const [hover, setHover] = useState<number | null>(null);
+  const h = 230;
+  const n = path.x.length;
+  const all = [...path.lo, ...path.hi, 0].filter(Number.isFinite);
+  const tk = ticksOf(Math.min(...all), Math.max(...all), 4);
+  const left = tickWidth(tk.ticks, tk.digits);
+  const y = scaleLinear().domain(tk.domain).range([h - 28, 12]);
+  const x = (i: number) => left + 6 + (i * (w - left - 20)) / Math.max(1, n - 1);
+  const pts = path.y.map((v, i) => `${x(i).toFixed(1)} ${y(v).toFixed(1)}`);
+  const band = `M${path.hi.map((v, i) => `${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('L')}L${path.lo.map((_, i) => `${x(n - 1 - i).toFixed(1)} ${y(path.lo[n - 1 - i]).toFixed(1)}`).join('L')}Z`;
+  const every = Math.max(1, Math.ceil((n * 40) / Math.max(1, w - left)));
+  const at = (e: PointerEvent<SVGRectElement>) => {
+    const b = e.currentTarget.ownerSVGElement!.getBoundingClientRect();
+    setHover(Math.max(0, Math.min(n - 1, Math.round(((e.clientX - b.left - left - 6) / Math.max(1, w - left - 20)) * (n - 1)))));
+  };
+  const m = path.mark ? path.x.indexOf(path.mark) : -1;
+  return (
+    <ChartFrame title={path.title} say={hover === null ? '' : `${period(path.x[hover])}: ${num(path.y[hover])}`} onStep={(d) => setHover((v) => Math.max(0, Math.min(n - 1, (v ?? -1) + d)))} onLeave={() => setHover(null)}>
+      <h4 className="chart-sub">{path.title}</h4>
+      <div ref={box} className="chart-box" style={{ height: h }}>
+        {w > 0 && (
+          <svg ref={svg} {...svgProps(w, h)}>
+            <YAxis ticks={tk.ticks} y={(v) => y(v)} x0={left} x1={w} d={tk.digits} base={0} />
+            <path d={band} fill={CAT[0]} fillOpacity={0.14} />
+            {m >= 0 && <line x1={x(m)} x2={x(m)} y1={6} y2={h - 28} stroke={INK3} strokeWidth={1.5} strokeDasharray="6 4" />}
+            <path d={`M${pts.join('L')}`} fill="none" stroke={CAT[0]} strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" />
+            {n <= 16 && path.y.map((v, i) => <circle key={i} cx={x(i)} cy={y(v)} r={4} fill={CAT[0]} stroke={PAPER} strokeWidth={1.5} />)}
+            {path.x.map((t, i) => (i % every ? null : <text key={t} x={x(i)} y={h - 8} textAnchor="middle" fill={INK3}>{period(t)}</text>))}
+            {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={6} y2={h - 28} stroke={AXIS} />}
+            {hover !== null && <circle cx={x(hover)} cy={y(path.y[hover])} r={5} fill={CAT[0]} stroke={PAPER} strokeWidth={2} />}
+            <rect width={w} height={h} fill="transparent" style={{ touchAction: 'pan-y' }} onPointerMove={at} onPointerDown={at} onPointerLeave={() => setHover(null)} />
+          </svg>
+        )}
+        {hover !== null && <Tip w={w} x={x(hover)} y={8} head={period(path.x[hover], true)} rows={[{ id: 'y', label: 'оценка', value: num(path.y[hover]) }, { id: 'c', label: 'интервал', value: `${num(path.lo[hover])} … ${num(path.hi[hover])}` }]} />}
+      </div>
+    </ChartFrame>
+  );
+}
+void INK2;
