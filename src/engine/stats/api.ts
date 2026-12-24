@@ -69,6 +69,10 @@ export interface FitOut {
   first?: { name: string; f: number; p: number }[];
   /** iv: проверка лишних ограничений */
   overid?: { stat: number; df: number; p: number };
+  /** iv: отличается ли оценка от обычного МНК (Дарбин, Ву, Хаусман) */
+  endogeneity?: { stat: number; p: number };
+  /** iv: предсказания первого шага для эндогенных переменных */
+  hat?: Map<string, Float64Array>;
   converged: boolean;
   iterations: number;
 }

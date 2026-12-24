@@ -111,6 +111,26 @@ function collect(S: Vec[], by: Groups): Vec[] {
   });
 }
 
+/** Разброс суммы вкладов без поправок на малую выборку: середина «сэндвича» и веса обобщённого метода моментов. */
+export function spreadOf(score: Vec[], cov: Exclude<Cov, { kind: 'classic' | 'hc3' }>, rows?: Int32Array): Matrix {
+  if (cov.kind === 'hc1') return cross(score, score);
+  if (cov.kind === 'hac') return bartlett(score, cov.lags ?? defaultLags(score[0]?.length ?? 0));
+  if (cov.kind === 'dk') {
+    const time = periods(cov.time, rows);
+    return bartlett(collect(score, time), cov.lags ?? defaultLags(time.size));
+  }
+  const by = cov.by.map((g) => groups(g, rows));
+  const part = (g: Groups) => {
+    const S = collect(score, g);
+    return cross(S, S);
+  };
+  const first = part(by[0]);
+  if (by.length === 1) return first;
+  const second = part(by[1]);
+  const both = part(cross2(by[0], by[1]));
+  return first.map((row, a) => row.map((v, b) => v + second[a][b] - both[a][b]));
+}
+
 /**
  * Ковариация оценок. Поправки на малую выборку, n наблюдений, k параметров вместе с эффектами:
  *   classic  МНК: s² = SSR/(n-k); PPML: (n-1)/(n-k). Как fixest vcov = "iid".
@@ -136,7 +156,6 @@ export function covariance(s: Scores, cov: Cov, normal: boolean): Covariance {
     return { vcov: bread.map((row) => row.map((v) => v * f)), df };
   }
   const score = X.map((x) => x.map((v, r) => v * u[r]));
-  if (cov.kind === 'hc1') return { vcov: sandwich(cross(score, score), n / (n - k)), df };
   if (cov.kind === 'hc3') {
     const h = leverage(s);
     // Наблюдение со своей собственной переменной модель повторяет точно: h = 1, остаток 0, поправка 0/0
@@ -148,11 +167,7 @@ export function covariance(s: Scores, cov: Cov, normal: boolean): Covariance {
     });
     return { vcov, df };
   }
-  if (cov.kind === 'hac') return { vcov: sandwich(bartlett(score, cov.lags ?? defaultLags(n)), n / (n - k)), df };
-  if (cov.kind === 'dk') {
-    const time = periods(cov.time, s.rows);
-    return { vcov: sandwich(bartlett(collect(score, time), cov.lags ?? defaultLags(time.size)), n / (n - k)), df };
-  }
+  if (cov.kind !== 'cluster') return { vcov: sandwich(spreadOf(score, cov, s.rows), n / (n - k)), df };
   const by = cov.by.map((g) => groups(g, s.rows));
   if (by.length < 1 || by.length > 2) throw new Error('Кластеров может быть один или два');
   const G = Math.min(...by.map((g) => g.size));
@@ -160,17 +175,7 @@ export function covariance(s: Scores, cov: Cov, normal: boolean): Covariance {
   const inside = s.fe.filter((f) => by.some((g) => nested(f, g)));
   const free = k - inside.reduce((t, f) => t + f.size, 0) + inside.length;
   const f = (G / (G - 1)) * ((n - 1) / (n - free));
-  const part = (g: Groups) => {
-    const S = collect(score, g);
-    return cross(S, S);
-  };
-  let meat = part(by[0]);
-  if (by.length === 2) {
-    const second = part(by[1]);
-    const both = part(cross2(by[0], by[1]));
-    meat = meat.map((row, a) => row.map((v, b) => v + second[a][b] - both[a][b]));
-  }
-  return { vcov: positive(sandwich(meat, f)), df: normal ? Infinity : G - 1, clusters: by.map((g) => g.size) };
+  return { vcov: positive(sandwich(spreadOf(score, cov, s.rows), f)), df: normal ? Infinity : G - 1, clusters: by.map((g) => g.size) };
 }
 
 /** Вес наблюдения в собственном предсказании, h = w·x'(X'WX)^-1·x плюс доля в своём эффекте. */

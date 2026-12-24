@@ -9,8 +9,8 @@ const TIGHT = 1e-11;
 
 /** Регрессия по договору api.ts: МНК, PPML или 2SLS, любое число фиксированных эффектов, любая ковариация. */
 export function fit(input: FitInput): FitOut {
-  if (input.method === 'iv') return iv(input);
   const s = sample(input);
+  if (input.method === 'iv') return iv(input, s);
   return input.method === 'ols' ? ols(input, s) : ppml(input, s);
 }
 
@@ -65,7 +65,7 @@ export function sample(input: FitInput): Sample {
   }
 }
 
-const spread = (x: Vec, w?: Vec): number => {
+export const spread = (x: Vec, w?: Vec): number => {
   let sw = 0;
   let sx = 0;
   for (let r = 0; r < x.length; r++) {
@@ -80,9 +80,9 @@ const spread = (x: Vec, w?: Vec): number => {
 };
 
 /** Исходный разброс столбца: по нему видно, осталось ли что-то после вычитания эффектов. */
-const scales = (X: Column[], fe: Groups[], w?: Vec) => X.map((c) => (fe.length ? spread(c.v, w) : cross([c.v], [c.v], w)[0][0]));
+export const scales = (X: Column[], fe: Groups[], w?: Vec) => X.map((c) => (fe.length ? spread(c.v, w) : cross([c.v], [c.v], w)[0][0]));
 
-function residual(y: Vec, X: Vec[], beta: number[]): Vec {
+export function residual(y: Vec, X: Vec[], beta: number[]): Vec {
   const e = y.slice();
   X.forEach((x, a) => {
     for (let r = 0; r < e.length; r++) e[r] -= beta[a] * x[r];
@@ -90,7 +90,7 @@ function residual(y: Vec, X: Vec[], beta: number[]): Vec {
   return e;
 }
 
-const squares = (v: Vec) => v.reduce((s, x) => s + x * x, 0);
+export const squares = (v: Vec) => v.reduce((s, x) => s + x * x, 0);
 
 /** Столбцы за вычетом эффектов и отсев тех, что выражаются через предыдущие. */
 export function within(X: Column[], fe: Groups[]): { X: Vec[]; keep: number[]; inv: Matrix } {
