@@ -1,7 +1,7 @@
 import { en, t } from './t';
 
 const CYR = /[А-Яа-яЁё]/;
-const AMOUNT = /^([−-]?)([\d\s\u00a0\u202f]+(?:,\d+)?)(?:[\s\u00a0]?(млрд[\s\u00a0]\$|млн|%))?$/;
+const AMOUNT = /^([+−-]?)([\d\s\u00a0\u202f]+(?:,\d+)?)(?:[\s\u00a0]?(млрд[\s\u00a0]\$|млн|%))?$/;
 
 /** «284,25 млрд $» -> «$284.25 bn» */
 function amount(s: string): string | null {
