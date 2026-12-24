@@ -28,6 +28,13 @@ export function Header({ page }: { page: Page }) {
             </a>
           ))}
         </nav>
+        {/* Место под английскую версию. На сайт не попадает, пока её нет: видно только в сборке для просмотра */}
+        {import.meta.env.VITE_DRAFT && (
+          <span className="langs">
+            <b>RU</b>
+            <span>EN</span>
+          </span>
+        )}
         {page !== 'k' && (
           <a className="btn btn-main btn-small head-go" href="#/k">
             Открыть конструктор

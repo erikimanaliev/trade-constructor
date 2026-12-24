@@ -15,38 +15,39 @@
 }
 
 /*
- * Плакат: кремовая бумага, одна синяя краска для букв и линий, один красный предмет.
- * Главное отличаем размером и толщиной, а не оттенком: бледный синий на кремовом читался бы плохо.
+ * Плакат: кремовая бумага, одна приглушённая синяя краска, один красный предмет.
+ * Весь синий выводится из --ink, цвет сайта меняется в одной строке (графики берут его из ui/charts/palette.ts).
+ * --ink для крупного, --ink-2 темнее, для мелкого текста: 6,3 и 8,0 к 1 на кремовом.
  */
 :root {
   color-scheme: light;
 
-  --ink: #174cfe;
-  --ink-2: var(--ink);
-  --ink-3: var(--ink);
+  --ink: #3e588a;
+  --ink-2: color-mix(in srgb, var(--ink) 78%, #0b1220);
+  --ink-3: var(--ink-2);
   --paper: #f5f1e8;
-  --fog: rgb(23 76 254 / 0.06);
-  --fog-2: rgb(23 76 254 / 0.12);
-  --fog-3: rgb(23 76 254 / 0.2);
-  --line: rgb(23 76 254 / 0.26);
-  --line-2: rgb(23 76 254 / 0.5);
+  --fog: color-mix(in srgb, var(--ink) 7%, transparent);
+  --fog-2: color-mix(in srgb, var(--ink) 13%, transparent);
+  --fog-3: color-mix(in srgb, var(--ink) 22%, transparent);
+  --line: color-mix(in srgb, var(--ink) 30%, transparent);
+  --line-2: color-mix(in srgb, var(--ink) 55%, transparent);
 
   --accent: var(--ink);
-  --accent-2: #0c36cc;
-  --tint: rgb(23 76 254 / 0.1);
-  --tint-2: rgb(23 76 254 / 0.2);
+  --accent-2: var(--ink-2);
+  --tint: color-mix(in srgb, var(--ink) 11%, transparent);
+  --tint-2: color-mix(in srgb, var(--ink) 22%, transparent);
   --tint-line: var(--line-2);
 
   /* Красный: груз на главной и данные на графике */
-  --cargo: #d62f3c;
+  --cargo: #d13a43;
   --neg: var(--ink);
 
-  --amber: var(--ink);
-  --amber-ink: var(--ink);
+  --amber: var(--ink-2);
+  --amber-ink: var(--ink-2);
   --amber-bg: var(--fog);
-  --red: #c4202e;
-  --red-ink: #c4202e;
-  --red-bg: rgb(214 47 60 / 0.08);
+  --red: #b8242f;
+  --red-ink: #b8242f;
+  --red-bg: rgb(209 58 67 / 0.08);
 
   --font: 'Inter Variable', 'Inter Fallback', system-ui, sans-serif;
   --math: 'STIX Two Math', 'Cambria Math', 'Latin Modern Math', math, serif;
@@ -73,7 +74,7 @@
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
-  --shadow-pop: 0 24px 60px -24px rgb(23 76 254 / 0.35);
+  --shadow-pop: 0 24px 60px -24px color-mix(in srgb, var(--ink) 45%, transparent);
   --shadow-pill: none;
 
   --page: 1240px;

@@ -1,13 +1,25 @@
-/* Первый экран: плакат. Всё меряется клеткой сетки, поэтому на любом экране стоит на линиях. */
+/* Первый экран: плакат. Всё меряется клеткой сетки и кеглем слов, поэтому на любом экране стоит на линиях. */
+.brand,
+.sentence,
+.big-value,
+.q-text b,
+.q-value b,
+.q-pic,
+.all summary b,
+.chooser-now b,
+.set-value {
+  color: var(--ink);
+}
 .poster {
-  overflow: clip;
-  overflow-clip-margin: 1px;
   container-type: inline-size;
 }
 .poster-in {
   --n: 12;
   --gap: 14px;
   --cell: calc((100cqw - (var(--n) - 1) * var(--gap)) / var(--n));
+  --size: 15.6cqw;
+  /* Строка, на которой стоит слово «торговля» */
+  --floor: calc(var(--cell) * 8);
   position: relative;
   height: calc(var(--cell) * 9 + 1px);
 }
@@ -31,8 +43,9 @@
 }
 .poster h1 {
   position: absolute;
+  z-index: 1;
   inset: 0;
-  font-size: 15.6cqw;
+  font-size: var(--size);
   font-weight: 900;
   line-height: 1;
   letter-spacing: -0.058em;
@@ -42,14 +55,14 @@
   position: absolute;
   white-space: nowrap;
 }
-/* Базовая линия букв Inter лежит на 0.86 высоты строки */
+/* Базовая линия букв Inter лежит на 0.862 высоты строки */
 .poster-a {
   right: 0.03em;
   top: calc(var(--cell) * 2 - 0.862em);
 }
 .poster-b {
   left: -0.02em;
-  top: calc(var(--cell) * 8 - 0.862em);
+  top: calc(var(--floor) - 0.862em);
 }
 .poster-word {
   display: block;
@@ -59,13 +72,34 @@
   padding: 0 0.04em 0.2em;
   margin: 0 -0.04em -0.2em;
 }
+/*
+ * Груз. --bw и --bottom: какой ширины сам контейнер и где его дно, --x0, --x1, --y1: где он лежит внутри картинки (доли).
+ * Боком он ровно той же ширины, что слово «торговля», и стоит на его буквах.
+ */
 .cargo {
+  --iw: calc(var(--bw) / (var(--x1) - var(--x0)));
   position: absolute;
-  left: 50%;
-  top: calc(var(--cell) * 1.2);
-  width: 80cqw;
-  margin-left: -36cqw;
+  width: var(--iw);
+  left: calc(var(--left) - var(--x0) * var(--iw));
+  top: calc(var(--bottom) - var(--y1) * var(--iw) * 0.62);
   pointer-events: none;
+}
+.cargo[data-view='side'] {
+  z-index: 2;
+  --x0: 0.1929;
+  --x1: 0.8071;
+  --y1: 0.6920;
+  --left: -0.16cqw;
+  --bw: calc(var(--size) * 4.147);
+  --bottom: calc(var(--floor) - var(--size) * 0.522);
+}
+.cargo[data-view='door'] {
+  --x0: 0.3360;
+  --x1: 0.6640;
+  --y1: 0.8183;
+  --left: calc((var(--cell) + var(--gap)) * 9);
+  --bw: calc(var(--cell) * 3 + var(--gap) * 2);
+  --bottom: var(--floor);
 }
 .cargo img {
   display: block;
@@ -75,15 +109,15 @@
 .cargo-shadow {
   position: absolute;
   inset: 0;
-  transform-origin: 50% 70%;
 }
 .cargo-box {
   position: relative;
+  z-index: 2;
 }
 .poster-facts {
   position: absolute;
-  top: calc(var(--cell) * 2.5);
-  left: 0;
+  top: calc(var(--cell) * 3);
+  left: calc((var(--cell) + var(--gap)) * 9);
   display: grid;
   grid-auto-rows: var(--cell);
   font: 500 var(--t-14) / 1.3 var(--mono);
@@ -99,26 +133,42 @@
   flex: none;
   width: 11px;
   height: 11px;
+  margin-left: -6px;
   border-radius: 50%;
   background: var(--ink);
-  margin-left: calc(var(--cell) / 2 - 6px);
+}
+.poster-facts span,
+.poster-text span {
+  background: var(--paper);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  padding-block: 0.15em;
 }
 .poster-text {
   position: absolute;
-  right: 0;
-  bottom: calc(var(--cell) * 1 - 48px);
+  z-index: 2;
+  left: calc((var(--cell) + var(--gap)) * 9);
+  bottom: calc(var(--cell) - 48px);
   width: calc(var(--cell) * 3 + var(--gap) * 2);
   display: grid;
   gap: 18px;
   justify-items: start;
   font: 500 var(--t-14) / 1.5 var(--mono);
 }
-/* Мелкий текст стоит поверх сетки, под буквами линия прерывается */
-.poster-text span {
-  background: var(--paper);
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
-  padding-block: 0.15em;
+/* Дверями: груз справа на одной линии со словом, текст уходит налево, факты в нижний ряд */
+.poster-in[data-view='door'] .poster-text {
+  left: 0;
+  top: calc(var(--cell) * 3);
+  bottom: auto;
+}
+.poster-in[data-view='door'] .poster-facts {
+  top: calc(var(--cell) * 8.5);
+  left: 0;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((var(--cell) + var(--gap)) * 3);
+}
+.poster-in[data-view='door'] .poster-facts li::before {
+  margin-left: 0;
 }
 @media (max-width: 1019px) {
   .poster-facts {
@@ -129,29 +179,18 @@
   .poster-in {
     --n: 6;
     --gap: 8px;
+    --size: 23cqw;
+    --floor: calc(var(--cell) * 6);
     height: auto;
-    padding-top: calc(var(--cell) * 8);
+    padding-top: calc(var(--cell) * 7);
   }
   .poster-cols i:nth-child(n + 7) {
     display: none;
   }
-  .poster h1 {
-    font-size: 23cqw;
-  }
-  .poster-a {
-    top: calc(var(--cell) * 2 - 0.862em);
-  }
-  .poster-b {
-    top: calc(var(--cell) * 7 - 0.862em);
-  }
-  .cargo {
-    top: calc(var(--cell) * 1.35);
-    width: 140cqw;
-    margin-left: -69cqw;
-  }
-  .poster-text {
+  .poster-text,
+  .poster-in[data-view='door'] .poster-text {
     position: relative;
-    bottom: auto;
+    inset: auto;
     width: auto;
     padding-top: 6px;
     background: var(--paper);

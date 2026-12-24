@@ -57,10 +57,10 @@ export function Icon({ name, size = 20, className }: { name: IconName; size?: nu
 export function Logo() {
   return (
     <svg className="logo-mark" width={34} height={28} viewBox="0 0 34 28" aria-hidden="true" focusable="false">
-      <rect width="11" height="13" fill="#174cfe" />
-      <rect x="13" width="21" height="13" fill="#174cfe" />
-      <rect y="15" width="21" height="13" fill="#d62f3c" />
-      <rect x="23" y="15" width="11" height="13" fill="#174cfe" />
+      <rect width="11" height="13" fill="var(--ink)" />
+      <rect x="13" width="21" height="13" fill="var(--ink)" />
+      <rect y="15" width="21" height="13" fill="var(--cargo)" />
+      <rect x="23" y="15" width="11" height="13" fill="var(--ink)" />
     </svg>
   );
 }

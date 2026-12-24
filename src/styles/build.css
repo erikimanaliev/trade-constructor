@@ -685,7 +685,7 @@
   caret-color: var(--ink);
 }
 .fx-field textarea::selection {
-  background: rgb(23 76 254 / 0.22);
+  background: var(--tint-2);
 }
 .fx-help {
   font-size: var(--t-14);

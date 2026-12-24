@@ -133,7 +133,7 @@
   position: fixed;
   inset: 0;
   z-index: 59;
-  background: rgb(23 76 254 / 0.28);
+  background: color-mix(in srgb, var(--ink) 34%, transparent);
   transition: opacity 280ms ease;
 }
 @starting-style {

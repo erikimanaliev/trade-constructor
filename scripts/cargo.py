@@ -1,11 +1,4 @@
-"""Красный контейнер с главной. Картинка собрана этим кодом в Blender, чужих моделей и фото в ней нет.
-
-pip install bpy (Python 3.13), потом:
-  python scripts/cargo.py 1800 40 $PWD/box.png            контейнер
-  python scripts/cargo.py 900 40 $PWD/shadow.png --shadow  тень отдельно, чтобы груз мог опускаться
-Дальше обе картинки сжаты в WebP: src/assets/cargo.webp (1400 px, качество 82) и cargo-shadow.webp
-(900 px, прозрачность 0,8, к краям плавно сходит на нет).
-"""
+# Рисует контейнер для главной (Blender, пакет bpy). Дальше картинки обрабатывает cargo_out.py.
 import bpy, math, sys
 from mathutils import Vector
 W=int(sys.argv[1]); S=int(sys.argv[2]); OUT=sys.argv[3]
@@ -111,12 +104,23 @@ def area(loc,to,size,e,c=(1,1,1)):
     l=bpy.data.lights.new('a','AREA'); l.size=size; l.energy=e; l.color=c; o=bpy.data.objects.new('a',l); sc.collection.objects.link(o); o.location=loc
     o.rotation_euler=(Vector(to)-Vector(loc)).to_track_quat('-Z','Y').to_euler()
 C=(L/2,B/2,1.1)
-area((8.5,-6,9),C,4.5,700*(.25 if '--shadow' in sys.argv else 1),(1,.97,.93)); area((-7.5,-2.5,3.2),C,3,170*(.05 if '--shadow' in sys.argv else 1)); area((2,2,10),C,5,330,(1,.99,.97))
+K='--cam=door' in sys.argv
+area((10.5,-5,7.5) if '--cam=side' in sys.argv else (8.5,-6,9),C,3 if '--cam=side' in sys.argv else 4.5,(900 if '--cam=side' in sys.argv else 700)*(.15 if K else 1)*(.25 if '--shadow' in sys.argv else 1),(1,.97,.93)); K='--cam=door' in sys.argv
+if K: area((-8,-5.5,6.5),(0,B/2,1.2),2.6,620,(1,.98,.95)); area((-9,6,3),(0,B/2,1.2),5,160)
+if not K: area((-7.5,-2.5,3.2),C,3,170*(.05 if '--shadow' in sys.argv else 1)); area((2,2,10),C,5,330,(1,.99,.97))
 cam=bpy.data.cameras.new('c'); co=bpy.data.objects.new('c',cam); sc.collection.objects.link(co); sc.camera=co
 cam.lens=85
-d=Vector((-.62,-1,.27)).normalized(); co.location=Vector(C)+d*23
-co.rotation_euler=(Vector((2.75,1.0,1.18))-co.location).to_track_quat('-Z','Y').to_euler()
-cam.lens=82
+V=next((x[6:] for x in sys.argv if x.startswith('--cam=')),'three')
+if V=='three': dv,aim,lens=(-.62,-1,.27),(2.75,1.0,1.18),82
+if V=='side': dv,aim,lens=(0,-1,.13),(L/2,0,1.2),256
+if V=='door': dv,aim,lens=(-1,0,.12),(0,B/2,1.5),112
+d=Vector(dv).normalized(); co.location=Vector(aim)+d*(70 if V=='side' else 23)
+co.rotation_euler=(-d).to_track_quat('-Z','Y').to_euler()
+cam.lens=lens; cam.clip_end=400
+if V=='three': co.location=Vector(C)+d*23; co.rotation_euler=(Vector(aim)-co.location).to_track_quat('-Z','Y').to_euler()
+if V=='side':
+    for o in list(sc.objects):
+        if o.type=='MESH' and max((o.matrix_world@Vector(c)).x for c in o.bound_box)<.012 and o is not g: o.hide_render=True
 sc.render.engine='CYCLES'; sc.cycles.device='CPU'; sc.cycles.samples=S; sc.cycles.use_denoising=True
 sc.render.film_transparent=True; sc.render.resolution_x=W; sc.render.resolution_y=int(W*.62)
 sc.view_settings.view_transform='AgX' if '--agx' in sys.argv else 'Standard'
@@ -127,4 +131,4 @@ if '--shadow' in sys.argv:
         if o.type=='MESH' and o is not g: o.visible_camera=False
 else: g.visible_camera=False
 if '--shift' in sys.argv: pass
-sc.render.filepath=OUT; bpy.ops.render.render(write_still=True)
+sc.render.filepath=OUT; bpy.context.view_layer.update(); bpy.ops.render.render(write_still=True)

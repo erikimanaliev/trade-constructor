@@ -1,35 +1,40 @@
 import { useRef } from 'react';
 
-/**
- * Цвета рядов. Порядок закреплён: соседние различимы и при нарушениях цветового зрения
- * (проверено validate_palette.js: соседние ΔE не ниже 6.8, поэтому ряды ещё и подписаны).
- */
-export const CAT = ['#d62f3c', '#174cfe', '#c98a00', '#0f8b8d', '#8b46c9', '#e0762b', '#4c7a34', '#7f95e8'];
-/** «Прочие» и фон, который не спорит с главным */
-export const REST = '#a9b3d6';
-export const INK = '#174cfe';
-export const INK2 = '#174cfe';
-export const INK3 = '#174cfe';
-export const GRID = '#cbd0ed';
-export const AXIS = '#8da4f3';
-export const FOG = '#e8e7e9';
-export const PAPER = '#f5f1e8';
-export const FACE = "'Inter Variable', Inter, Arial, sans-serif";
-
 const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
 const mix = (a: string, b: string, t: number) => {
   const [x, y] = [hex(a), hex(b)];
   return `#${x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('')}`;
 };
+
+/** Тот же синий, что --ink в tokens.css, и бумага. Остальные синие считаются из них. */
+export const BLUE = '#3e588a';
+export const PAPER = '#f5f1e8';
+
+/**
+ * Цвета рядов. Порядок закреплён: соседние различимы и при нарушениях цветового зрения
+ * (проверено validate_palette.js: соседние ΔE не ниже 6.8, поэтому ряды ещё и подписаны).
+ */
+export const CAT = ['#d13a43', BLUE, '#b98420', '#2f8a86', '#8a5a9e', '#d9783c', '#5d7d3a', '#93a5c9'];
+/** «Прочие» и фон, который не спорит с главным */
+export const REST = mix(PAPER, BLUE, 0.42);
+/** Темнее основного: подписи на графиках мелкие */
+export const INK = mix(BLUE, '#0b1220', 0.22);
+export const INK2 = INK;
+export const INK3 = INK;
+export const GRID = mix(PAPER, BLUE, 0.2);
+export const AXIS = mix(PAPER, BLUE, 0.5);
+export const FOG = mix(PAPER, BLUE, 0.08);
+export const FACE = "'Inter Variable', Inter, Arial, sans-serif";
+
 const ramp = (stops: string[]) => (t: number) => {
   const p = Math.max(0, Math.min(1, t)) * (stops.length - 1);
   const i = Math.min(stops.length - 2, Math.floor(p));
   return mix(stops[i], stops[i + 1], p - i);
 };
 /** Величина: один оттенок от светлого к тёмному. */
-export const seq = ramp(['#e9e8ea', '#c9d2f1', '#a3b6f5', '#7593f8', '#4670fb', '#174cfe', '#0a2fb8']);
+export const seq = ramp([mix(PAPER, BLUE, 0.08), BLUE, mix(BLUE, '#0b1220', 0.5)]);
 /** Знак: синее ниже нуля, красное выше, середина цвета бумаги. */
-export const div = ramp(['#0a2fb8', '#4670fb', '#a9bbf5', '#efebe2', '#f0b3b0', '#dc5560', '#a5141f']);
+export const div = ramp([mix(BLUE, '#0b1220', 0.4), BLUE, mix(PAPER, BLUE, 0.35), '#efebe2', '#efb8b2', '#d13a43', '#8f1620']);
 
 /** Цвет закреплён за строкой: если часть строк скрыть, остальные не перекрашиваются. */
 export function useColors(ids: string[]): (id: string) => string {

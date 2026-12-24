@@ -6,4 +6,4 @@ const lum = (hex: string) => {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
 /** Синий или кремовый текст на цветной клетке: что контрастнее. */
-export const apcaInk = (fill: string) => (lum(fill) > 0.3 ? '#0a2fb8' : '#f5f1e8');
+export const apcaInk = (fill: string) => (lum(fill) > 0.3 ? '#233353' : '#f5f1e8');
