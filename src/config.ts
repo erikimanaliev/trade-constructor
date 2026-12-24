@@ -1,8 +1,8 @@
 /** Всё, что относится к автору и названию сайта, лежит здесь и больше нигде. */
 export const SITE = 'Конструктор внешней торговли';
-export const AUTHOR = 'Эрик Иманалиев';
+export const AUTHOR = 'Иманалиев Эрик Тимурович';
 /** Автор в библиографической записи */
-export const AUTHOR_CITE = 'Иманалиев Э.';
+export const AUTHOR_CITE = 'Иманалиев Э. Т.';
 export const EMAIL = 'erikimanaliev14@gmail.com';
 /** Ник без @. Пока пустой, строки Telegram на сайте нет */
 export const TELEGRAM: string = '';
