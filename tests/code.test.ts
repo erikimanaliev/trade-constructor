@@ -22,6 +22,7 @@ const CASES: [string, ModelSpec][] = [
   ...(['ols', 're', 'be', 'fd'] as const).flatMap((method) => (method === 'be' ? (['hc1', 'classic'] as const) : (['cluster', 'classic', 'dk'] as const)).map((se): [string, ModelSpec] => [`${method} ${se}`, panel({ method, se })])),
   ['эффекты стран и лет', panel({ fe: ['c', 't'] })],
   ['ppml с эффектами', pairs({})],
+  ['квантильная с годами', panel({ method: 'qr', tau: 0.25, fe: ['t'] })],
   ['ppml без эффектов', pairs({ fe: [], se: 'hc1' })],
 ];
 describe.skipIf(!existsSync('.baci'))('код модели', () => {
@@ -36,7 +37,7 @@ describe.skipIf(!existsSync('.baci'))('код модели', () => {
       expect(text).not.toMatch(/undefined|NaN|\[object/);
     }
     expect(stata).toContain('Код для Stata не запускался');
-    expect(r.includes('fixest')).toBe(spec.cols[0].fe.includes('i'));
+    expect(r.includes('library(fixest)')).toBe(spec.cols[0].fe.includes('i'));
     expect(r).not.toContain('Пакет fixest при проверке не запускался');
   }, 60_000);
 

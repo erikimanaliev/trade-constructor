@@ -95,7 +95,7 @@ export function process(f: Frame, m: Fitted, coefs: Coef[]): NonNullable<ModelRe
   return coefs.map((x) => {
     const own = runs.filter(({ o }) => o.names.includes(x.name));
     const k = (o: (typeof runs)[number]['o']) => o.names.indexOf(x.name);
-    return { title: `${x.label}: коэффициент на разных квантилях`, x: own.map(({ tau }) => at(tau)), y: own.map(({ o }) => o.beta[k(o)]), lo: own.map(({ o }) => o.ci[k(o)][0]), hi: own.map(({ o }) => o.ci[k(o)][1]) };
+    return { title: `${x.label}: коэффициент на разных квантилях`, over: 'Квантиль', x: own.map(({ tau }) => at(tau)), y: own.map(({ o }) => o.beta[k(o)]), lo: own.map(({ o }) => o.ci[k(o)][0]), hi: own.map(({ o }) => o.ci[k(o)][1]) };
   });
 }
 

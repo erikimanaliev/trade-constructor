@@ -14,7 +14,7 @@ import { Notes } from '@/ui/Notes';
 import { ResultChart } from '@/ui/ResultChart';
 import { Segmented } from '@/ui/Segmented';
 import { ColumnsTable, ResultTable } from '@/ui/Table';
-import { choose, KINDS, kindOf, kindsOf, mirrorMarks, mirrorYears, reporters } from '@/ui/view';
+import { choose, kindName, KINDS, kindOf, kindsOf, mirrorMarks, mirrorYears, reporters } from '@/ui/view';
 import { BigNumber } from './BigNumber';
 import { FitChecks, FitGaps, FitTable } from './FitTable';
 import { wishOf } from './wish';
@@ -122,11 +122,11 @@ export function Result({ recipe, live, at, onAt, onView, onBack, more }: Props) 
                 onChange={(chart) => onView({ chart })}
                 options={kinds.map((k) => ({
                   id: k,
-                  name: KINDS[k].label,
+                  name: kindName(k, out),
                   label: (
                     <>
                       <Icon name={KINDS[k].icon} size={18} />
-                      <span className="kind-name">{KINDS[k].label}</span>
+                      <span className="kind-name">{kindName(k, out)}</span>
                     </>
                   ),
                 }))}
