@@ -640,9 +640,8 @@
   color: var(--green-2);
 }
 .fx-paint [data-k='ref'] {
-  border-radius: 6px;
-  background: var(--mint);
-  box-shadow: 0 0 0 3px var(--mint);
+  border-radius: 5px;
+  background: var(--mint-2);
 }
 .fx-paint [data-bad] {
   text-decoration: underline wavy var(--amber);
