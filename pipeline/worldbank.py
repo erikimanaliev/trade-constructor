@@ -72,6 +72,9 @@ INDICATORS: dict[str, tuple[str, str, str, int]] = {
 TARIFFS = "TM.TAX.MRCH."
 BROKEN_YEARS = {2019}
 BROKEN = {("MDA", 2013)}
+# Фактическая пошлина России за два года не сходится с самим WITS: 5,2 вместо 7,3 % в 2010, 3,1 вместо 4,5 % в 2015.
+APPLIED = ("TM.TAX.MRCH.WM.AR.ZS", "TM.TAX.MRCH.SM.AR.ZS")
+BROKEN_APPLIED = {("RUS", 2010), ("RUS", 2015)}
 
 # Как Всемирный банк называет страны, у которых в ответе нет кода ISO3
 NAMES = {"Taiwan, China": "TWN", "Cook Islands": "COK", "Anguilla": "AIA", "Niue": "NIU", "Kosovo": "XKX"}
@@ -96,8 +99,26 @@ def drop_broken(ind: str, got: dict[str, dict[int, float]]) -> dict[str, dict[in
     """Пошлины без лет, в которых ошибся источник."""
     if not ind.startswith(TARIFFS):
         return got
-    kept = {iso: {y: v for y, v in row.items() if y not in BROKEN_YEARS and (iso, y) not in BROKEN} for iso, row in got.items()}
+    kept = {iso: {y: v for y, v in row.items() if y not in BROKEN_YEARS and (iso, y) not in BROKEN and not (ind in APPLIED and (iso, y) in BROKEN_APPLIED)} for iso, row in got.items()}
     return {iso: row for iso, row in kept.items() if row}
+
+
+def lost_preferences(mfn: dict, applied: dict) -> set[tuple[str, int]]:
+    """Годы, в которых источник забыл льготы: фактическая пошлина вдруг почти равна ставке без льгот.
+
+    Так у Казахстана в 2015 году: в расчёт не попал ввоз из России и Беларуси. Льгота в этот год меньше 45 % от
+    меньшей из соседних, а соседние не дальше четырёх лет друг от друга и обе больше одного пункта. Аргументы это
+    {страна: {год: ставка}}, средние с весами.
+    """
+    out = set()
+    for iso, row in applied.items():
+        gap = {y: mfn[iso][y] - v for y, v in row.items() if y in mfn.get(iso, {})}
+        years = sorted(gap)
+        for a, y, b in zip(years, years[1:], years[2:]):
+            low = min(gap[a], gap[b])
+            if b - a <= 4 and low > 1 and gap[y] < 0.45 * low:
+                out.add((iso, y))
+    return out
 
 
 def ask(url: str) -> list:
@@ -176,6 +197,14 @@ def update() -> bool:
         index[ind] = {"name": name, "unit": unit, "group": group, "from": start, "to": end, "countries": len(got)} | ({"money": True} if unit == USD else {})
         if not ind.startswith("GOV_WGI"):
             released = max(released, updated)
+
+    rate = {ind: {iso: {files[ind]["from"] + k: v for k, v in enumerate(row) if v is not None} for iso, row in files[ind]["v"].items()} for ind in ("TM.TAX.MRCH.WM.FN.ZS", APPLIED[0])}
+    lost = lost_preferences(*rate.values())
+    for ind in APPLIED:
+        doc = files[ind]
+        for iso, y in lost:
+            if iso in doc["v"] and doc["from"] <= y <= doc["to"]:
+                doc["v"][iso][y - doc["from"]] = None
 
     changed = [write_json(DATA / "wb" / f"{ind}.json", doc) for ind, doc in files.items()]
     changed.append(write_json(DATA / "wb" / "index.json", index, compact=False))

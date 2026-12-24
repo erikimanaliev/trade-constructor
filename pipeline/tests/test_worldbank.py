@@ -3,7 +3,7 @@ import copy
 import unittest
 
 from common import CheckError
-from worldbank import INDICATORS, check, drop_broken, parse, same_base
+from worldbank import INDICATORS, check, drop_broken, lost_preferences, parse, same_base
 
 FOCUS = ["KAZ", "RUS"]
 YEARS = range(2010, 2025)
@@ -96,6 +96,14 @@ class Parse(unittest.TestCase):
         rows = {"MDA": {2012: 4.5, 2013: 8.8, 2019: 7}, "USA": {2018: 1.6, 2019: 13.8, 2020: 1.5}, "TKM": {2019: 3}}
         self.assertEqual(drop_broken("TM.TAX.MRCH.WM.AR.ZS", rows), {"MDA": {2012: 4.5}, "USA": {2018: 1.6, 2020: 1.5}})
         self.assertIs(drop_broken("SP.POP.TOTL", rows), rows)
+        russia = {"RUS": {2014: 5.4, 2015: 3.1}}
+        self.assertEqual(drop_broken("TM.TAX.MRCH.WM.AR.ZS", russia), {"RUS": {2014: 5.4}})
+        self.assertEqual(drop_broken("TM.TAX.MRCH.WM.FN.ZS", russia), russia)
+
+    def test_lost_preferences(self):
+        mfn = {"KAZ": {2014: 6.58, 2015: 5.62, 2016: 5.39}, "CHN": {2014: 5, 2015: 5, 2016: 5}, "CHL": {2005: 6, 2010: 6, 2015: 6}}
+        applied = {"KAZ": {2014: 3.46, 2015: 4.85, 2016: 2.55}, "CHN": {2014: 4.5, 2015: 5, 2016: 4.4}, "CHL": {2005: 1, 2010: 6, 2015: 1}}
+        self.assertEqual(lost_preferences(mfn, applied), {("KAZ", 2015)})  # у Китая льготы малы, у Чили соседние годы далеко
 
 
 if __name__ == "__main__":

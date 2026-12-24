@@ -29,6 +29,7 @@ const NAME: Record<string, string> = { 'applied-w': 'Фактическая по
 
 const LIMITS = [
   'За 2019 год значений нет: у Всемирного банка пошлины этого года завышены из-за ошибки в продуктах питания. Для США он даёт 13,8 % вместо 1,6 % в WITS. Убран и 2013 год у Молдовы: ставка на один год выросла вдвое и вернулась обратно.',
+  'Фактической пошлины нет и за годы, в которых источник потерял льготы: у Казахстана в 2015 году, у России в 2010 и 2015, всего 51 значение. В такой год ставка на бумаге подскакивает, хотя страна её не меняла.',
   'Данные выходят с задержкой в несколько лет, и по многим странам есть не каждый год.',
   'Антидемпинговые и ответные пошлины сюда не входят, в том числе пошлины торговой войны США и Китая.',
 ];
@@ -79,7 +80,7 @@ export const TARIFF_INDICATORS: Indicator[] = [
     formula: r(v('τ', 'jt'), op('='), total('i,k', v('w', 'ijkt'), v('τ', 'ijkt'))),
     where: [['τ_ijkt', 'ставка страны j на товар k из страны i'], ['w_ijkt', 'доля этой поставки в импорте страны j; у простого среднего все товары равны']],
     controls: [ONE_SHEET('Страны', 12), KIND, YEARS],
-    defaults: { countries: ['RUS', 'KAZ', 'KGZ', 'UZB', 'CHN'], years: [2012, 2022], variant: 'applied-w' },
+    defaults: { countries: ['RUS', 'KAZ', 'KGZ', 'UZB', 'CHN'], years: [2012, 2021], variant: 'applied-w' },
     chart: 'line',
     sources: ['wb'],
     title: (p) => `${NAME[p.variant ?? 'applied-w'] ?? NAME['applied-w']}: ${who(p)}, ${span(p)}`,
@@ -98,7 +99,7 @@ export const TARIFF_INDICATORS: Indicator[] = [
     formula: r(v('PM', 'jt'), op('='), v('MFN', 'jt'), minus, v('AHS', 'jt')),
     where: [['MFN_jt', 'средняя пошлина страны j без льгот, веса по импорту'], ['AHS_jt', 'средняя фактическая пошлина с теми же весами']],
     controls: [ONE_SHEET('Страны', 12), YEARS],
-    defaults: { countries: ['RUS', 'KAZ', 'BLR', 'KGZ', 'ARM'], years: [2012, 2022] },
+    defaults: { countries: ['RUS', 'KAZ', 'BLR', 'KGZ', 'ARM'], years: [2012, 2021] },
     chart: 'line',
     sources: ['wb'],
     title: (p) => `Размер тарифных льгот: ${who(p)}, ${span(p)}`,
