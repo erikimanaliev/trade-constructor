@@ -114,6 +114,7 @@ const LIST: Ref[] = [
   paper('vicard2023', ['Vicard V.', 'Wibaux P.'], 2023, 'EU Strategic Dependencies: A Long View', 'CEPII', 'Policy Brief 2023-41', { url: 'https://www.cepii.fr/PDF_PUB/pb/2023/pb2023-41.pdf' }),
   paper('chupilkin2025', ['Chupilkin M.', 'Javorcik B.', 'Plekhanov A.'], 2025, 'The Eurasian Roundabout: Trade Flows into Russia through the Caucasus and Central Asia', 'CEPR', 'Discussion Paper No. 20097', { url: 'https://ideas.repec.org/p/cpr/ceprdp/20097.html' }),
   article('feenstra2004', ['Feenstra R.C.', 'Hanson G.H.'], 2004, 'Intermediaries in Entrepôt Trade: Hong Kong Re-Exports of Chinese Goods', 'Journal of Economics & Management Strategy', '13', '1', '3–35', { doi: '10.1111/j.1430-9134.2004.00002.x' }),
+  document('eec2018', 'Евразийская экономическая комиссия', 2018, 'Методология ведения статистики взаимной торговли товарами государств – членов Евразийского экономического союза', 'Решение Коллегии ЕЭК от 25 декабря 2018 г. № 210 (в редакции решения от 28 декабря 2021 г. № 185)', { url: 'https://eec.eaeunion.org/comission/department/dep_stat/union_stat/metadata/metodology/intra.php' }),
 
   // ---------- Гравитация ----------
   article('anderson2003', ['Anderson J.E.', 'van Wincoop E.'], 2003, 'Gravity with Gravitas: A Solution to the Border Puzzle', 'American Economic Review', '93', '1', '170–192', { doi: '10.1257/000282803321455214' }),

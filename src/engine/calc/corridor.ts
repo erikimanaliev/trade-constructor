@@ -1,10 +1,11 @@
-import { row, totals, type Grid } from '../data/grid';
+import { width, type Grid } from '../data/grid';
 import type { Store } from '../data/store';
-import { loadGrid, type TradeQuery } from '../data/trade';
+import { loadGrid, readMeta, readReporting, silentPair, type TradeQuery } from '../data/trade';
+import type { Level } from '../products';
 import { FOCUS, productLabel } from '../refs';
 
 /**
- * Сопоставление трёх потоков: откуда -> через кого -> куда.
+ * Сопоставление потоков: откуда -> через кого -> куда.
  *
  * Показывает, по каким товарам ввоз в страну-посредник и вывоз из неё выросли одновременно.
  * Это повод присмотреться, а не доказательство реэкспорта: статистика не видит, те же ли это товары.
@@ -16,6 +17,8 @@ export interface CorridorQuery {
   /** Годы «до» и «после»: сравниваются среднегодовые значения */
   base: [number, number];
   now: [number, number];
+  /** По скольким знакам различать товары, обычно по шести */
+  level?: Level;
   products: string[];
   exceptProducts: string[];
   /** Порог вывоза «после», тыс. долларов */
@@ -27,14 +30,17 @@ export interface CorridorQuery {
 export interface CorridorRow {
   id: string;
   label: string;
+  /** Ввоз из страны отправления и вывоз в страну назначения: в среднем за год «до» и «после» */
   into: [number, number];
   out: [number, number];
+  /** Прямые поставки из первой страны в третью. NaN, если обеих нет среди стран, чья торговля лежит на сайте подробно */
   direct: [number, number];
-  /** Тонны; null, если вес не указан */
-  intoTons: number | null;
-  outTons: number | null;
+  /** Весь ввоз товара «после» и весь его вывоз «до» */
+  allIn: number;
+  allOut: number;
   /** Меньшая из двух прибавок: насколько ввоз и вывоз выросли вместе. Сколько из этого реэкспорт, по ней не узнать */
   matched: number;
+  /** Оба потока выросли не меньше чем в minGrowth раз, а ввезли не меньше, чем вывезли */
   flagged: boolean;
 }
 
@@ -44,76 +50,74 @@ export interface CorridorResult {
   matched: number;
   intoGrowth: number;
   outGrowth: number;
-  into: Grid;
-  out: Grid;
-  direct: Grid;
-  /** Годы, за которые о вывозе из страны-посредника ничего не известно */
-  blind: number[];
+  /** За какие годы «до» и «после» известны оба потока. Остальные годы в средние не вошли */
+  known: [number[], number[]];
+  records: number;
 }
 
-const mean = (g: Grid, id: string, from: number, [a, b]: [number, number]) => {
-  const r = row(g, id);
-  if (!r) return 0;
-  let s = 0;
-  let n = 0;
-  for (let y = a; y <= b; y++) {
-    const v = r[y - from];
-    if (Number.isNaN(v)) continue;
-    s += v;
-    n++;
-  }
-  return n ? s / n : NaN;
-};
+/** Среднее за годы list. Товара нет в таблице, значит торговли им не было. */
+function averages(g: Grid | null, from: number): (id: string, list: number[]) => number {
+  const at = new Map(g?.items.map((it, n) => [it.id, n]));
+  return (id, list) => {
+    if (!g || !list.length) return NaN;
+    const n = at.get(id);
+    return n === undefined ? 0 : list.reduce((s, y) => s + g.y[n * width(g) + y - from], 0) / list.length;
+  };
+}
 
 export async function corridor(store: Store, q: CorridorQuery): Promise<CorridorResult> {
-  const years: [number, number] = [Math.min(q.base[0], q.now[0]), Math.max(q.base[1], q.now[1])];
-  const common = { years, by: 'product' as const, level: 6 as const, products: q.products, exceptProducts: q.exceptProducts };
-  const intoQ: TradeQuery = { ...common, reporter: q.via, flow: 'm', partners: [q.origin] };
-  const outQ: TradeQuery = { ...common, reporter: q.via, flow: 'x', partners: [q.dest] };
-  const directQ: TradeQuery = FOCUS.includes(q.dest)
+  const from = Math.min(q.base[0], q.now[0]);
+  const common = { years: [from, Math.max(q.base[1], q.now[1])] as [number, number], by: 'product' as const, level: q.level ?? 6, products: q.products, exceptProducts: q.exceptProducts };
+  const via = { ...common, reporter: q.via };
+  const direct: TradeQuery | null = FOCUS.includes(q.dest)
     ? { ...common, reporter: q.dest, flow: 'm', partners: [q.origin] }
-    : { ...common, reporter: q.origin, flow: 'x', partners: [q.dest] };
-  const [into, out, direct, intoW, outW] = await Promise.all([
-    loadGrid(store, intoQ),
-    loadGrid(store, outQ),
-    loadGrid(store, directQ),
-    loadGrid(store, { ...intoQ, weight: true }),
-    loadGrid(store, { ...outQ, weight: true }),
+    : FOCUS.includes(q.origin)
+      ? { ...common, reporter: q.origin, flow: 'x', partners: [q.dest] }
+      : null;
+  const [meta, reporting, straight, ...own] = await Promise.all([
+    readMeta(store),
+    readReporting(store),
+    direct ? loadGrid(store, direct) : null,
+    loadGrid(store, { ...via, flow: 'm', partners: [q.origin] }),
+    loadGrid(store, { ...via, flow: 'x', partners: [q.dest] }),
+    loadGrid(store, { ...via, flow: 'm' }),
+    loadGrid(store, { ...via, flow: 'x' }),
   ]);
-  const ids = new Set([...into.items, ...out.items].map((i) => i.id));
-  const from = years[0];
+  const known = ([a, b]: [number, number]) =>
+    Array.from({ length: b - a + 1 }, (_, n) => a + n).filter(
+      (y) => y >= meta.years[0] && y <= meta.years[1] && !silentPair(reporting, q.via, q.origin, y) && !silentPair(reporting, q.via, q.dest, y),
+    );
+  const [base, now] = [known(q.base), known(q.now)];
+  const [into, out, allIn, allOut] = own.map((g) => averages(g, from));
+  const past = averages(straight, from);
+
   const rows: CorridorRow[] = [];
-  for (const id of ids) {
-    const a: [number, number] = [mean(into, id, from, q.base), mean(into, id, from, q.now)];
-    const b: [number, number] = [mean(out, id, from, q.base), mean(out, id, from, q.now)];
+  for (const id of new Set([...own[0].items, ...own[1].items].map((i) => i.id))) {
+    const a: [number, number] = [into(id, base), into(id, now)];
+    const b: [number, number] = [out(id, base), out(id, now)];
     if (!a[1] && !b[1] && !a[0] && !b[0]) continue;
-    const intoTons = mean(intoW, id, from, q.now) || null;
-    const outTons = mean(outW, id, from, q.now) || null;
     const matched = Math.max(0, Math.min(a[1] - a[0], b[1] - b[0])) || 0;
     rows.push({
       id,
       label: productLabel(id),
       into: a,
       out: b,
-      direct: [mean(direct, id, from, q.base), mean(direct, id, from, q.now)],
-      intoTons,
-      outTons,
+      direct: [past(id, base), past(id, now)],
+      allIn: allIn(id, now),
+      allOut: allOut(id, base),
       matched,
       flagged: matched > 0 && b[1] >= q.minValue && a[1] >= a[0] * q.minGrowth && b[1] >= b[0] * q.minGrowth && a[1] >= b[1],
     });
   }
   rows.sort((x, y) => y.matched - x.matched || y.out[1] - x.out[1]);
   const sum = (f: (r: CorridorRow) => number) => rows.reduce((s, r) => s + (f(r) || 0), 0);
-  const blind = totals(out).reduce<number[]>((acc, v, t) => (Number.isNaN(v) ? [...acc, from + t] : acc), []);
   return {
     via: q.via,
     rows,
     matched: sum((r) => r.matched),
     intoGrowth: sum((r) => r.into[1]) - sum((r) => r.into[0]),
     outGrowth: sum((r) => r.out[1]) - sum((r) => r.out[0]),
-    into,
-    out,
-    direct,
-    blind,
+    known: [base, now],
+    records: own.reduce((s, g) => s + g.rows, 0),
   };
 }

@@ -170,7 +170,7 @@ function leaders(lines: Line[], last: number, t: TableResult): string[] {
 }
 
 /** Длинные названия товаров в предложении обрезаются по слову. */
-function short(label: string, max = 48): string {
+export function short(label: string, max = 48): string {
   return label.length <= max ? label : `${label.slice(0, max).replace(/[\s,;:(]+\S*$/, '')}…`;
 }
 

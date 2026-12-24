@@ -5,11 +5,11 @@ import { loadGrid } from '../../data/trade';
 import { loadWorldProducts } from '../../data/world';
 import { and, count, fmt } from '../../format';
 import { eq, frac, id, num, op, paren, row, sub, sum } from '../../formula';
-import type { Note, TableResult } from '../../outcome';
+import type { TableResult } from '../../outcome';
 import type { Params } from '../../recipe';
 import { countryLabel, expandCountries } from '../../refs';
 import type { Indicator } from '../types';
-import { cell, columnsOf, COUNT, info, inFocus, mirrored, num as digits, pct, preliminary, SHARE, span } from './common';
+import { cell, columnsOf, COUNT, inFocus, levelOf, mirrored, num as digits, pct, preliminary, SHARE, span } from './common';
 
 export const byProduct = (g: Grid): ByProduct => new Map(g.items.map((it, n) => [it.id, g.y.subarray(n * width(g), (n + 1) * width(g))]));
 
@@ -23,17 +23,7 @@ function ends(y: ArrayLike<number>): [number, number] | null {
   return a < b ? [a, b] : null;
 }
 
-/** Шесть знаков есть у стран СНГ и Китая. Если среди выбранных есть другие, для честного сравнения всем берём четыре. */
-function levelFor(p: Params, chosen: string[]): { level: 4 | 6; notes: Note[] } {
-  const market = p.partner && p.partner !== 'world' ? p.partner : null;
-  const deep = market ? inFocus(market) : chosen.every(inFocus);
-  const want = p.level === 4 ? 4 : 6;
-  if (want === 4 || deep) return { level: want, notes: [] };
-  return {
-    level: 4,
-    notes: [info('Посчитано по четырём знакам', `Шесть знаков на сайте есть только для стран СНГ и Китая. Числа по четырём и по шести знакам нельзя сравнивать, поэтому четыре взяты для всех выбранных стран.`)],
-  };
-}
+const levelFor = (p: Params, chosen: string[]) => levelOf(p.level, p.partner && p.partner !== 'world' ? inFocus(p.partner) : chosen.every(inFocus));
 
 const MARGIN: Record<string, { get: (m: Margins) => Float64Array; name: string }> = {
   ext: { get: (m) => m.ext, name: 'Ширина' },

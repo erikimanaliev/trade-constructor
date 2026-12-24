@@ -2,7 +2,8 @@ import type { Store } from '../../data/store';
 import { readReporting } from '../../data/trade';
 import { and, count, fmt, NBSP, plural, years as yearList } from '../../format';
 import type { ColumnsResult, Note, Row } from '../../outcome';
-import { country, countryLabel, FOCUS } from '../../refs';
+import type { Level } from '../../products';
+import { country, countryLabel, FOCUS, productLabel } from '../../refs';
 import type { Unit } from '../../unit';
 
 export const SHARE: Unit = { k: 'share' };
@@ -94,6 +95,15 @@ export const warn = (title: string, text: string): Note => ({ level: 'warn', tit
 
 export const inFocus = (iso: string) => FOCUS.includes(iso);
 
+/** Шесть знаков есть у стран СНГ и Китая. Если среди выбранных есть другие, для честного сравнения всем берём четыре. */
+export function levelOf(want: Level | undefined, deep: boolean): { level: 4 | 6; notes: Note[] } {
+  if (want === 4 || deep) return { level: want === 4 ? 4 : 6, notes: [] };
+  return {
+    level: 4,
+    notes: [info('Посчитано по четырём знакам', 'Шесть знаков на сайте есть только для стран СНГ и Китая. Числа по четырём и по шести знакам нельзя сравнивать, поэтому четыре взяты для всех выбранных стран.')],
+  };
+}
+
 /** «42 %» из доли от 0 до 1 */
 export const pct = (v: number, digits = 0) => `${fmt(v * 100, digits)}${NBSP}%`;
 
@@ -114,4 +124,13 @@ export async function namesOf(store: Store, codes: string[]): Promise<Map<string
     }),
   );
   return out;
+}
+
+/**
+ * Подписи товаров. У позиций из четырёх знаков имя уже в сборке. Для шести знаков ставим код и полное имя у первых
+ * строк списка, а у остальных код и имя позиции: иначе пришлось бы загрузить весь справочник.
+ */
+export async function labelsOf(store: Store, codes: string[]): Promise<(code: string) => string> {
+  const names = await namesOf(store, codes.filter((c) => c.length === 6).slice(0, 60));
+  return (c) => (c.length === 6 ? `${c} ${names.get(c) ?? productLabel(c)}` : productLabel(c));
 }
