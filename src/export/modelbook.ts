@@ -23,6 +23,7 @@ export function modelBook(o: Outcome, recipe: Recipe, meta: ExportMeta): Book {
     ...(m.paths?.length ? [pathsSheet(m.paths, used)] : []),
     ...(m.fit?.x.length ? [fitSheet(o.title, m.fit, used)] : []),
     ...(m.gaps ? [columnsSheet('Где торговля дальше всего от модели', m.gaps, 'Расхождения', used, 'Факт минус предсказание модели, последний год выборки.')] : []),
+    ...(m.tables ?? []).map((x) => columnsSheet(x.title, x.t, x.tab, used)),
     ...(m.data.rows.length ? [dataSheet(m, used, cut)] : []),
     ...(m.code.py || m.code.r || m.code.stata ? [codeSheet(m, used)] : []),
     ...gapsSheet(paper, used),
@@ -100,20 +101,23 @@ function testsSheet(m: ModelResult, used: Set<string>): Sheet {
 
 /** Отклики во времени или коэффициент по квантилям: таблица слева, график справа, один под другим. */
 function pathsSheet(paths: NonNullable<ModelResult['paths']>, used: Set<string>): Sheet {
-  const s = newSheet(paths[0].over ?? 'Во времени', used, { widths: [14, 12, 18, 18, 4] });
+  const s = newSheet(paths[0].over ?? 'Во времени', used, { widths: [14, 18, 18, 18, 18, 18] });
   let row = 1;
   for (const p of paths) {
     s.set(row, 1, { v: p.title, s: TITLE });
     if (p.mark) s.set(row + 1, 1, { v: `Событие: ${period(p.mark)}`, s: SUB });
     const head = row + 2;
-    [p.over ?? 'Период', 'Оценка', 'Нижняя граница', 'Верхняя граница'].forEach((v, c) => s.set(head, c + 1, { v, s: c ? HEAD_R : HEAD }));
+    // Без полосы границы повторяют саму линию: их столбцы не нужны
+    const plain = p.lo.every((v, i) => v === p.hi[i]);
+    const cols: [string, number[]][] = [[p.name ?? 'Оценка', p.y], ...(plain ? [] : ([['Нижняя граница', p.lo], ['Верхняя граница', p.hi]] as [string, number[]][])), ...(p.also ?? []).map((a): [string, number[]] => [a.label, a.y])];
+    [p.over ?? 'Период', ...cols.map(([v]) => v)].forEach((v, c) => s.set(head, c + 1, { v, s: c ? HEAD_R : HEAD }));
     p.x.forEach((x, i) => {
       s.set(head + 1 + i, 1, { v: period(x) });
-      [p.y[i], p.lo[i], p.hi[i]].forEach((v, c) => s.set(head + 1 + i, c + 2, known(v, { num: '#,##0.000' })));
+      cols.forEach(([, v], c) => s.set(head + 1 + i, c + 2, known(v[i], { num: '#,##0.000' })));
     });
     const [from, to] = [head + 1, head + p.x.length];
     const line = (c: string, color: string, dash: boolean) => ({ name: s.text(`${c}${head}`), cats: s.text(`A${from}:A${to}`), vals: s.numbers(`${c}${from}:${c}${to}`), color, dash });
-    s.charts.push({ kind: 'line', title: p.title, at: [head, 6, 18, 9], yFormat: '#,##0.0', series: [line('B', SERIES[0], false), line('C', REST, true), line('D', REST, true)] });
+    s.charts.push({ kind: 'line', title: p.title, at: [head, cols.length + 3, 18, 9], yFormat: '#,##0.0', series: cols.map(([v], c) => line(addr(1, c + 2).replace(/\d+$/, ''), c ? (p.also?.some((a) => a.label === v) ? SERIES[1 + p.also.findIndex((a) => a.label === v)] : REST) : SERIES[0], c > 0)) });
     row = Math.max(to, head + 18) + 3;
   }
   return s;

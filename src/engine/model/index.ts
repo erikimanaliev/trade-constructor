@@ -4,6 +4,7 @@ import { monthLabel } from '../data/series';
 import type { FitColumn, ModelResult, Note, Outcome, StepInfo, TestResult } from '../outcome';
 import type { ModelColumn, ModelSpec, Term } from '../recipe';
 import { codeFor } from './code';
+import { control, matrix } from './control';
 import { codeOf, spread } from './design';
 import { gmmNotes, gmmTests, known, pastOf } from './dynamic';
 import { estimate, FE_NAME, isPanel, METHOD, PANEL_FE, QR_FE, toColumn, vifOf, type Fitted } from './estimate';
@@ -32,7 +33,8 @@ type Held = { col: number; m: Fitted; h: Hinge };
 const every = (c: ModelColumn): Term[] => [c.y, ...c.x, ...(c.instruments ?? [])];
 
 export async function loadFrame(store: Store, spec: ModelSpec, progress?: Progress): Promise<Frame> {
-  const terms = spec.cols.flatMap(every);
+  // Синтетическому контролю нужен только сам показатель
+  const terms = spec.task === 'synth' ? [spec.cols[0].y] : spec.cols.flatMap(every);
   const need = new Set(terms.flatMap(parts));
   const back = Math.max(0, ...terms.map(reach));
   if (spec.data === 'pairs') return loadPairs(store, spec, need, back, progress);
@@ -70,6 +72,7 @@ export async function runModel(store: Store, spec: ModelSpec, progress?: Progres
   const names: Record<string, string> = spec.event ? { event: spec.event.label } : {};
   const check = f.kind === 'series' ? checkOf(spec.task) : null;
   if (check) return checked(f, spec, check, progress);
+  if (f.kind === 'panel' && spec.task === 'synth') return twin(f, spec, progress);
   checkSpec(spec);
   const fits: Fitted[] = [];
   for (const [k, c] of spec.cols.entries()) {
@@ -182,6 +185,29 @@ function checked(f: Frame, spec: ModelSpec, kind: Check, progress?: Progress): O
   };
 }
 
+/** Синтетический контроль: графики, проверки и веса стран вместо таблицы коэффициентов. */
+function twin(f: Frame, spec: ModelSpec, progress?: Progress): Outcome {
+  progress?.('Собираю двойника страны');
+  const c = control(f, spec, progress);
+  const years = c.span[1] - c.span[0] + 1;
+  return {
+    title: c.title,
+    say: c.say,
+    notes: c.notes,
+    steps: {
+      data: { text: `${c.span[0]}–${c.span[1]}: ${count(c.rows.length / years, 'страна', 'страны', 'стран')} по годам` },
+      filter: { text: c.lost ? `Не вошло из-за пропусков: ${count(c.lost, 'страна', 'страны', 'стран')}` : 'Все страны вошли в расчёт' },
+      calc: { text: c.calc },
+      view: { text: 'Страна и двойник, разрыв и проверки' },
+    },
+    sources: f.sources,
+    method: { formulas: c.formulas, where: c.where, text: c.text, limits: [], refs: c.refs },
+    gaps: [],
+    records: f.records,
+    model: { cols: [], tests: c.tests, paths: c.paths, tables: c.tables, code: c.code, data: dataTable(f, [{ d: { rows: c.rows }, col: { ...spec.cols[0], x: [] } }]) },
+  };
+}
+
 const span = (f: Frame) => (f.kind === 'series' ? `${period(monthLabel(f.span[0]))}–${period(monthLabel(f.span[1]))}` : f.span[0] === f.span[1] ? String(f.span[0]) : `${f.span[0]}–${f.span[1]}`);
 
 function title(f: Frame, spec: ModelSpec): string {
@@ -256,7 +282,7 @@ function dataTable(f: Frame, fits: Parameters<typeof table>[1]): ModelResult['da
 export async function modelCsv(store: Store, spec: ModelSpec, progress?: Progress): Promise<string[]> {
   const f = await loadFrame(store, spec, progress);
   const { design } = await import('./design');
-  const t = table(f, spec.cols.map((col) => ({ col, d: design(f, col), ...(col.method === 'gmm' ? { gmm: { rows: known(f, col) } } : {}) })));
+  const t = table(f, spec.task === 'synth' ? [{ d: { rows: matrix(f, spec).rows }, col: { ...spec.cols[0], x: [] } }] : spec.cols.map((col) => ({ col, d: design(f, col), ...(col.method === 'gmm' ? { gmm: { rows: known(f, col) } } : {}) })));
   const out = [[...t.keys.map((k) => k.name), ...t.cols.map((c) => c.name)].join(',') + '\n'];
   const PART = 20_000;
   for (let a = 0; a < t.rows.length; a += PART) {

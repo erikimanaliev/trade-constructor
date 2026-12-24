@@ -120,7 +120,9 @@ export interface ModelResult {
   /** Самые большие расхождения с моделью */
   gaps?: ColumnsResult;
   /** Отклики во времени: импульсные функции или событие по годам, с доверительной полосой */
-  paths?: { title: string; x: string[]; y: number[]; lo: number[]; hi: number[]; mark?: string; /** Что по оси, если это не время */ over?: string }[];
+  paths?: { title: string; x: string[]; y: number[]; lo: number[]; hi: number[]; mark?: string; /** Что по оси, если это не время */ over?: string; /** Как называется линия и полоса, если это не оценка с интервалом */ name?: string; band?: string; /** Вторые линии для сравнения */ also?: { label: string; y: number[] }[] }[];
+  /** Таблицы метода, каждая на своей вкладке */
+  tables?: { tab: string; title: string; t: ColumnsResult }[];
   /** Код, который повторяет расчёт */
   code: { py: string; r: string; stata: string };
   /** Таблица данных модели для выгрузки */

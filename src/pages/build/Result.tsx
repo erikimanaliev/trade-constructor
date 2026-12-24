@@ -73,6 +73,7 @@ export function Result({ recipe, live, at, onAt, onView, onBack, more }: Props) 
   if (m?.cols.some((c) => c.coefs.length > 0)) tabs.push({ id: 'fit', label: 'Таблица модели', view: () => <FitTable m={m} /> });
   if (m?.tests.length) tabs.push({ id: 'tests', label: doubts ? `Проверки, есть замечания: ${doubts}` : 'Проверки', view: () => <FitChecks m={m} /> });
   if (m?.gaps?.rows.length) tabs.push({ id: 'gaps', label: 'Факт против модели', view: () => <FitGaps m={m} /> });
+  for (const x of m?.tables ?? []) tabs.push({ id: x.tab, label: x.tab, view: () => <ColumnsTable key={x.title} t={x.t} /> });
   if (explained && row) tabs.push({ id: 'how', label: 'Расчёт', view: () => <Explain recipe={of} at={point} label={row.label} /> });
   if (out.table || out.columns)
     tabs.push({

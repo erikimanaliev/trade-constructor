@@ -1,7 +1,7 @@
 import { and, count, fmt, monthGen, NBSP, period } from '../format';
 import { eq, id, num, op, row, sub, sum, type F } from '../formula';
 import type { Coef, FitColumn, ModelResult, Note, TestResult } from '../outcome';
-import type { ModelSpec, SeriesTask, Term } from '../recipe';
+import type { ModelSpec, Term } from '../recipe';
 import { boundsTest, fitArdl, selectArdl } from '../stats/ardl';
 import { baiPerron, breakDates, supF } from '../stats/breaks';
 import { engleGranger, johansen } from '../stats/coint';
@@ -20,7 +20,7 @@ import { oneMonth, variable } from './vars';
 export type Check = 'unitroot' | 'coint' | 'var' | 'break';
 
 /** Старые названия задач ведут к той же проверке */
-export const checkOf = (t?: SeriesTask): Check | null => (t === 'unitroot' || t === 'break' ? t : t === 'coint' || t === 'ardl' ? 'coint' : t === 'var' || t === 'granger' ? 'var' : null);
+export const checkOf = (t?: ModelSpec['task']): Check | null => (t === 'unitroot' || t === 'break' ? t : t === 'coint' || t === 'ardl' ? 'coint' : t === 'var' || t === 'granger' ? 'var' : null);
 
 interface Line {
   t: Term;

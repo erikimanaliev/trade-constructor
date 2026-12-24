@@ -163,14 +163,18 @@ export interface Sample {
 }
 
 export type SeriesTask = 'reg' | 'unitroot' | 'coint' | 'granger' | 'var' | 'ardl' | 'break';
+/** Для панели стран: обычная регрессия или синтетический контроль */
+export type PanelTask = 'synth';
 
 export interface ModelSpec {
   /** pairs: страна-страна-год; panel: страна-год; series: месяцы */
   data: 'pairs' | 'panel' | 'series';
   sample: Sample;
   cols: ModelColumn[];
-  /** Для месячных рядов: что именно делаем */
-  task?: SeriesTask;
+  /** Что именно делаем: проверки месячных рядов или синтетический контроль для панели */
+  task?: SeriesTask | PanelTask;
+  /** Синтетический контроль: сравнивать отклонения от среднего, каких стран не брать */
+  control?: { shift?: boolean; without?: string[] };
   /** Событие: с какого года и для каких пар или стран считать его действующим */
   event?: { year: number; /** Для месячных рядов: месяц от 1 до 12, пусто это январь */ month?: number; from?: string[]; to?: string[]; countries?: string[]; label: string };
   /** Для каких стран показать факт против модели, пусто: СНГ и Китай */

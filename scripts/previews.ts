@@ -31,6 +31,11 @@ export function preview(o: Outcome, r: Recipe): Preview {
     }
     const [test] = o.model.tests;
     if (r.mode === 'model' && checkOf(r.model.task) && test) return { title: o.title, spark: o.model.paths![0].y.map(num) as number[], value: test.p === null ? sig(test.stat) : pText(test.p), note: test.name };
+    const [first, second] = o.model.paths ?? [];
+    if (first?.also && second) {
+      const end = second.y[second.y.length - 1];
+      return { title: o.title, spark: [first.y, first.also[0].y].map((v) => v.map(num) as number[]), value: `${end > 0 ? '+' : '−'}${sig(Math.abs(end), 1)}`, note: `${second.title}, ${first.x[first.x.length - 1]}` };
+    }
     const c = { ...o.model.cols[o.model.cols.length - 1] };
     c.coefs = c.coefs.filter((k) => k.name !== 'const' && !/^m\d+$/.test(k.name));
     const path = o.model.paths?.[0];

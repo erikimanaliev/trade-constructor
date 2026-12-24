@@ -95,6 +95,8 @@ const PANEL: Variable[] = [
   wb('SL.UEM.TOTL.ZS', 'unemp', 'Безработица', PEOPLE, 'Доля безработных в рабочей силе, оценка МОТ.', { unit: '%', step: PP }),
   wb('SE.TER.ENRR', 'tertiary', 'Охват высшим образованием', PEOPLE, 'Студенты к населению подходящего возраста.', { unit: '%', step: PP }),
 
+  wb('TX.VAL.MRCH.CD.WT', 'x_wto', 'Экспорт товаров (ВТО)', FOREIGN, 'Экспорт товаров в текущих долларах с 1990 года, оценка ВТО.', { unit: '$', log: true }),
+  wb('TM.VAL.MRCH.CD.WT', 'm_wto', 'Импорт товаров (ВТО)', FOREIGN, 'Импорт товаров в текущих долларах с 1990 года, оценка ВТО.', { unit: '$', log: true }),
   wb('NE.TRD.GNFS.ZS', 'open', 'Открытость экономики', FOREIGN, 'Экспорт плюс импорт товаров и услуг к ВВП.', { unit: '% ВВП', step: PP }),
   wb('NE.EXP.GNFS.ZS', 'exp_gdp', 'Экспорт к ВВП', FOREIGN, 'Экспорт товаров и услуг к ВВП.', { unit: '% ВВП', step: PP }),
   wb('NE.IMP.GNFS.ZS', 'imp_gdp', 'Импорт к ВВП', FOREIGN, 'Импорт товаров и услуг к ВВП.', { unit: '% ВВП', step: PP }),

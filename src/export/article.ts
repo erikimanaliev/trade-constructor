@@ -108,7 +108,7 @@ export function symbol(s: string): Span {
 
 // ---------- Таблицы с результатами ----------
 export function results(o: Outcome, view: View): Grid[] {
-  if (o.model) return [...(o.model.cols.some((c) => c.coefs.length) ? [regressionGrid(o.title, o.model.cols)] : []), ...(o.model.tests.length ? [testsGrid(o.model.tests)] : [])];
+  if (o.model) return [...(o.model.cols.some((c) => c.coefs.length) ? [regressionGrid(o.title, o.model.cols)] : []), ...(o.model.tests.length ? [testsGrid(o.model.tests)] : []), ...(o.model.tables ?? []).map((x) => columnsGrid(x.title, x.t))];
   if (o.columns) return [columnsGrid(o.title, o.columns)];
   return o.table ? [tableGrid(o.title, o.table, view)] : [];
 }

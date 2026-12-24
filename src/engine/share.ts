@@ -74,6 +74,7 @@ export function checkRecipe(x: unknown): Recipe | null {
   const s = m.sample;
   if (![s.from, s.to, s.countries, s.goods, s.months].every((l) => maybe(l, strs)) || !maybe(s.minPop, num)) return null;
   if (!maybe(m.event, (e) => obj(e) && num(e.year) && str(e.label) && maybe(e.month, num) && [e.from, e.to, e.countries].every((l) => maybe(l, strs)))) return null;
-  if (!maybe(m.task, oneOf('reg', 'unitroot', 'coint', 'granger', 'var', 'ardl', 'break')) || !maybe(m.focus, strs)) return null;
+  if (!maybe(m.task, oneOf('reg', 'unitroot', 'coint', 'granger', 'var', 'ardl', 'break', 'synth')) || !maybe(m.focus, strs)) return null;
+  if (!maybe(m.control, (c) => obj(c) && maybe(c.without, strs) && maybe(c.shift, (v) => typeof v === 'boolean'))) return null;
   return { ...common, mode: 'model', model: m } as unknown as Recipe;
 }
