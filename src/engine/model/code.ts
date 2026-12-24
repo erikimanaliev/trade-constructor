@@ -1,11 +1,353 @@
 import type { ModelResult } from '../outcome';
-import type { ModelSpec } from '../recipe';
+import type { FeKey, ModelSpec } from '../recipe';
+import { defaultLags } from '../stats/regression';
 import type { Fitted } from './estimate';
 import type { Frame } from './frame';
 
+/**
+ * Код, который повторяет модель вне сайта. Он читает файл CSV, выгруженный с этой же страницы: в нём уже лежат
+ * преобразованные переменные под теми же именами. Поправки на малую выборку те же, что в src/engine/stats/regression.ts.
+ *
+ * Python: pyfixest, linearmodels, statsmodels. R: fixest, а для случайных эффектов, «между», разностей и редких видов
+ * ошибок только lm и sandwich. Stata: reghdfe, ppmlhdfe, ivreghdfe.
+ */
 export function codeFor(f: Frame, spec: ModelSpec, fits: Fitted[]): ModelResult['code'] {
-  void f;
   void spec;
-  void fits;
-  return { py: '', r: '', stata: '' };
+  const list = fits.map((m) => plan(f, m));
+  return { py: python(f, list), r: r(f, list), stata: stata(f, list) };
+}
+
+interface Plan {
+  m: Fitted;
+  y: string;
+  /** Переменные без тех, что сайт убрал */
+  x: string[];
+  endog: string[];
+  z: string[];
+  fe: string[];
+  by: string[];
+  lags: number;
+  gone: string[];
+  title: string;
+}
+
+const COLUMN: Record<FeKey, string> = { i: 'exporter', j: 'importer', t: 'year', c: 'country', it: 'exporter_year', jt: 'importer_year', ij: 'pair' };
+
+function plan(f: Frame, m: Fitted): Plan {
+  const { out, d, col } = m;
+  const x = d.x.map((c) => c.name).filter((n) => out.names.includes(n));
+  const endog = [...(out.hat?.keys() ?? [])].filter((n) => x.includes(n));
+  const T = col.se === 'dk' ? new Set(Array.from(out.used, (q) => f.time[d.rows[q]])).size : out.n;
+  return {
+    m, y: d.yCode, x, endog,
+    z: d.z.map((c) => c.name).filter((n) => !out.dropped.includes(n)),
+    fe: m.fe.map((k) => COLUMN[k]),
+    by: m.cluster.map((k) => COLUMN[k]),
+    lags: col.lags ?? defaultLags(T),
+    gone: out.dropped,
+    title: m.title,
+  };
+}
+
+const uses = (list: Plan[], name: string) => list.some((p) => p.fe.includes(name) || p.by.includes(name) || (name === 'pair' && !!p.m.panel));
+const unit = (f: Frame) => (f.kind === 'pairs' ? 'pair' : 'country');
+const plus = (x: string[]) => x.join(' + ') || '1';
+const ABOUT = {
+  cluster: 'ошибки сгруппированы',
+  classic: 'обычные ошибки',
+  hc1: 'ошибки HC1',
+  hc3: 'ошибки HC3',
+  hac: 'ошибки Ньюи-Веста',
+  dk: 'ошибки Дрисколла-Края',
+};
+const heading = (p: Plan) => `${p.title}: ${ABOUT[p.m.col.se]}${p.by.length ? ` по ${p.by.join(' и ')}` : ''}${p.m.col.se === 'hac' || p.m.col.se === 'dk' ? `, лагов ${p.lags}` : ''}. На сайте наблюдений ${p.m.out.n}`;
+
+// ---------- Python ----------
+
+const q = (x: string) => `"${x}"`;
+const pyList = (x: string[]) => `[${x.map(q).join(', ')}]`;
+
+function python(f: Frame, list: Plan[]): string {
+  const need = new Set<string>();
+  const body = list.map((p) => pyModel(f, p, need));
+  const keys = f.kind === 'series' ? [] : [
+    ...(f.kind === 'pairs' && uses(list, 'pair') ? ['d["pair"] = d["exporter"] + "_" + d["importer"]'] : []),
+    ...(uses(list, 'exporter_year') ? ['d["exporter_year"] = d["exporter"] + "_" + d["year"].astype(str)'] : []),
+    ...(uses(list, 'importer_year') ? ['d["importer_year"] = d["importer"] + "_" + d["year"].astype(str)'] : []),
+  ];
+  const pip = [...(need.has('pf') ? ['pyfixest'] : []), ...(need.has('lm') || need.has('re') || need.has('iv') ? ['linearmodels'] : []), ...(need.has('sm') || need.has('smf') ? ['statsmodels'] : [])];
+  return `${[
+    '# Повторяет модель с сайта «Конструктор внешней торговли».',
+    '# Скачайте на той же странице таблицу CSV, положите рядом и впишите имя файла.',
+    `# Нужно: pip install pandas ${pip.join(' ')}`,
+    'import pandas as pd',
+    ...(need.has('np') ? ['import numpy as np'] : []),
+    ...(need.has('pf') ? ['import pyfixest as pf'] : []),
+    ...(need.has('sm') ? ['import statsmodels.api as sm'] : []),
+    ...(need.has('smf') ? ['import statsmodels.formula.api as smf'] : []),
+    ...(need.has('re') ? ['from linearmodels.panel import RandomEffects'] : []),
+    ...(need.has('lm') ? ['from linearmodels.panel import PanelOLS'] : []),
+    ...(need.has('iv') ? ['from linearmodels.iv import IV2SLS'] : []),
+    '',
+    'FILE = "data.csv"',
+    // Код Намибии «NA» pandas иначе примет за пропуск
+    `d = pd.read_csv(FILE, encoding="utf-8-sig", keep_default_na=False, na_values=[""])`,
+    ...keys,
+    '',
+    ...body.flatMap((b) => [...b, '']),
+  ].join('\n').trimEnd()}\n`;
+}
+
+function pyModel(f: Frame, p: Plan, need: Set<string>): string[] {
+  const { col } = p.m;
+  const { se, method } = col;
+  const gone = p.gone.length ? [`# Сайт убрал переменные, которые выражаются через остальные: ${p.gone.join(', ')}`] : [];
+  const head = [`# ${heading(p)}`, ...gone];
+  const vcov = se === 'cluster' ? `{"CRV1": "${p.by.join(' + ')}"}` : se === 'classic' ? '"iid"' : '"hetero"';
+  const table = 'print(m.tidy()[["Estimate", "Std. Error", "Pr(>|t|)"]], m._N)';
+
+  if (method === 're') {
+    need.add('re');
+    const X = p.x;
+    const cov = se === 'classic' ? 'cov_type="unadjusted", debiased=True' : se === 'dk' ? `cov_type="kernel", kernel="bartlett", bandwidth=${p.lags}, debiased=True` : 'cov_type="robust", debiased=True';
+    const lines = [
+      ...head,
+      `s = d.dropna(subset=${pyList([p.y, ...X])}).set_index(["${unit(f)}", "year"])`,
+      `X = s[${pyList(X)}].assign(const=1.0)`,
+      ...(p.fe.length ? ['X = X.join(pd.get_dummies(s.index.get_level_values("year"), prefix="year", drop_first=True, dtype=float).set_axis(s.index))'] : []),
+      `m = RandomEffects(s["${p.y}"], X).fit(${se === 'cluster' ? 'cov_type="unadjusted"' : cov})`,
+    ];
+    if (se !== 'cluster') return [...lines, 'print(pd.DataFrame({"b": m.params, "se": m.std_errors, "p": m.pvalues}), int(m.nobs))'];
+    // Ошибки по группам считаем на преобразованных данных: так поправка на число групп та же, что у остальных моделей
+    need.add('pf');
+    return [
+      ...lines,
+      '# Из каждого числа вычитается доля theta среднего по единице, дальше обычный МНК с группировкой ошибок',
+      `Z = X.assign(${p.y}=s["${p.y}"])`,
+      `theta = m.theta.iloc[:, 0].reindex(s.index.get_level_values(0)).to_numpy()[:, None]`,
+      `Z = (Z - theta * Z.groupby(level=0).transform("mean")).reset_index()`,
+      ...p.by.filter((b) => b !== unit(f) && b !== 'year').map((b) => `Z["${b}"] = s["${b}"].to_numpy()`),
+      'names = [c for c in X.columns]',
+      `m = pf.feols("${p.y} ~ 0 + " + " + ".join(names), data=Z, vcov=${vcov})`,
+      table,
+    ];
+  }
+  if (method === 'be') {
+    need.add('sm');
+    const cov = se === 'classic' ? '' : `cov_type="${se.toUpperCase()}", use_t=True`;
+    return [...head, `s = d.dropna(subset=${pyList([p.y, ...p.x])}).groupby("${unit(f)}")[${pyList([p.y, ...p.x])}].mean()`, `m = sm.OLS(s["${p.y}"], sm.add_constant(s[${pyList(p.x)}])).fit(${cov})`, 'print(pd.DataFrame({"b": m.params, "se": m.bse, "p": m.pvalues}), int(m.nobs))'];
+  }
+  const diff = method === 'fd'
+    ? [
+        `s = d.dropna(subset=${pyList([p.y, ...p.x])}).sort_values(["${unit(f)}", "year"])`,
+        '# Изменение берётся только к соседнему году',
+        `near = s["year"] - s.groupby("${unit(f)}")["year"].shift() == 1`,
+        `v = ${pyList([p.y, ...p.x])}`,
+        `s[v] = s[v] - s.groupby("${unit(f)}")[v].shift()`,
+        's = s[near]',
+      ]
+    : [];
+  const data = method === 'fd' ? 's' : 'd';
+  const zero = method === 'fd' ? '0 + ' : '';
+  if (se === 'hac' || se === 'hc3') {
+    const cov = se === 'hac' ? `cov_type="HAC", cov_kwds={"maxlags": ${p.lags}, "use_correction": True}, use_t=True` : 'cov_type="HC3", use_t=True';
+    if (method === 'iv') {
+      need.add('iv');
+      const exog = p.x.filter((x) => !p.endog.includes(x));
+      return [...head, `s = d.dropna(subset=${pyList([p.y, ...p.x, ...p.z])}).assign(const=1.0)`, `m = IV2SLS(s["${p.y}"], s[${pyList(['const', ...exog])}], s[${pyList(p.endog)}], s[${pyList(p.z)}]).fit(cov_type="kernel", kernel="bartlett", bandwidth=${p.lags}, debiased=True)`, 'print(pd.DataFrame({"b": m.params, "se": m.std_errors, "p": m.pvalues}), int(m.nobs))'];
+    }
+    need.add('smf');
+    return [...head, ...diff, `m = smf.ols("${p.y} ~ ${zero}${plus([...p.x, ...p.fe.map((k) => `C(${k})`)])}", data=${data}).fit(${cov})`, `print(pd.DataFrame({"b": m.params, "se": m.bse, "p": m.pvalues}).filter(regex="^(?!C\\\\()", axis=0), int(m.nobs))`];
+  }
+  if (se === 'dk') {
+    need.add('lm');
+    const effects = p.fe.map((k) => (k === 'year' ? 'time_effects=True' : 'entity_effects=True'));
+    const s = method === 'fd' ? 's' : `d.dropna(subset=${pyList([p.y, ...p.x])})`;
+    return [...head, ...diff, `s = ${s}.set_index(["${unit(f)}", "year"])${method === 'fd' || p.fe.length ? '' : '.assign(const=1.0)'}`, `m = PanelOLS(s["${p.y}"], s[${pyList(method === 'fd' || p.fe.length ? p.x : ['const', ...p.x])}]${effects.length ? `, ${effects.join(', ')}` : ''}).fit(cov_type="kernel", kernel="bartlett", bandwidth=${p.lags}, debiased=True)`, 'print(pd.DataFrame({"b": m.params, "se": m.std_errors, "p": m.pvalues}), int(m.nobs))'];
+  }
+  need.add('pf');
+  const fe = p.fe.length ? ` | ${p.fe.join(' + ')}` : '';
+  if (method === 'iv') {
+    const exog = p.x.filter((x) => !p.endog.includes(x));
+    return [...head, `m = pf.feols("${p.y} ~ ${plus(exog)}${fe} | ${p.endog.join(' + ')} ~ ${p.z.join(' + ')}", data=d, vcov=${vcov})`, table];
+  }
+  return [...head, ...diff, `m = pf.${method === 'ppml' ? 'fepois' : 'feols'}("${p.y} ~ ${zero}${plus(p.x)}${fe}", data=${data}, vcov=${vcov}${method === 'ppml' ? ', iwls_tol=1e-10' : ''})`, table];
+}
+
+// ---------- R ----------
+
+function r(f: Frame, list: Plan[]): string {
+  const need = new Set<string>();
+  const body = list.map((p) => rModel(f, p, need));
+  const packs = ['fixest', 'sandwich', 'AER'].filter((x) => need.has(x));
+  return `${[
+    '# Повторяет модель с сайта «Конструктор внешней торговли».',
+    '# Скачайте на той же странице таблицу CSV, положите рядом и впишите имя файла.',
+    ...(packs.length ? [`# Нужно: install.packages(c(${packs.map(q).join(', ')}))`, ...packs.map((x) => `library(${x})`)] : []),
+    '',
+    'file <- "data.csv"',
+    // Код Намибии «NA» иначе прочитается как пропуск
+    'd <- read.csv(file, fileEncoding = "UTF-8-BOM", na.strings = "")',
+    ...(f.kind === 'pairs' && uses(list, 'pair') ? ['d$pair <- paste(d$exporter, d$importer)'] : []),
+    ...(uses(list, 'exporter_year') ? ['d$exporter_year <- paste(d$exporter, d$year)'] : []),
+    ...(uses(list, 'importer_year') ? ['d$importer_year <- paste(d$importer, d$year)'] : []),
+    ...(need.has('show') ? ['', 'show_model <- function(m, V, df = df.residual(m)) {', '  b <- coef(m); keep <- !grepl("^factor", names(b)) & !is.na(b)', '  se <- sqrt(diag(V))[names(b)]', '  print(data.frame(b, se, p = 2 * pt(-abs(b / se), df))[keep, ], digits = 8)', '  cat("Наблюдений:", nobs(m), "\\n")', '}'] : []),
+    ...(need.has('cl') ? [
+      '# Ошибки по одной или двум группам: V1 + V2 - V12, поправка G/(G-1) * (n-1)/(n-k), G меньшее из числа групп',
+      'cluster_vcov <- function(m, g, k = length(coef(m))) {',
+      '  one <- function(x) vcovCL(m, cluster = x, type = "HC0", cadjust = FALSE)',
+      '  V <- if (length(g) == 1) one(g[[1]]) else one(g[[1]]) + one(g[[2]]) - one(paste(g[[1]], g[[2]]))',
+      '  G <- min(sapply(g, function(x) length(unique(x))))',
+      '  list(V = V * G / (G - 1) * (nobs(m) - 1) / (nobs(m) - k), df = G - 1)',
+      '}',
+    ] : []),
+    ...(need.has('dk') ? [
+      '# Дрисколл-Край: суммы вкладов по годам, ядро Бартлетта, поправка n/(n-k)',
+      'dk_vcov <- function(m, year, lags) {',
+      '  S <- rowsum(estfun(m), year); n <- nrow(S); M <- crossprod(S)',
+      '  for (l in seq_len(min(lags, n - 1))) {',
+      '    A <- crossprod(S[(l + 1):n, , drop = FALSE], S[1:(n - l), , drop = FALSE])',
+      '    M <- M + (1 - l / (lags + 1)) * (A + t(A))',
+      '  }',
+      '  B <- summary(m)$cov.unscaled',
+      '  B %*% M %*% B * nobs(m) / df.residual(m)',
+      '}',
+    ] : []),
+    '',
+    ...body.flatMap((b) => [...b, '']),
+  ].join('\n').trimEnd()}\n`;
+}
+
+const cx = (x: string[]) => `c(${x.map(q).join(', ')})`;
+
+function rModel(f: Frame, p: Plan, need: Set<string>): string[] {
+  const { se, method } = p.m.col;
+  const head = [`# ${heading(p)}`, ...(p.gone.length ? [`# Сайт убрал переменные, которые выражаются через остальные: ${p.gone.join(', ')}`] : [])];
+  const id = unit(f);
+  const whole = `s <- d[complete.cases(d[, ${cx([p.y, ...p.x])}]), ]`;
+  /** Ошибки для обычной модели lm */
+  const errors = (data: string): string[] => {
+    need.add('show');
+    if (se === 'classic') return ['show_model(m, vcov(m))'];
+    need.add('sandwich');
+    if (se === 'hc1' || se === 'hc3') return [`show_model(m, vcovHC(m, type = "${se.toUpperCase()}"))`];
+    if (se === 'hac') return [`show_model(m, NeweyWest(m, lag = ${p.lags}, prewhite = FALSE, adjust = TRUE))`];
+    if (se === 'dk') return (need.add('dk'), [`show_model(m, dk_vcov(m, ${data}$year, ${p.lags}))`]);
+    need.add('cl');
+    return [`V <- cluster_vcov(m, ${data}[${cx(p.by)}])`, 'show_model(m, V$V, V$df)'];
+  };
+  if (method === 're') {
+    const X = [...p.x, ...(p.fe.length ? ['factor(year)'] : [])];
+    return [
+      ...head,
+      whole,
+      `s <- s[order(s$${id}, s$year), ]`,
+      `X <- model.matrix(~ ${plus(X)}, s)`,
+      `y <- s$${p.y}; g <- s$${id}`,
+      '# Свами и Арора: разброс случайной части из внутригрупповой регрессии, постоянной из регрессии средних',
+      'T <- ave(y, g, FUN = length); avg <- function(v) ave(v, g)',
+      'Xm <- apply(X, 2, avg)',
+      'w <- lm.fit((X - Xm)[, -1, drop = FALSE], y - avg(y))',
+      'n <- length(unique(g)); s2e <- sum(w$residuals^2) / (length(y) - n - w$rank)',
+      'one <- !duplicated(g)',
+      'b <- lm.fit(Xm[one, , drop = FALSE], avg(y)[one])',
+      's2u <- max(0, sum(b$residuals^2) / (n - b$rank) - s2e * mean(1 / T[one]))',
+      'theta <- 1 - sqrt(s2e / (T * s2u + s2e))',
+      'ys <- y - theta * avg(y); Xs <- X - theta * Xm',
+      'm <- lm(ys ~ 0 + Xs)',
+      'names(m$coefficients) <- colnames(Xs) # имена без приставки Xs',
+      ...errors('s'),
+    ];
+  }
+  if (method === 'be') return [...head, whole, `s <- aggregate(s[, ${cx([p.y, ...p.x])}], s["${id}"], mean)`, `m <- lm(${p.y} ~ ${plus(p.x)}, s)`, ...errors('s')];
+  const diff = method === 'fd'
+    ? [
+        whole,
+        `s <- s[order(s$${id}, s$year), ]`,
+        '# Изменение берётся только к соседнему году',
+        'k <- nrow(s)',
+        `near <- c(FALSE, s$${id}[-1] == s$${id}[-k] & s$year[-1] - s$year[-k] == 1)`,
+        `v <- ${cx([p.y, ...p.x])}`,
+        's[-1, v] <- s[-1, v] - s[-k, v]',
+        's <- s[near, ]',
+      ]
+    : [];
+  const zero = method === 'fd' ? '0 + ' : '';
+  const dummies = p.fe.map((k) => `factor(${k})`);
+  if (method === 'fd' && p.fe.every((k) => k === 'year')) {
+    // k без годовых переменных, если годы вложены в группы ошибок, не меняется: группировка идёт по странам или парам
+    return [...head, ...diff, `m <- lm(${p.y} ~ ${zero}${plus([...p.x, ...dummies])}, s)`, ...errors('s')];
+  }
+  if (se === 'hac' && method === 'iv') {
+    need.add('AER');
+    const exog = p.x.filter((x) => !p.endog.includes(x));
+    return [...head, `m <- ivreg(${p.y} ~ ${plus([...p.endog, ...exog])} | ${plus([...p.z, ...exog])}, data = d)`, ...errors('d')];
+  }
+  if (se === 'hac' || se === 'hc3' || se === 'dk') return [...head, ...(method === 'fd' ? diff : [whole]), `m <- lm(${p.y} ~ ${zero}${plus([...p.x, ...dummies])}, s)`, ...errors('s')];
+  need.add('fixest');
+  const vcov = se === 'cluster' ? `~ ${p.by.join(' + ')}` : se === 'classic' ? '"iid"' : '"hetero"';
+  const fe = p.fe.length ? ` | ${p.fe.join(' + ')}` : '';
+  const data = method === 'fd' ? 's' : 'd';
+  if (method === 'iv') {
+    const exog = p.x.filter((x) => !p.endog.includes(x));
+    return [...head, `m <- feols(${p.y} ~ ${plus(exog)}${fe} | ${p.endog.join(' + ')} ~ ${p.z.join(' + ')}, d, vcov = ${vcov})`, 'print(summary(m))'];
+  }
+  return [...head, ...diff, `m <- ${method === 'ppml' ? 'fepois' : 'feols'}(${p.y} ~ ${zero}${plus(p.x)}${fe}, ${data}, vcov = ${vcov}${method === 'ppml' ? ', glm.tol = 1e-10' : ''})`, 'print(summary(m))'];
+
+}
+
+// ---------- Stata ----------
+
+function stata(f: Frame, list: Plan[]): string {
+  const key = unit(f);
+  const panel = f.kind !== 'series';
+  const sets = list.some((p) => !!p.m.panel || p.m.col.se === 'dk');
+  const text = (name: string) => `egen long ${name}_id = group(${name})`;
+  const ids = panel ? (f.kind === 'pairs' ? ['exporter', 'importer'] : ['country']) : [];
+  return `${[
+    '* Повторяет модель с сайта «Конструктор внешней торговли».',
+    '* Код для Stata не запускался: программы у автора проверки не было. Сверьте первые числа с сайтом.',
+    '* Скачайте на той же странице таблицу CSV, положите рядом и впишите имя файла.',
+    '* Для эффектов нужны пакеты: ssc install reghdfe, ssc install ftools, ssc install ppmlhdfe, ssc install ivreghdfe, ssc install xtscc',
+    'import delimited using "data.csv", clear case(preserve) encoding("utf-8")',
+    ...ids.map(text),
+    ...(f.kind === 'pairs' && (sets || uses(list, 'pair')) ? ['egen long pair_id = group(exporter importer)'] : []),
+    ...(uses(list, 'exporter_year') ? ['egen long exporter_year_id = group(exporter year)'] : []),
+    ...(uses(list, 'importer_year') ? ['egen long importer_year_id = group(importer year)'] : []),
+    ...(sets ? [`xtset ${key}_id year`] : f.kind === 'series' ? ['gen long t = _n', 'tsset t'] : []),
+    '',
+    ...list.flatMap((p) => [...stataModel(f, p), '']),
+  ].join('\n').trimEnd()}\n`;
+}
+
+const sid = (k: string) => (k === 'year' ? 'year' : `${k}_id`);
+
+function stataModel(f: Frame, p: Plan): string[] {
+  const { se, method } = p.m.col;
+  const head = [`* ${heading(p)}`, ...(p.gone.length ? [`* Сайт убрал переменные, которые выражаются через остальные: ${p.gone.join(', ')}`] : [])];
+  const x = p.x.join(' ');
+  const vce = se === 'cluster' ? `vce(cluster ${p.by.map(sid).join(' ')})` : se === 'classic' ? '' : se === 'hc3' ? 'vce(hc3)' : 'vce(robust)';
+  const opt = (...o: string[]) => ((s) => (s ? `, ${s}` : ''))(o.filter(Boolean).join(' '));
+  if (method === 're') return [...head, '* Коэффициенты те же. Ошибки в Stata могут отличаться в третьем знаке: у неё своя поправка на малую выборку', `xtreg ${p.y} ${x}${p.fe.length ? ' i.year' : ''}${opt('re', vce)}`];
+  if (method === 'be') {
+    const v = [p.y, ...p.x].join(' ');
+    return [...head, 'preserve', `keep if !missing(${[p.y, ...p.x].join(', ')})`, `collapse (mean) ${v}, by(${unit(f)}_id)`, `regress ${p.y} ${x}${opt(vce)}`, 'restore'];
+  }
+  if (method === 'fd') {
+    const d = `D.${p.y} ${p.x.map((v) => `D.${v}`).join(' ')}`;
+    const all = [p.y, ...p.x].join(', ');
+    const run = p.fe.length ? `reghdfe ${d}${opt(`absorb(${p.fe.map(sid).join(' ')})`, vce)}` : `regress ${d}${opt('noconstant', vce)}`;
+    return [...head, 'preserve', `keep if !missing(${all})`, se === 'dk' ? `xtscc ${d}${opt('noconstant', `lag(${p.lags})`)}` : run, 'restore'];
+  }
+  if (se === 'dk') return [...head, '* xtscc делает другую поправку на малую выборку, ошибки могут немного отличаться', `xtscc ${p.y} ${x}${p.fe.includes('year') ? ' i.year' : ''}${opt(p.fe.some((k) => k !== 'year') ? 'fe' : '', `lag(${p.lags})`)}`];
+  if (method === 'iv') {
+    const exog = p.x.filter((v) => !p.endog.includes(v)).join(' ');
+    const eq = `${p.y} ${exog} (${p.endog.join(' ')} = ${p.z.join(' ')})`;
+    if (p.fe.length) return [...head, `ivreghdfe ${eq}${opt(`absorb(${p.fe.map(sid).join(' ')})`, se === 'cluster' ? `cluster(${p.by.map(sid).join(' ')})` : se === 'classic' ? '' : 'robust', 'small')}`];
+    return [...head, `ivregress 2sls ${eq}${opt(se === 'hac' ? `vce(hac bartlett ${p.lags})` : vce, 'small')}`];
+  }
+  if (se === 'hac') return [...head, `newey ${p.y} ${x}${opt(`lag(${p.lags})`)}`];
+  if (method === 'ppml') return [...head, `ppmlhdfe ${p.y} ${x}${opt(p.fe.length ? `absorb(${p.fe.map(sid).join(' ')})` : '', vce)}`];
+  if (!p.fe.length && p.by.length < 2) return [...head, `regress ${p.y} ${x}${opt(vce)}`];
+  return [...head, `reghdfe ${p.y} ${x}${opt(p.fe.length ? `absorb(${p.fe.map(sid).join(' ')})` : 'noabsorb', vce)}`];
 }
