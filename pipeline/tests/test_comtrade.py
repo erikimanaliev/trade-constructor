@@ -109,5 +109,27 @@ class Monthly(unittest.TestCase):
             comtrade.monthly({"KAZ": {"2024-01": "2024-03-01", "2024-02": "2024-04-01"}}, "2024-01")
 
 
+class Reporting(unittest.TestCase):
+    """Кто отчитался и чьих отчётов нет в BACI с кодами 2012 года."""
+
+    def test_old_codes(self):
+        def call(url):
+            y = url[-4:]
+            rows = [(398, "H4"), (417, "H3" if y == "2012" else "H4"), (762, "H2"), (762, "H4")] + [(c, "H5") for c in range(1000, 1150)]
+            return {"data": [{"reporterCode": c, "classificationCode": h} for c, h in rows]}
+
+        with mock.patch.object(comtrade, "call", call), mock.patch.object(comtrade, "previous", lambda p: None), mock.patch.object(comtrade, "today", lambda: "2014-05-01"):
+            got = comtrade.reporting()
+        self.assertEqual(set(got["years"]), {"2012", "2013"})
+        self.assertIn(417, got["years"]["2012"])  # отчиталась, и это видно
+        self.assertEqual(got["old"], {"2012": [417]})  # но в старых кодах; у 762 есть и новые
+
+    def test_published_file(self):
+        told = read_json(DATA / "refs" / "reporting.json")
+        for y, late in told["old"].items():
+            self.assertTrue(set(late) <= set(told["years"][y]), y)
+        self.assertTrue({417, 51, 498, 804} <= set(told["old"]["2012"]))  # Кыргызстан, Армения, Молдавия, Украина
+
+
 if __name__ == "__main__":
     unittest.main()

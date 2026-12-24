@@ -6,7 +6,7 @@ import { runRecipe } from '@/engine/run';
 import { miniFiles, miniStore, ROWS } from './helpers/mini';
 
 /** Здесь ответ зависит от выбранных лет нарочно: прирост к прошлому году, индекс от первого года, сравнение начала с концом. */
-const BY_DESIGN = new Set(['growth', 'index', 'cagr', 'contribution', 'cms', 'miit', 'price-index', 'volume-index', 'price-volume', 'tot', 'corridor', 'margins']);
+const BY_DESIGN = new Set(['growth', 'index', 'cagr', 'contribution', 'cms', 'miit', 'price-index', 'volume-index', 'price-volume', 'tot', 'corridor', 'margins', 'income-response', 'instability', 'growth-matrix', 'newgoods', 'survival']);
 
 const last = (o: Outcome) => {
   const t = o.table!;

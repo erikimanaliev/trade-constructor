@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DATA } from '@/config';
+import { heard, type Reporting } from '@/engine/data/reporting';
 import { toldAll } from '@/i18n/data';
 import { en } from '@/i18n/t';
 
@@ -58,7 +59,10 @@ export interface BaciMeta {
 export const useBaci = () => useFile<BaciMeta>('baci/meta.json');
 
 /** Какие страны сами отчитались за год. Остальные годы собраны по отчётам партнёров. */
-export const useReporting = () => useFile<{ years: Record<string, number[]> }>('refs/reporting.json')?.years;
+export const useReporting = () => {
+  const r = useFile<Reporting>('refs/reporting.json');
+  return useMemo(() => r && heard(r).years, [r]);
+};
 
 export interface CheckRow {
   what: string;

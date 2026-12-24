@@ -128,7 +128,8 @@ function pyModel(f: Frame, p: Plan, need: Set<string>): string[] {
   const { col } = p.m;
   const { se, method } = col;
   const gone = p.gone.length ? [`# Сайт убрал переменные, которые выражаются через остальные: ${p.gone.join(', ')}`] : [];
-  const head = [`# ${heading(p)}`, ...gone];
+  const two = p.by.length > 1 ? ['# С двумя группировками сайт, fixest и reghdfe исправляют матрицу ошибок, если она вышла не положительной. pyfixest этого не делает, и его ошибки тогда меньше'] : [];
+  const head = [`# ${heading(p)}`, ...gone, ...two];
   const vcov = se === 'cluster' ? `{"CRV1": "${p.by.join(' + ')}"}` : se === 'classic' ? '"iid"' : '"hetero"';
   const table = 'print(m.tidy()[["Estimate", "Std. Error", "Pr(>|t|)"]], m._N)';
 
@@ -152,7 +153,10 @@ function pyModel(f: Frame, p: Plan, need: Set<string>): string[] {
     ].filter(Boolean);
     return [
       ...head,
-      `m = regression.abond("${parts.join(' | ')}", d, ["country", "year"]).models[0]`,
+      '# pydynpd теряет наблюдения, если у страны в таблице нет строк за какие-то годы, поэтому такие строки добавлены пустыми',
+      'grid = pd.MultiIndex.from_product([d["country"].unique(), range(d["year"].min(), d["year"].max() + 1)], names=["country", "year"])',
+      'g = d.set_index(["country", "year"]).reindex(grid).reset_index()',
+      `m = regression.abond("${parts.join(' | ')}", g, ["country", "year"]).models[0]`,
       't = m.regression_table',
       't = t[~t["variable"].str.startswith("year_")]',
       `t = t.assign(variable=t["variable"].replace({${[...past.map((k) => `"L${k.lag}.${p.y}": "${k.name}"`), '"_con": "const"'].join(', ')}}))`,
@@ -213,6 +217,7 @@ function pyModel(f: Frame, p: Plan, need: Set<string>): string[] {
     need.add('smf');
     return [...head, ...diff, `m = smf.ols("${p.y} ~ ${zero}${plus([...p.x, ...p.fe.map((k) => `C(${k})`)])}", data=${data}).fit(${cov})`, `print(pd.DataFrame({"b": m.params, "se": m.bse, "p": m.pvalues}).filter(regex="^(?!C\\\\()", axis=0), int(m.nobs))`];
   }
+  if (method === 'iv' && (se === 'dk' || p.endog.length > 1)) return [...head, ...byHand(p, vcov, unit(f), need)];
   if (se === 'dk') {
     need.add('lm');
     const effects = p.fe.map((k) => (k === 'year' ? 'time_effects=True' : 'entity_effects=True'));
@@ -226,8 +231,40 @@ function pyModel(f: Frame, p: Plan, need: Set<string>): string[] {
     return [...head, `m = pf.feols("${p.y} ~ ${plus(exog)}${fe} | ${p.endog.join(' + ')} ~ ${p.z.join(' + ')}", data=d, vcov=${vcov})`, table];
   }
   // С тремя наборами эффектов и с эффектом пары pyfixest до такой точности не сходится, а обычной хватает до девятого знака
-  const tight = method === 'ppml' && p.fe.length < 3 && !p.fe.includes('pair') ? ', iwls_tol=1e-10' : '';
+  const tight = method === 'ppml' && p.fe.length < 3 && !p.fe.includes('pair') ? ', iwls_tol=1e-10, iwls_maxiter=200' : method === 'ppml' ? ', iwls_maxiter=200' : '';
+  // Константу pyfixest теряет, когда переменные большие, поэтому она задана как эффект из одной группы: числа те же
+  if (method === 'ppml' && !p.fe.length) return [...head, 'd["one"] = 1', `m = pf.fepois("${p.y} ~ ${plus(p.x)} | one", data=d, vcov=${vcov}${tight})`, table];
   return [...head, ...diff, `m = pf.${method === 'ppml' ? 'fepois' : 'feols'}("${p.y} ~ ${zero}${plus(p.x)}${fe}", data=${data}, vcov=${vcov}${tight})`, table];
+}
+
+/**
+ * 2МНК, которого нет в пакетах: у pyfixest заменить можно только одну переменную, а Дрисколла-Края с инструментами нет нигде.
+ * Второй шаг на предсказаниях даёт верные коэффициенты, а чтобы и остатки были от настоящих переменных, y сдвигается на b·(x − x̂).
+ */
+function byHand(p: Plan, vcov: string, id: string, need: Set<string>): string[] {
+  need.add('pf');
+  const exog = p.x.filter((x) => !p.endog.includes(x));
+  const fe = p.fe.length ? ` | ${p.fe.join(' + ')}` : '';
+  const second = `pf.feols("${p.y} ~ ${plus(p.x)}${fe}"`;
+  const lines = [
+    `s = d.dropna(subset=${pyList([p.y, ...p.x, ...p.z])}).copy()`,
+    '# Первый шаг: предсказания по инструментам. Второй: обычный МНК на предсказаниях',
+    `v = ${pyList(p.endog)}`,
+    'real = s[v].copy()',
+    `for x in v: s[x] = pf.feols(x + " ~ ${plus([...exog, ...p.z])}${fe}", data=d.loc[s.index]).predict()`,
+    `b = ${second}, data=s).coef()`,
+    '# Остатки должны быть от настоящих переменных, а не от предсказаний, поэтому y сдвигается. Коэффициенты от этого не меняются',
+    `s["${p.y}"] -= ((real - s[v]) * b[v]).sum(axis=1)`,
+  ];
+  if (p.m.col.se !== 'dk') return [...lines, `m = ${second}, data=s, vcov=${vcov})`, 'print(m.tidy()[["Estimate", "Std. Error", "Pr(>|t|)"]], m._N)'];
+  need.add('lm');
+  const effects = p.fe.map((k) => (k === 'year' ? ', time_effects=True' : ', entity_effects=True')).join('');
+  return [
+    ...lines,
+    `s = s.set_index(["${id}", "year"])${p.fe.length ? '' : '.assign(const=1.0)'}`,
+    `m = PanelOLS(s["${p.y}"], s[${pyList(p.fe.length ? p.x : ['const', ...p.x])}]${effects}).fit(cov_type="kernel", kernel="bartlett", bandwidth=${p.lags}, debiased=True)`,
+    'print(pd.DataFrame({"b": m.params, "se": m.std_errors, "p": m.pvalues}), int(m.nobs))',
+  ];
 }
 
 // ---------- R ----------
@@ -250,9 +287,14 @@ function r(f: Frame, list: Plan[]): string {
     ...(need.has('show') ? ['', 'show_model <- function(m, V, df = df.residual(m)) {', '  b <- coef(m); keep <- !grepl("^factor", names(b)) & !is.na(b)', '  se <- sqrt(diag(V))[names(b)]', '  print(data.frame(b, se, p = 2 * pt(-abs(b / se), df))[keep, ], digits = 8)', '  cat("Наблюдений:", nobs(m), "\\n")', '}'] : []),
     ...(need.has('cl') ? [
       '# Ошибки по одной или двум группам: V1 + V2 - V12, поправка G/(G-1) * (n-1)/(n-k), G меньшее из числа групп',
-      'cluster_vcov <- function(m, g, k = length(coef(m))) {',
+      'cluster_vcov <- function(m, g, k = length(coef(m)), own = !grepl("^factor", names(coef(m)))) {',
+      '  if (any(!own)) own <- own & names(coef(m)) != "(Intercept)"',
       '  one <- function(x) vcovCL(m, cluster = x, type = "HC0", cadjust = FALSE)',
       '  V <- if (length(g) == 1) one(g[[1]]) else one(g[[1]]) + one(g[[2]]) - one(paste(g[[1]], g[[2]]))',
+      '  # Отрицательные собственные числа матрицы заменяются нулём (Cameron, Gelbach, Miller, 2011)',
+      '  dimnames(V) <- rep(list(names(coef(m))[!is.na(coef(m))]), 2)',
+      '  own <- names(coef(m))[own & !is.na(coef(m))]; V <- V[own, own, drop = FALSE]',
+      '  if (length(g) > 1) { e <- eigen(V, symmetric = TRUE); V[] <- e$vectors %*% (pmax(e$values, 0) * t(e$vectors)) }',
       '  G <- min(sapply(g, function(x) length(unique(x))))',
       '  list(V = V * G / (G - 1) * (nobs(m) - 1) / (nobs(m) - k), df = G - 1)',
       '}',
@@ -265,7 +307,7 @@ function r(f: Frame, list: Plan[]): string {
       '    A <- crossprod(S[(l + 1):n, , drop = FALSE], S[1:(n - l), , drop = FALSE])',
       '    M <- M + (1 - l / (lags + 1)) * (A + t(A))',
       '  }',
-      '  B <- summary(m)$cov.unscaled',
+      '  B <- if (is.null(m$cov.unscaled)) summary(m)$cov.unscaled else m$cov.unscaled',
       '  B %*% M %*% B * nobs(m) / df.residual(m)',
       '}',
     ] : []),
@@ -325,7 +367,7 @@ function rModel(f: Frame, p: Plan, need: Set<string>): string[] {
     if (se === 'hac') return [`show_model(m, NeweyWest(m, lag = ${p.lags}, prewhite = FALSE, adjust = TRUE))`];
     if (se === 'dk') return (need.add('dk'), [`show_model(m, dk_vcov(m, ${data}$year, ${p.lags}))`]);
     need.add('cl');
-    return [`V <- cluster_vcov(m, ${data}[${cx(p.by)}]${k ? `, k = ${k}` : ''})`, `show_model(m, V$V, ${method === 'ppml' ? 'Inf' : 'V$df'})`];
+    return [`V <- cluster_vcov(m, ${data}[${cx(p.by)}]${k ? `, k = ${k}` : ''}${method === 're' && p.fe.length ? ', own = TRUE' : ''})`, `show_model(m, V$V, ${method === 'ppml' ? 'Inf' : 'V$df'})`];
   };
   if (method === 're') {
     const X = [...p.x, ...(p.fe.length ? ['factor(year)'] : [])];
@@ -482,6 +524,10 @@ function stataModel(f: Frame, p: Plan): string[] {
       ? `ivreg2 ${d}${own}${opt(p.fe.length ? '' : 'noconstant', special)}`
       : !p.fe.length ? `regress ${d}${opt('noconstant', vce)}` : se === 'hc3' ? `regress ${d}${own}, vce(hc3)` : `reghdfe ${d}${opt(`absorb(${p.fe.map(sid).join(' ')})`, vce)}`;
     return [...head, ...dkNote, 'preserve', `keep if !missing(${all})`, run, 'restore'];
+  }
+  if (method === 'iv' && se === 'dk') {
+    const exog = p.x.filter((v) => !p.endog.includes(v)).join(' ');
+    return [...head, ...dkNote, `ivreg2 ${p.y} ${exog}${p.fe.map((k) => ` i.${sid(k)}`).join('')} (${p.endog.join(' ')} = ${p.z.join(' ')}), ${special}`];
   }
   if (se === 'dk') return [...head, '* xtscc делает другую поправку на малую выборку, ошибки могут немного отличаться', `xtscc ${p.y} ${x}${p.fe.includes('year') ? ' i.year' : ''}${opt(p.fe.some((k) => k !== 'year') ? 'fe' : '', `lag(${p.lags})`)}`];
   if (method === 'iv') {
