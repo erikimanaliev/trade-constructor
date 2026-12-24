@@ -13,7 +13,8 @@ const APPLY: Record<BinOp, (a: number, b: number) => number> = {
   '-': (a, b) => a - b,
   '*': (a, b) => a * b,
   '/': (a, b) => (b === 0 ? NaN : a / b),
-  '^': (a, b) => a ** b,
+  // В JavaScript NaN ** 0 = 1, но неизвестное число в любой степени остаётся неизвестным
+  '^': (a, b) => (Number.isNaN(a) ? NaN : a ** b),
   '>': (a, b) => +(a > b),
   '<': (a, b) => +(a < b),
   '>=': (a, b) => +(a >= b),
