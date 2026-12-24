@@ -2683,7 +2683,7 @@
  "Составляющая": "Component",
  "оборот": "turnover",
  "страна расчёта": "country of calculation",
- "страны расчёта": "countries of calculation",
+ "страны расчёта": "the countries in the calculation",
  "по весу ": "by weight ",
  "партнёры": "partners",
  "без партнёров: {0}": "without partners: {0}",

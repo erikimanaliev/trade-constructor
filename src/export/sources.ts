@@ -1,3 +1,4 @@
+import { told } from '@/i18n/data';
 import type { Store } from '@/engine/data/store';
 import { date as day, period } from '@/engine/format';
 import type { SourceId } from '@/engine/outcome';
@@ -35,7 +36,7 @@ export interface ExportMeta {
 export async function loadPassports(store: Store): Promise<Passports> {
   const maybe = <T,>(path: string) => store.json<T>(path).catch(() => undefined);
   const [s, baci, wb] = await Promise.all([maybe<Passports>('sources.json'), maybe<NonNullable<Passports['baci']>>('baci/meta.json'), maybe<Record<string, { name: string }>>('wb/index.json')]);
-  return { sources: s?.sources ?? {}, baci, macro: wb && Object.fromEntries(Object.entries(wb).map(([k, v]) => [k, v.name])) };
+  return { sources: s?.sources ?? {}, baci, macro: wb && Object.fromEntries(Object.entries(wb).map(([k, v]) => [k, told(v.name)])) };
 }
 
 export interface Card {
