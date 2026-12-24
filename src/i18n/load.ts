@@ -16,8 +16,8 @@ export function choose(): Lang {
 /** Словарь нужен до первого обращения к коду сайта. Русскому сайту он не нужен и не загружается. */
 export async function load(l: Lang) {
   if (l === 'ru') return use('ru');
-  const [text, names] = await Promise.all([import('./en.json'), import('./names.en.json')]);
-  use('en', text.default as Record<string, string>, names.default as Record<string, string>);
+  const [text, data, names] = await Promise.all([import('./en.json'), import('./data.en.json'), import('./names.en.json')]);
+  use('en', { ...(data.default as Record<string, string>), ...(text.default as Record<string, string>) }, names.default as Record<string, string>);
 }
 
 /** Смена языка перезагружает страницу: расчёт записан в адресе и откроется тот же. */

@@ -29,10 +29,12 @@ export interface Broad {
   chapters: number[];
 }
 
+const THE = new Set('USA GBR NLD ARE PHL BHS GMB MDV COM SYC SLB CAF DOM MHL COD CYM VGB COK FLK TCA MNP ATF IOT CCK'.split(' '));
 /** По-английски падежей нет: одно имя, перед ним предлог. */
 const inEnglish = (c: Country): Country => {
   const n = nameOf(`c:${c.i}`, c.e);
-  return { ...c, n, g: n, w: `with ${n}` };
+  const g = THE.has(c.i) ? `the ${n}` : n;
+  return { ...c, n, g, w: `with ${g}` };
 };
 
 export const COUNTRIES = (en() ? (countriesJson.countries as Country[]).map(inEnglish) : (countriesJson.countries as Country[])).slice().sort((a, b) => a.n.localeCompare(b.n, 'ru'));
@@ -98,7 +100,7 @@ export function countryLabel(token: string, form: Form = 'n'): string {
   const g = groupOf(token);
   if (g) return { n: g.name, g: g.gen, w: `со странами ${g.gen}`, to: `в страны ${g.gen}` }[form];
   const c = BY_ISO.get(token);
-  if (c && form === 'to' && en()) return `to ${c.n}`;
+  if (c && form === 'to' && en()) return `to ${c.g}`;
   if (c && form === 'to') return `${ON.has(c.i) ? 'на' : /^(Вьетнам|Ф[рл])/.test(c.n) ? 'во' : 'в'} ${accusative(c)}`;
   return WHOLE[token]?.[form] ?? c?.[form as 'n'] ?? token;
 }

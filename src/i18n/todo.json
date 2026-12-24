@@ -1,1 +1,8 @@
-{}
+{
+ "ИХХ": "src/engine/catalog/concentration.ts",
+ "ЦБ": "src/engine/catalog/mirror.ts",
+ "МНК": "src/engine/model/estimate.ts",
+ "ЕАЭС": "src/engine/model/vars.ts",
+ "СНГ": "src/engine/model/vars.ts",
+ "ВВП": "src/engine/model/vars.ts"
+}

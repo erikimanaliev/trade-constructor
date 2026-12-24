@@ -1,3 +1,4 @@
+import { en } from '@/i18n/t';
 import type { Axis } from './data/grid';
 import type { MacroInfo } from './data/macro';
 import { SERIES_BY_ID } from './data/series';
@@ -18,7 +19,7 @@ const OF = ['января', 'февраля', 'марта', 'апреля', 'м�
 const TO = ['январю', 'февралю', 'марту', 'апрелю', 'маю', 'июню', 'июлю', 'августу', 'сентябрю', 'октябрю', 'ноябрю', 'декабрю'];
 const WHAT = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
 
-const when = (label: string, names: string[], year: string) => (label.length > 4 ? `${names[Number(label.slice(5, 7)) - 1]} ${label.slice(0, 4)} года` : `${label} ${year}`);
+const when = (label: string, names: string[], year: string) => (en() ? (label.length > 4 ? `${names[Number(label.slice(5, 7)) - 1]} ${label.slice(0, 4)}` : label) : label.length > 4 ? `${names[Number(label.slice(5, 7)) - 1]} ${label.slice(0, 4)} года` : `${label} ${year}`);
 /** «в 2024 году», «в октябре 2026 года» */
 export const inPeriod = (label: string) => `в ${when(label, IN, 'году')}`;
 /** «с 2012 года», «с октября 2025 года» */
@@ -35,7 +36,7 @@ export function value(v: number, u: Unit): string {
 }
 
 /** Точка в конце предложения, даже если оно кончается на «п. п.» */
-export const end = (s: string) => (s.endsWith('.') ? s : `${s}.`);
+export const end = (s: string) => (s.endsWith('.') ? s : `${en() ? capital(s) : s}.`);
 
 const signed = (s: string) => (s.startsWith('−') ? s : `+${s}`);
 
@@ -50,7 +51,7 @@ function gap(was: number, now: number, u: Unit): string {
 /** Изменение словами: «рост на 40,7 п. п.», «снижение в 5 раз». null, если сравнивать нельзя. */
 export function change(was: number, now: number, u: Unit): string | null {
   if (!Number.isFinite(was) || !Number.isFinite(now)) return null;
-  const word = now > was ? 'рост' : 'снижение';
+  const word = en() ? (now > was ? 'up' : 'down') : now > was ? 'рост' : 'снижение';
   if (u.k === 'share' || u.k === 'percent' || u.k === 'pp') {
     const d = Math.abs(now - was) * (u.k === 'share' ? 100 : 1);
     return d < 0.05 ? 'почти без изменений' : `${word} на ${show(d, { k: 'pp' })}`;
@@ -104,7 +105,7 @@ function one(y: Float64Array, axis: Axis, u: Unit): string[] {
   if (axis.kind === 'none') return [end(`Результат: ${value(y[0], u)}`)];
   const { labels } = axis;
   const first = y.findIndex((v) => !Number.isNaN(v));
-  const head = last === y.length - 1 ? `${capital(inPeriod(labels[last]))} ${value(y[last], u)}` : `Последние данные ${forPeriod(labels[last])}: ${value(y[last], u)}`;
+  const head = last === y.length - 1 ? `${capital(inPeriod(labels[last]))}${en() ? ':' : ''} ${value(y[last], u)}` : `Последние данные ${forPeriod(labels[last])}: ${value(y[last], u)}`;
   // Для темпов прироста разница между годами мало что значит: важнее лучший и худший год
   const rates = (u.k === 'percent' || u.k === 'pp') && y.some((v) => v < 0);
   const parts: string[] = [];
@@ -221,7 +222,7 @@ export function describeBlock(b: Block, me?: string, macro?: Record<string, Macr
   }
 }
 
-const whose = (who: string, me?: string) => (who !== 'this' ? countryLabel(who, 'g') : me ? countryLabel(me, 'g') : 'выбранной страны');
+const whose = (who: string, me?: string) => (en() ? `of ${who === 'this' && !me ? 'the selected country' : countryLabel(who === 'this' ? me! : who, 'g')}` : who !== 'this' ? countryLabel(who, 'g') : me ? countryLabel(me, 'g') : 'выбранной страны');
 
 function trade(b: TradeBlock, me?: string): string {
   const known = (list: string[]) => list.map((p) => (p === 'this' && me ? me : p));

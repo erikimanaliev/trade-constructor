@@ -9,5 +9,7 @@ import './styles/poster.css';
 import { choose, load } from './i18n/load';
 
 // Сначала язык и словарь, потом сайт: названия и подписи собираются один раз, при загрузке кода
-await load(choose());
+const lang = choose();
+await load(lang);
+document.documentElement.lang = lang;
 await import('./start');

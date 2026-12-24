@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { DATA } from '@/config';
+import { toldAll } from '@/i18n/data';
 import { en } from '@/i18n/t';
 
 /** Файлы, которые нужны самой странице, а не расчётам: паспорта источников, сверка, названия товаров. */
@@ -74,7 +75,10 @@ export interface Checks {
   groups: { title: string; text?: string; rows: CheckRow[] }[];
   notChecked?: string[];
 }
-export const useChecks = () => useFile<Checks>('checks.json');
+export const useChecks = () => {
+  const v = useFile<Checks>('checks.json');
+  return useMemo(() => toldAll(v), [v]);
+};
 
 /** Маленькие графики на стартовой странице: посчитаны заранее тем же движком. */
 export interface Preview {
@@ -85,4 +89,4 @@ export interface Preview {
   /** К чему относится число: «Россия, 2024» */
   note?: string;
 }
-export const usePreviews = () => useFile<Record<string, Preview>>('previews.json', './');
+export const usePreviews = () => useFile<Record<string, Preview>>(en() ? 'previews.en.json' : 'previews.json', './');

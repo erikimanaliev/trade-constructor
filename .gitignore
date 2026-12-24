@@ -7,4 +7,4 @@ __pycache__/
 .venv/
 /build/
 .DS_Store
-public/previews.json
+public/previews*.json

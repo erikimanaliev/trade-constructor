@@ -13,7 +13,10 @@ export const CYR = /[А-Яа-яЁё]/;
 /** Шаблон с кавычками «» тоже проходит через словарь: по-английски кавычки другие. */
 const QUOTED = /[А-Яа-яЁё«»]/;
 /** Названия функций формул это часть языка, а не текст. */
-const isName = (s: string) => /^[А-ЯЁ_]{2,}$/.test(s);
+const TEXT = new Set(['МНК', 'ВВП', 'СНГ', 'ЕАЭС', 'ЦБ', 'ИХХ']);
+const isName = (s: string) => /^[А-ЯЁ_]{2,}$/.test(s) && !TEXT.has(s);
+/** Единицы и ключи из файлов данных: с ними код сравнивает исходный русский текст. */
+const DATA = new Set(['долл. США', 'чел.', 'долл.', 'Всего']);
 
 export interface Found {
   key: string;
@@ -35,7 +38,7 @@ export function rewrite(code: string, file: string, found?: Found[]): string | n
   const visit = (n: Node, up: Node | null, slot: string) => {
     if (n.type.startsWith('TS') && !/^TS(AsExpression|SatisfiesExpression|NonNullExpression|TypeAssertion|InstantiationExpression)$/.test(n.type)) return;
     if (n.type === 'ImportDeclaration') return;
-    if (n.type === 'Literal' && typeof n.value === 'string' && CYR.test(n.value) && !isName(n.value)) {
+    if (n.type === 'Literal' && typeof n.value === 'string' && CYR.test(n.value) && !isName(n.value) && !(DATA.has(n.value) && /\/engine\/data\//.test(file))) {
       if (up?.type === 'Property' && slot === 'key' && !up.computed) return;
       const call = `__t(${note(n.value)})`;
       edits.push({ at: n.start, to: n.end, text: up?.type === 'JSXAttribute' ? `{${call}}` : call });

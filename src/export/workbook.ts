@@ -289,7 +289,7 @@ function priceBlock(pen: Pen, r: CountryRun, ctx: ExcelContext, x: Node, a: stri
     const whole = !t || [v, q].every((x) => x.items.every((_, i) => !Number.isNaN(x.y[i * labels.length + t - 1]) && !Number.isNaN(x.y[i * labels.length + t])));
     const cell = (y: number, f: string, s: Cell['s']): Cell => (Number.isFinite(y) ? { v: y, ...(whole ? { f } : {}), s } : { v: null, s: EMPTY });
     if (!t) {
-      rows.forEach(([name, , list]) => list.push(name.startsWith('Индекс') ? { v: 100, s: look('#,##0.0').live } : { v: null }));
+      rows.forEach(([name, , list]) => list.push(name.startsWith('Индекс,') ? { v: 100, s: look('#,##0.0').live } : { v: null }));
       return;
     }
     const y = known[t];

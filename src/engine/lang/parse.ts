@@ -1,3 +1,4 @@
+import { en, fnNames } from '@/i18n/t';
 import { FormulaError } from './error';
 import { findFunction, FUNCTIONS } from './functions';
 
@@ -200,7 +201,7 @@ const PRIORITY: Record<BinOp, number> = { '>': 0, '<': 0, '>=': 0, '<=': 0, '=':
 export function print(n: Node): string {
   switch (n.t) {
     case 'num':
-      return String(n.v).replace('.', ',');
+      return en() ? String(n.v) : String(n.v).replace('.', ',');
     case 'str':
       return `"${n.v}"`;
     case 'ref':
@@ -210,7 +211,7 @@ export function print(n: Node): string {
     case 'pct':
       return `${n.a.t === 'bin' ? `(${print(n.a)})` : print(n.a)}%`;
     case 'call':
-      return `${n.f}(${n.args.map(print).join('; ')})`;
+      return `${fnNames(n.f)}(${n.args.map(print).join('; ')})`;
     case 'bin': {
       const own = PRIORITY[n.op];
       const left = n.a.t === 'bin' && PRIORITY[n.a.op] < own;

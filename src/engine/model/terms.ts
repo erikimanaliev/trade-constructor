@@ -4,8 +4,11 @@ import { variable } from './vars';
 
 /** Подпись и латинское имя переменной с её преобразованиями. Порядок всегда один: логарифм, квадрат, изменение, лаг, произведение. */
 
+/** Английские имена собственные остаются с большой буквы. */
+const PROPER = /^(Russia|China|Brent|Theil|Belarus|Russian|Kazakh|Kyrgyz|Uzbek|Armenian|Azerbaijani|Tajik|Turkmen|Moldovan|European|Bank of Russia|Africa|Asia|America|Oceania)/;
+
 /** Первая буква маленькая, если это не сокращение: «Расстояние» -> «расстояние», «ВВП» остаётся. */
-export const low = (s: string) => (s.length > 1 && s[1] === s[1].toLowerCase() && s[1] !== s[1].toUpperCase() ? s[0].toLowerCase() + s.slice(1) : s);
+export const low = (s: string) => (s.length > 1 && !PROPER.test(s) && s[1] === s[1].toLowerCase() && s[1] !== s[1].toUpperCase() ? s[0].toLowerCase() + s.slice(1) : s);
 
 const AGO: Record<DataKind, string> = { pairs: 'г. назад', panel: 'г. назад', series: 'мес. назад' };
 

@@ -93,7 +93,7 @@ export function show(v: number, u: Unit, scale: Scale = scaleOf([v], u)): string
 /** Число и подпись вместе: «2,1 млрд $», «42 %»; по-английски «$2.1 bn», «42%» */
 export function withUnit(s: string, label: string): string {
   if (en() && label[0] === '%') return `${s}${label}`;
-  if (en() && /^[$₽¥]\u00a0/.test(label)) return `${s.startsWith('−') ? '−' : ''}${label[0]}${s.replace('−', '')}${label.slice(1)}`;
+  if (en() && /^[$₽¥][\u00a0 ]/.test(label)) return `${s.startsWith('−') ? '−' : ''}${label[0]}${s.replace('−', '')}${label.slice(1)}`;
   return `${s}${NBSP}${label}`;
 }
 

@@ -1,3 +1,4 @@
+import { en } from '@/i18n/t';
 import { id, op, row, sub, sum, type F } from '../formula';
 import type { Block, Params, TradeBlock } from '../recipe';
 import { productLabel } from '../refs';
@@ -22,7 +23,7 @@ export const FLOW: Record<Flow, { n: string; g: string; p: string }> = {
   balance: { n: 'сальдо торговли', g: 'сальдо торговли', p: 'сальдо торговли' },
 };
 export const flowOf = (p: Params) => FLOW[p.flow ?? 'x'];
-export const whose = (p: Params) => countriesPhrase(p.countries, 'g');
+export const whose = (p: Params) => (en() ? `of ${countriesPhrase(p.countries, 'g')}` : countriesPhrase(p.countries, 'g'));
 /** После двоеточия: «Россия, Казахстан» */
 export const who = (p: Params) => countriesPhrase(p.countries, 'n');
 export const span = (p: Params) => (p.years[0] === p.years[1] ? String(p.years[0]) : `${p.years[0]}–${p.years[1]}`);
