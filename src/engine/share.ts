@@ -41,7 +41,7 @@ function block(x: unknown): x is Block {
 const sheet = (x: unknown): x is Sheet => obj(x) && strs(x.countries) && years(x.years) && flag(x.long) && Array.isArray(x.blocks) && x.blocks.length <= 20 && x.blocks.every(block) && str(x.expr);
 const term = (x: unknown): x is Term => obj(x) && str(x.v) && maybe(x.lag, num) && maybe(x.by, term);
 const column = (x: unknown): x is ModelColumn =>
-  obj(x) && term(x.y) && Array.isArray(x.x) && x.x.length <= 40 && x.x.every(term) && oneOf('ols', 'ppml', 'iv', 're', 'be', 'fd')(x.method) && strs(x.fe) && str(x.se) && maybe(x.cluster, strs) && maybe(x.lags, num) && maybe(x.instruments, (i) => Array.isArray(i) && i.every(term)) && maybe(x.endogenous, strs);
+  obj(x) && term(x.y) && Array.isArray(x.x) && x.x.length <= 40 && x.x.every(term) && oneOf('ols', 'ppml', 'iv', 're', 'be', 'fd', 'gmm', 'qr')(x.method) && maybe(x.tau, (v) => num(v) && v > 0 && v < 1) && maybe(x.gmm, (g) => obj(g) && maybe(g.depth, (v) => num(v) && v >= 1 && v <= 10)) && strs(x.fe) && str(x.se) && maybe(x.cluster, strs) && maybe(x.lags, num) && maybe(x.instruments, (i) => Array.isArray(i) && i.every(term)) && maybe(x.endogenous, strs);
 
 const PARAMS: Record<string, (x: unknown) => boolean> = {
   countries: strs, years, long: flag, flow: oneOf('x', 'm', 'turnover', 'balance'), by: oneOf('total', 'partner', 'product'), level: (x) => [2, 4, 6].includes(x as number),

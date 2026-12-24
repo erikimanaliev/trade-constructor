@@ -80,7 +80,7 @@ function curve(up: boolean, [low, high]: [number, number] = [0, 0]): string {
 export function sayCoef(c: SayContext, t: Term, e: Estimate, squared?: { linear: boolean; turn?: string; ends?: [number, number] }): string {
   if (!Number.isFinite(e.beta) || !Number.isFinite(e.p)) return '';
   if (oneMonth(t.v)) return `${variable(c.data, t.v).label} учтён отдельно и на остальные коэффициенты не влияет.`;
-  if (e.p >= 0.1) return `Связь не доказана: коэффициент нельзя отличить от нуля (${pText(e.p)}).`;
+  if (e.p >= 0.1) return `Связь не доказана: коэффициент при «${low(variable(c.data, t.v).label)}» нельзя отличить от нуля (${pText(e.p)}).`;
   const weak = e.p >= 0.05 ? ' Значимо только на уровне 10 %.' : '';
   if (squared?.linear) return `Читается вместе с квадратом этой же переменной.${weak}`;
   if (squared) return `${curve(e.beta > 0, squared.ends)}${squared.turn ? ` ${squared.turn}` : ''}${weak}`;

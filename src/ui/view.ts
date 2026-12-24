@@ -19,6 +19,9 @@ export const KINDS: Record<ChartKind, { label: string; icon: IconName; what: str
   irf: { label: 'Во времени', icon: 'irf', what: 'Реакция во времени' },
 };
 
+/** Название вида: по оси бывает не время, а квантили */
+export const kindName = (k: ChartKind, out: Outcome) => (k === 'irf' && out.model?.paths?.[0]?.over ? out.model.paths[0].over : KINDS[k].label);
+
 const ADD = new Set(['money', 'tons', 'share', 'count', 'people']);
 
 export function kindsOf(out: Outcome): ChartKind[] {

@@ -98,15 +98,15 @@ function testsSheet(m: ModelResult, used: Set<string>): Sheet {
   return s;
 }
 
-/** Отклики во времени: таблица слева, график справа, один под другим. */
+/** Отклики во времени или коэффициент по квантилям: таблица слева, график справа, один под другим. */
 function pathsSheet(paths: NonNullable<ModelResult['paths']>, used: Set<string>): Sheet {
-  const s = newSheet('Во времени', used, { widths: [14, 12, 18, 18, 4] });
+  const s = newSheet(paths[0].over ?? 'Во времени', used, { widths: [14, 12, 18, 18, 4] });
   let row = 1;
   for (const p of paths) {
     s.set(row, 1, { v: p.title, s: TITLE });
     if (p.mark) s.set(row + 1, 1, { v: `Событие: ${period(p.mark)}`, s: SUB });
     const head = row + 2;
-    ['Период', 'Оценка', 'Нижняя граница', 'Верхняя граница'].forEach((v, c) => s.set(head, c + 1, { v, s: c ? HEAD_R : HEAD }));
+    [p.over ?? 'Период', 'Оценка', 'Нижняя граница', 'Верхняя граница'].forEach((v, c) => s.set(head, c + 1, { v, s: c ? HEAD_R : HEAD }));
     p.x.forEach((x, i) => {
       s.set(head + 1 + i, 1, { v: period(x) });
       [p.y[i], p.lo[i], p.hi[i]].forEach((v, c) => s.set(head + 1 + i, c + 2, known(v, { num: '#,##0.000' })));

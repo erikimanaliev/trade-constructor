@@ -113,3 +113,21 @@ export function tQuantile(p: number, df: number): number {
   }
   return (lo + hi) / 2;
 }
+
+export const normalPdf = (z: number): number => Math.exp((-z * z) / 2) / Math.sqrt(2 * Math.PI);
+
+/** Квантиль нормального распределения: делим отрезок пополам, потом два шага Ньютона. */
+export function normalQuantile(p: number): number {
+  if (!(p > 0 && p < 1)) return p === 0 ? -Infinity : p === 1 ? Infinity : NaN;
+  if (p > 0.5) return -normalQuantile(1 - p);
+  let lo = -40;
+  let hi = 0;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (normalCdf(mid) < p) lo = mid;
+    else hi = mid;
+  }
+  let z = (lo + hi) / 2;
+  for (let i = 0; i < 2; i++) z -= (normalCdf(z) - p) / normalPdf(z);
+  return z;
+}
