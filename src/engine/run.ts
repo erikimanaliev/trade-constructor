@@ -85,7 +85,7 @@ async function calculate(store: Store, r: Recipe, progress?: Progress): Promise<
       steps: { data: { text: '' }, filter: { text: '' }, calc: { text: '' }, view: { text: rowsText(s) }, ...s.steps },
       sources: ind.sources,
       method: methodOf(ind, stepsText(s.steps)),
-      bands: ind.bands,
+      bands: bandsOf(ind, p),
       gaps: [],
       records: s.records,
       table: s.table,
@@ -93,6 +93,8 @@ async function calculate(store: Store, r: Recipe, progress?: Progress): Promise<
     },
   };
 }
+
+const bandsOf = (ind: Indicator, p: Params) => (ind.bandsFor ? ind.bandsFor(p) : ind.bands);
 
 const stepsText = (s: Partial<Record<string, StepInfo>> = {}) => ['data', 'filter', 'calc'].flatMap((k) => (s[k]?.text ? [end(s[k].text)] : []));
 
@@ -140,7 +142,7 @@ async function fromSheet(store: Store, sheet: Sheet, about: { title: string; ind
       steps: sheetSteps(sheet, run, words),
       sources: run.sources,
       method,
-      bands: ind?.bands,
+      bands: ind && bandsOf(ind, p!),
       gaps: run.gaps,
       records: run.records,
       table,

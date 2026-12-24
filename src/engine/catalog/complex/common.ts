@@ -31,7 +31,7 @@ export function columnsOf<T>(
   row: (r: T) => Row,
   cols: Col<T>[],
   sort: string,
-  more: { scatter?: ColumnsResult['scatter']; texts?: { id: string; label: string; get(r: T): string }[]; keep?: boolean } = {},
+  more: { scatter?: ColumnsResult['scatter']; texts?: { id: string; label: string; get(r: T): string }[]; keep?: boolean; bar?: string } = {},
 ): ColumnsResult {
   const key = cols.find((c) => c.id === sort);
   const v = (r: T) => (key ? key.get(r) : NaN);
@@ -44,6 +44,7 @@ export function columnsOf<T>(
     y,
     ...(more.scatter ? { scatter: more.scatter } : {}),
     sort,
+    ...(more.bar ? { bar: more.bar } : {}),
     ...(more.texts ? { texts: more.texts.map((t) => ({ id: t.id, label: t.label, v: sorted.map(t.get) })) } : {}),
   };
 }

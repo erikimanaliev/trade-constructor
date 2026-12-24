@@ -109,6 +109,26 @@ describe('товары, которых нет в другом справочни
   });
 });
 
+test('кто следит за товарами, предупреждён о кодах, которые опустели', async () => {
+  const s = two();
+  const got = longStore({
+    ...s,
+    json: async <T,>(p: string) => (p === 'baci/long/meta.json' ? { version: 'mini', years: [1995, 2024], baseYear: 1995 } : await s.json(p)) as T,
+    // 950210 торговали до 2006 года, 610910 всегда, 010110 мелкий
+    parquet: async (p: string) => (p === 'baci/long/w/products.parquet' ? { k: Int32Array.of(950210, 610910, 610910, 10110), t: Uint8Array.of(11, 11, 29, 11), v: Float32Array.of(9e5, 9e5, 9e5, 10) } : s.parquet(p)),
+  });
+  const say = async (id: string, p: Partial<Params>) => (await longNotes(got, { v: 1, view: {}, mode: 'indicator', id, p: { ...INDICATOR.get(id)!.defaults, countries: ['KGZ'], long: true, ...p } })).find((n) => n.title === 'Часть кодов вышла из употребления')?.text;
+  expect(plain((await say('survival', { years: [2000, 2024] }))!)).toMatch(/^К 2024 году опустел 1 код из шести знаков/);
+  expect(await say('newgoods', { years: [2000, 2024], by: 'partner' })).toBeUndefined();
+  expect(await say('trade', { years: [2000, 2024] })).toBeUndefined();
+});
+
+test('индекс ЮНКТАД по товарам берёт число позиций из справочника своего ряда', () => {
+  const sheet = (long: boolean) => JSON.stringify(INDICATOR.get('hhi')!.sheet!({ ...INDICATOR.get('hhi')!.defaults, by: 'product', variant: 'unctad', ...(long ? { long } : {}) }));
+  expect(sheet(false)).toContain('1/1224');
+  expect(sheet(true)).toContain('1/1241');
+});
+
 describe('замена одним нажатием', () => {
   test('самый длинный отрезок без плохих лет', () => {
     expect(better([1995, 2024], [1995, 1996, 1997])).toEqual([{ label: 'Начать с 1998 года', years: [1998, 2024] }]);

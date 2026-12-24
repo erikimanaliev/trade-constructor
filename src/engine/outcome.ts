@@ -42,6 +42,8 @@ export interface ColumnsResult {
   scatter?: { x: string; y: string; size?: string };
   /** Столбец, по которому отсортировано */
   sort: string;
+  /** Что рисуют столбцы, если это не тот столбец, по которому стоят строки */
+  bar?: string;
   /** Столбцы со словами: крупнейший поставщик, группа товара. По одному значению на строку */
   texts?: { id: string; label: string; v: string[] }[];
 }

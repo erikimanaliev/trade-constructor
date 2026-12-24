@@ -1,4 +1,4 @@
-import { and, fmt, NBSP } from './format';
+import { and, count, fmt, NBSP } from './format';
 import type { Note } from './outcome';
 import type { Recipe } from './recipe';
 import { countryLabel, expandCountries, HEADINGS, LONG_HEADINGS } from './refs';
@@ -160,6 +160,32 @@ async function emptied(store: Store, r: Recipe): Promise<Note[]> {
   ];
 }
 
+/** Показатели, которые следят, какие товары появились и какие пропали. Опустевший код они принимают за пропавший товар */
+const TRACKS = (r: Recipe): boolean => r.mode === 'indicator' && (r.id === 'survival' || (['newgoods', 'count'].includes(r.id) && r.p.by === 'product') || r.id === 'margins');
+
+async function retired(store: Store, r: Recipe): Promise<Note[]> {
+  const [from, to] = yearsIn(r);
+  if (!TRACKS(r) || !EDITIONS.some((e) => e > from && e <= to)) return [];
+  const [{ baseYear }, c] = await Promise.all([store.json<{ baseYear: number }>('baci/meta.json'), store.parquet('baci/w/products.parquet')]);
+  const world = new Map<number, { top: number; end: number }>();
+  for (let n = 0; n < c.v.length; n++) {
+    const year = c.t[n] + baseYear;
+    if (year < from || year > to) continue;
+    const w = world.get(c.k[n]) ?? { top: 0, end: 0 };
+    world.set(c.k[n], { top: Math.max(w.top, c.v[n]), end: year === to ? w.end + c.v[n] : w.end });
+  }
+  // Товар шёл на десятки миллионов долларов, а в последнем году во всём мире не набралось и ста тысяч
+  const n = [...world.values()].filter((w) => w.top > 5e4 && w.end < 100).length;
+  if (!n) return [];
+  return [
+    {
+      level: 'warn',
+      title: 'Часть кодов вышла из употребления',
+      text: `К ${to} году ${n % 10 === 1 && n % 100 !== 11 ? 'опустел' : 'опустели'} ${count(n, 'код', 'кода', 'кодов')} из шести знаков: в новых редакциях справочника эти товары получили другие коды. В расчёте они выглядят пропавшими, хотя торговля ими могла продолжаться.`,
+    },
+  ];
+}
+
 /** Что нужно знать о расчёте по длинному ряду. store здесь уже длинный. */
 export async function longNotes(store: Store, r: Recipe): Promise<Note[]> {
   const out: Note[] = [];
@@ -181,7 +207,7 @@ export async function longNotes(store: Store, r: Recipe): Promise<Note[]> {
       swap: betterFor(years, list.map((iso) => weak.flatMap((x) => (x.iso === iso ? x.years : [])))),
     });
   }
-  out.push(...(await emptied(store, r)));
+  out.push(...(await emptied(store, r)), ...(await retired(store, r)));
   const span = Array.from({ length: years[1] - years[0] + 1 }, (_, n) => years[0] + n);
   const part = list.filter((iso) => inside(iso, years[0]));
   if (part.length)
