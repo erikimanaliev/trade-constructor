@@ -1,0 +1,1 @@
+export{r as design}from"./design-C3fUi5t4.js";
