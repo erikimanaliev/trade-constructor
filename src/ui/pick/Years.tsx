@@ -97,15 +97,14 @@ export function Years({ value, range, onChange, single, min = 1, mirror = [] }: 
           <button type="button" className="chip" aria-pressed={a === from && b === to} onClick={() => onChange([from, to])}>
             Все годы
           </button>
-          {from < 2015 && to > 2015 && (
-            <button type="button" className="chip" aria-pressed={a === 2015 && b === to} onClick={() => onChange([2015, to])}>
-              С 2015: действует ЕАЭС
-            </button>
-          )}
-          {from < 2021 && to > 2021 && (
-            <button type="button" className="chip" aria-pressed={a === from && b === 2021} onClick={() => onChange([from, 2021])}>
-              До 2021: Россия ещё отчитывалась
-            </button>
+          {[10, 5].map(
+            (n) =>
+              n >= min &&
+              to - n + 1 > from && (
+                <button key={n} type="button" className="chip" aria-pressed={a === to - n + 1 && b === to} onClick={() => onChange([to - n + 1, to])}>
+                  {n === 10 ? 'Последние 10 лет' : 'Последние 5 лет'}
+                </button>
+              ),
           )}
         </div>
       )}

@@ -27,6 +27,12 @@ interface Node extends P {
   w: number;
 }
 
+/** Один кадр: точки каждой стропы от крюка до угла. */
+export interface Shot {
+  t: number;
+  ropes: P[][];
+}
+
 export const PIVOT = { x: 745, y: -1300 };
 const GROUND = 738;
 /** Верхние углы контейнера: сначала дальние, потом ближние, чтобы ближние стропы рисовались поверх. */
@@ -133,14 +139,19 @@ export function slings(lift: number, apex: number) {
     });
   };
 
+  // Каждый шаг остаётся в записи: прокрутка мотает сцену в обе стороны
+  const shot = () => ropes.map(({ nodes }) => nodes.map(({ x, y }) => ({ x, y })));
+  const film = [shot()];
+
   return {
     ropes,
-    /** Досчитать до нужной секунды равными шагами: результат не зависит от частоты экрана. */
-    to(t: number) {
-      while ((step + 1) * DT <= t) tick();
-      return hook(step * DT);
+    /** Стропы в нужную секунду. Считается вперёд равными шагами, поэтому результат не зависит от частоты экрана, назад берётся из записи. */
+    at(t: number): Shot {
+      const i = Math.floor(t / DT);
+      while (step <= i) (tick(), film.push(shot()));
+      const u = t / DT - i;
+      return { t, ropes: film[i].map((r, k) => r.map((q, j) => ({ x: q.x + (film[i + 1][k][j].x - q.x) * u, y: q.y + (film[i + 1][k][j].y - q.y) * u }))) };
     },
-    time: () => step * DT,
   };
 }
 
@@ -232,10 +243,9 @@ function block(c: Ctx, art: CanvasImageSource, h: P, tilt: number, top: number) 
 }
 
 /** Весь такелаж в точках картинки. art: лист из scripts/rig.py, top: верхний край холста. */
-export function drawRig(c: Ctx, art: CanvasImageSource, s: ReturnType<typeof slings>, lift: number, top: number) {
-  const t = s.time();
-  const h = s.ropes[0].nodes[0];
-  s.ropes.forEach(({ nodes }, k) => {
+export function drawRig(c: Ctx, art: CanvasImageSource, { t, ropes }: Shot, lift: number, top: number) {
+  const h = ropes[0][0];
+  ropes.forEach((nodes, k) => {
     // Ближние стропы ложатся поверх крюка и чуть толще дальних
     if (k === 2) block(c, art, h, pose(t, lift).tilt, top);
     const thick = k < 2 ? 0.92 : 1.04;
