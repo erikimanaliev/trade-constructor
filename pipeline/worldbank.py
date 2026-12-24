@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import csv
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from statistics import median
@@ -102,7 +103,14 @@ def load(ind: str, last: int) -> tuple[list[dict], str]:
     return rows, updated
 
 
+def same_base(ind: str, official: str, unit: str) -> None:
+    """Раз в несколько лет банк меняет базовый год. Тогда подпись на сайте стала бы неверной."""
+    ensure(all(y in unit for y in re.findall(r"\b(?:19|20)\d\d\b", official)),
+           f"{ind}: Всемирный банк сменил базовый год: «{official}», а на сайте единица «{unit}». Её нужно поправить в pipeline/worldbank.py")
+
+
 def check(ind: str, need: int, got: dict[str, dict[int, float]], old: dict | None, focus: list[str]) -> None:
+    """Пороги выставлены по прошлым выпускам с 2021 по 2026 год: обычные пересмотры проходят, смена базового года нет."""
     ensure(len(got) >= need, f"{ind}: данные только по {len(got)} странам, обычно не меньше {need}")
     if not old:
         return
@@ -113,13 +121,15 @@ def check(ind: str, need: int, got: dict[str, dict[int, float]], old: dict | Non
     lost = sorted(set(old["v"]) - set(got))
     ensure(not set(lost) & set(focus), f"{ind}: пропали данные по нашим странам: {', '.join(sorted(set(lost) & set(focus)))}")
     ensure(len(lost) <= max(3, len(old["v"]) * 0.05), f"{ind}: пропали {len(lost)} стран: {', '.join(lost[:10])}")
-    ensure(len(now) >= len(was) * 0.95, f"{ind}: значений стало {len(now)}, было {len(was)}")
-    # Банк пересматривает отдельные страны. Если сдвинулось сразу многое, скорее всего сменился базовый год или единица
+    # Сильнее всего ряд укоротили в июле 2026 года: условия торговли обрезали до 2005 года, осталось 72 % значений
+    ensure(len(now) >= len(was) * 0.7, f"{ind}: значений стало {len(now)}, было {len(was)}")
+    # Банк пересматривает отдельные страны, это до 3 % старых значений. При смене базового года сдвигается больше четверти
     settled = {k: v for k, v in was.items() if k[1] <= old["to"] - 2 and k in now}
     shifted = moved(settled, now, 0.1, 0.1 * median(map(abs, settled.values()))) if settled else []
-    ensure(len(shifted) <= len(settled) * 0.25, f"{ind}: заметно изменились {len(shifted)} из {len(settled)} старых значений. Проверьте базовый год и единицу измерения")
+    ensure(len(shifted) <= len(settled) * 0.1, f"{ind}: заметно изменились {len(shifted)} из {len(settled)} старых значений. Проверьте базовый год и единицу измерения")
     if ind == "NY.GDP.MKTP.CD":
-        bad = sorted({iso for iso, _ in moved(settled, now, 0.6)})
+        # На ВВП держатся доли и модели, торговля в BACI начинается с 2012 года
+        bad = sorted({iso for iso, _ in moved({k: v for k, v in settled.items() if k[1] >= 2012}, now, 0.6)})
         ensure(not set(bad) & set(focus) and len(bad) <= 3, f"ВВП за старые годы изменился больше чем в полтора раза: {', '.join(bad)}")
 
 
@@ -137,6 +147,8 @@ def update() -> bool:
     index, files, released = {}, {}, ""
     for ind, (name, unit, group, need) in INDICATORS.items():
         body, updated = answers[ind]
+        ensure(bool(body), f"{ind}: пустой ответ")
+        same_base(ind, body[0]["indicator"]["value"], unit)
         got = parse(body, known, names)
         check(ind, need, got, previous(DATA / "wb" / f"{ind}.json"), focus)
         years = [y for v in got.values() for y in v]

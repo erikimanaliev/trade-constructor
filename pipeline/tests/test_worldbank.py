@@ -3,7 +3,7 @@ import copy
 import unittest
 
 from common import CheckError
-from worldbank import check, parse
+from worldbank import INDICATORS, check, parse, same_base
 
 FOCUS = ["KAZ", "RUS"]
 YEARS = range(2010, 2025)
@@ -37,8 +37,10 @@ class Gate(unittest.TestCase):
     def test_new_year_and_usual_revision(self):
         for iso in CODES:
             self.new[iso][2025] = 1.0
-        for iso in CODES[2:7]:  # каждая десятая страна пересчитала весь ряд
+        for iso in CODES[2:6]:  # четыре страны из пятидесяти пересчитали весь ряд
             self.new[iso] = {y: v * 1.3 for y, v in self.new[iso].items()}
+        for iso in CODES[6:9]:  # трёх стран в этот раз нет
+            del self.new[iso]
         self.check()
 
     def test_empty(self):
@@ -61,13 +63,18 @@ class Gate(unittest.TestCase):
 
     def test_shorter(self):
         for v in self.new.values():
-            for y in range(2010, 2014):
+            for y in range(2010, 2015):
                 del v[y]
-        self.stops("значений стало 550, было 750")
+        self.stops("значений стало 500, было 750")
 
     def test_base_year(self):
-        self.new = {iso: {y: v * 1.2 for y, v in years.items()} for iso, years in self.new.items()}
+        for iso in CODES[2:15]:  # после смены года сильно сдвигается примерно четверть значений
+            self.new[iso] = {y: v * 1.35 for y, v in self.new[iso].items()}
         self.stops("базовый год")
+        same_base("NY.GDP.MKTP.KD", "GDP (constant 2015 US$)", INDICATORS["NY.GDP.MKTP.KD"][1])
+        same_base("SP.POP.TOTL", "Population, total", "чел.")
+        with self.assertRaisesRegex(CheckError, "сменил базовый год: .*2021.*2015 года"):
+            same_base("NY.GDP.MKTP.KD", "GDP (constant 2021 US$)", INDICATORS["NY.GDP.MKTP.KD"][1])
 
     def test_gdp(self):
         jump = copy.deepcopy(self.new)
