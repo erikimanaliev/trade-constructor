@@ -20,16 +20,14 @@ export function About() {
                 <a href={`mailto:${EMAIL}`}>{EMAIL}</a>
               </dd>
             </div>
-            {TELEGRAM && (
-              <div>
-                <dt>Telegram</dt>
-                <dd>
-                  <a href={`https://t.me/${TELEGRAM}`} target="_blank" rel="noreferrer">
-                    @{TELEGRAM}
-                  </a>
-                </dd>
-              </div>
-            )}
+            <div>
+              <dt>Telegram</dt>
+              <dd>
+                <a href={`https://t.me/${TELEGRAM}`} target="_blank" rel="noreferrer">
+                  @{TELEGRAM}
+                </a>
+              </dd>
+            </div>
           </dl>
           <div className="author-ask">
             <p>
