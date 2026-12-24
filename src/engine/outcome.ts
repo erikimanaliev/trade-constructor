@@ -122,7 +122,7 @@ export interface ModelResult {
   /** Самые большие расхождения с моделью */
   gaps?: ColumnsResult;
   /** Отклики во времени: импульсные функции или событие по годам, с доверительной полосой */
-  paths?: { title: string; x: string[]; y: number[]; lo: number[]; hi: number[]; mark?: string }[];
+  paths?: { title: string; x: string[]; y: number[]; lo: number[]; hi: number[]; mark?: string; /** Что по оси, если это не время */ over?: string }[];
   /** Код, который повторяет расчёт */
   code: { py: string; r: string; stata: string };
   /** Таблица данных модели для выгрузки */

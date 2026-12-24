@@ -30,6 +30,12 @@ for (const p of PRESETS as any[]) if (p.recipe.mode === 'model' && !p.recipe.mod
 // Эффект пары: pyfixest с iwls_tol=1e-10 на нём не сходился
 const z = { method: 'ppml', y: { v: 'v' }, x: [{ v: 'dist', ln: true }, { v: 'contig' }, { v: 'fta' }, { v: 'gdp_o', ln: true }, { v: 'gdp_d', ln: true }], cluster: ['ij'] };
 M.pairfx = G([g({ ...z, fe: ['ij', 't'] }), g({ ...z, fe: ['ij'], se: 'hc1' })]);
+const q = (tau: number, o: any = {}) => ({ method: 'qr', tau, ...o });
+M.qrpan = P([c(q(0.1)), c(q(0.5, { se: 'hc1' })), c(q(0.9, { fe: ['t'], cluster: ['c', 't'] }))]);
+M.qrgrav = G([g(q(0.25, { se: 'hc1' })), g(q(0.5, { fe: ['i', 'j'], cluster: ['i', 'j'] })), g(q(0.9, { fe: ['i', 'j', 't'], cluster: ['ij'] }))], [2019, 2020]);
+const dyn = (o: any = {}) => ({ y: { v: 'txk' }, x: [{ v: 'txk', lag: 1 }, { v: 'NY.GDP.PCAP.PP.KD', ln: true }, { v: 'NE.TRD.GNFS.ZS' }], method: 'gmm', fe: ['t'], se: 'cluster', endogenous: ['ln_gdppc_ppp'], ...o });
+M.gmmdif = { data: 'panel', sample: { years: [2012, 2024], minPop: 1 }, cols: [dyn(), dyn({ fe: [] }), dyn({ gmm: { depth: 2, wide: true } }), dyn({ endogenous: [], x: [{ v: 'txk', lag: 1 }, { v: 'NY.GDP.PCAP.PP.KD', ln: true }] }), dyn({ x: [{ v: 'txk', lag: 1 }, { v: 'txk', lag: 2 }, { v: 'NY.GDP.PCAP.PP.KD', ln: true }] })] };
+M.gmmsys = { ...M.gmmdif, cols: M.gmmdif.cols.map((k: any) => ({ ...k, gmm: { ...k.gmm, system: true } })) };
 M.retwo = P([c({ method: 're', cluster: ['c', 't'] })]);
 M.panfx = P([c({ method: 'iv', endogenous: ['NE.TRD.GNFS.ZS'], instruments: [{ v: 'NE.EXP.GNFS.ZS' }] }), c({ method: 'iv', endogenous: ['NE.TRD.GNFS.ZS'], instruments: [{ v: 'NE.EXP.GNFS.ZS' }], fe: ['c', 't'] }), c({ fe: ['t'], cluster: ['c', 't'] })]);
 M.gone = G([g({ y: { v: 'v' }, method: 'ppml' }), g({ fe: ['t'], cluster: ['i', 'j'] }), g({ fe: ['t'], se: 'classic' })]);

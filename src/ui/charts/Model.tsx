@@ -87,7 +87,7 @@ export function CoefChart({ title, cols, svg }: { title: string; cols: FitColumn
 }
 
 /** Отклик во времени с доверительной полосой: импульсные функции и событие по годам. */
-export function PathChart({ path, svg }: { path: { title: string; x: string[]; y: number[]; lo: number[]; hi: number[]; mark?: string }; svg?: RefObject<SVGSVGElement | null> }) {
+export function PathChart({ path, svg }: { path: { title: string; x: string[]; y: number[]; lo: number[]; hi: number[]; mark?: string; over?: string }; svg?: RefObject<SVGSVGElement | null> }) {
   const [box, w] = useWidth<HTMLDivElement>();
   useFonts();
   const [hover, setHover] = useState<number | null>(null);
@@ -130,7 +130,7 @@ export function PathChart({ path, svg }: { path: { title: string; x: string[]; y
             <rect width={w} height={h} fill="transparent" style={{ touchAction: 'pan-y' }} onPointerMove={at} onPointerDown={at} onPointerLeave={() => setHover(null)} />
           </svg>
         )}
-        {hover !== null && <Tip w={w} x={x(hover)} y={8} head={period(path.x[hover], true)} rows={[{ id: 'y', label: 'оценка', value: num(path.y[hover]) }, { id: 'c', label: 'интервал', value: `${num(path.lo[hover])} … ${num(path.hi[hover])}` }]} />}
+        {hover !== null && <Tip w={w} x={x(hover)} y={8} head={path.over ? `${path.over} ${path.x[hover]}` : period(path.x[hover], true)} rows={[{ id: 'y', label: 'оценка', value: num(path.y[hover]) }, { id: 'c', label: 'интервал', value: `${num(path.lo[hover])} … ${num(path.hi[hover])}` }]} />}
       </div>
     </ChartFrame>
   );
