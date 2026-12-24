@@ -65,12 +65,13 @@ describe('Йохансен', () => {
         }
   });
   const critOf = (det: Deterministic, kind: 'trace' | 'max', k: number, level: number) => {
-    // Критические значения для k - r = k берём из ответа на системе из k случайных блужданий
-    const y = Array.from({ length: k }, (_, j) => {
+    // Критические значения для k - r = k берём из ответа на системе случайных блужданий: рядов k, но не меньше двух
+    const m = Math.max(2, k);
+    const y = Array.from({ length: m }, (_, j) => {
       let s = 0;
       return Float64Array.from({ length: 80 }, (_, t) => (s += Math.sin((t + 1) * (j + 1.7) * 12.9898) * 1.3));
     });
-    return johansen(y, { det, lags: 0 })[kind][0].crit.find((c) => c.level === level)!.value;
+    return johansen(y, { det, lags: 0 })[kind][m - k].crit.find((c) => c.level === level)!.value;
   };
   it('находит одну связь в ряду, где она заложена', () => {
     const r = johansen([S.ca, S.cb, S.cc], { det: 'rconst', lags: 1 });

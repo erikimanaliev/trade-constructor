@@ -184,6 +184,13 @@ def johansen_ml(y, det, lags, seasons=0):
     return {"eig": lam, "trace": [-n * np.log(1 - lam[r:]).sum() for r in range(k)], "max": -n * np.log(1 - lam), "n": n}
 
 
+def coint_se(r):
+    """Ошибки весов связи. statsmodels 0.15 при двух и более связях кладёт их не в те клетки (order="F" вместо "C"):
+    видно по тому, что ошибка при тренде меняется вместе с единицами другого ряда. Здесь числа стоят на своих местах."""
+    rest = r.stderr_coint[r.coint_rank :]
+    return np.vstack([r.stderr_coint[: r.coint_rank], rest.ravel(order="F").reshape(rest.shape)])
+
+
 def cointegration():
     out = {"eg": [], "johansen": [], "ml": [], "vecm": []}
     pairs = [("lm", ["lusd"]), ("lx", ["lbrent"]), ("lx", ["lbrent", "lusd"]), ("ca", ["cb", "cc"]), ("lm", ["lx", "lusd", "lbrent"])]
@@ -217,7 +224,7 @@ def cointegration():
         r = vecm.VECM(Y, k_ar_diff=lags, coint_rank=rank, deterministic=det, seasons=seasons).fit()
         out["vecm"].append([names, det, lags, rank, seasons, {
             "alpha": r.alpha, "seAlpha": r.stderr_alpha, "beta": np.vstack([r.beta, r.det_coef_coint]),
-            "seBeta": np.vstack([r.stderr_beta, r.stderr_det_coef_coint]), "gamma": r.gamma, "seGamma": r.stderr_gamma,
+            "seBeta": coint_se(r), "gamma": r.gamma, "seGamma": r.stderr_gamma,
             "sigma": r.sigma_u, "ll": r.llf, "n": r.nobs}])
     return out
 
