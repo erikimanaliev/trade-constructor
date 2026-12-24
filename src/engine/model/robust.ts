@@ -71,23 +71,29 @@ export function hinge(f: Frame, m: Fitted, x: Coef): Hinge | null {
   // вклад каждого месяца, страны или пары в числитель и знаменатель коэффициента
   const row = (r: number) => d.rows[used[r]];
   const unit = (r: number) => (f.kind === 'series' ? row(r) : f.unit[row(r)]);
-  const part = new Map<number, { a: number; s: number; row: number }>();
+  const part = new Map<number, { a: number; s: number; h: number; row: number }>();
   let all = 0;
+  // рычаг наблюдения по остальным переменным; нужен только ряду, где уходит ровно одно наблюдение
+  const lever = (r: number) => (w ? w[r] : 1) * X.reduce((t, a, i) => t + a[r] * X.reduce((u, b, j) => u + inv[i][j] * b[r], 0), 0);
   for (let r = 0; r < n; r++) {
     const s = (w ? w[r] : 1) * own[r] * own[r];
     all += s;
     // у месячных рядов событие одно на весь ряд, затронутых и остальных нет
     if (event && f.treated && !f.treated[row(r)]) continue;
-    const g = part.get(unit(r)) ?? { a: 0, s: 0, row: row(r) };
+    const g = part.get(unit(r)) ?? { a: 0, s: 0, h: f.kind === 'series' ? lever(r) : 0, row: row(r) };
     g.a += own[r] * out.resid[r];
     g.s += s;
     part.set(unit(r), g);
   }
-  const shift = (g: { a: number; s: number }) => (all - g.s > 1e-6 * all ? Math.abs(g.a / (all - g.s)) : 0);
+  // без одного наблюдения коэффициент МНК сдвигается ровно на x·e / (1 − h) / Σx², где h полный рычаг; для группы это приближение
+  const shift = (g: { a: number; s: number; h: number }) => {
+    const left = 1 - g.h - g.s / all;
+    return left > 1e-6 ? Math.abs(g.a / (left * all)) : 0;
+  };
   if (part.size < 3) return null;
-  // формула не знает, как сдвинутся эффекты, поэтому проверяем и того, у кого самый большой вес
+  // формула не знает, как сдвинутся эффекты, поэтому проверяем и того, у кого самый большой вес, а где пересчёт быстрый, трёх первых
   const list = [...part];
-  const best = (size: (g: { a: number; s: number }) => number) => list.reduce((a, b) => (size(b[1]) > size(a[1]) ? b : a));
+  const best = (size: (g: { a: number; s: number; h: number }) => number, k = 1) => [...list].sort((a, b) => size(b[1]) - size(a[1])).slice(0, k);
   const start = w && new Float64Array(d.y.length).fill(1);
   if (start) used.forEach((r, q) => (start[r] = w[q]));
   const series = f.kind === 'series';
@@ -119,7 +125,7 @@ export function hinge(f: Frame, m: Fitted, x: Coef): Hinge | null {
     };
   };
   const moved = (h: Hinge) => Math.abs(h.cut.beta - h.full.beta);
-  return [...new Set([best(shift), best((g) => g.s)])]
+  return [...new Set([...best(shift, f.kind === 'pairs' ? 1 : 3), ...best((g) => g.s)])]
     .map(without)
     .filter((h) => h !== null)
     .reduce<Hinge | null>((a, b) => (!a || moved(b) > moved(a) ? b : a), null);

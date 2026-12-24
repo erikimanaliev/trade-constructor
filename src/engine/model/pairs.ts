@@ -29,6 +29,7 @@ const TIES = new Set(['lang', 'lang9', 'comcol']);
 
 /** Последний год, за который CEPII сообщает о соглашениях */
 export const FTA_LAST = 2021;
+const FTA_FIRST = 1995;
 
 /**
  * Пары стран по годам. Строка есть, если хотя бы одна из двух стран отчиталась за этот год:
@@ -135,7 +136,7 @@ export async function loadPairs(store: Store, spec: ModelSpec, need: Set<string>
         if (sample) tiny++;
         continue;
       }
-      if (!v && !reported[t][i] && !reported[t][j]) {
+      if (!v && ((!reported[t][i] && !reported[t][j]) || reporting.within?.(isos[i], lo + t) || reporting.within?.(isos[j], lo + t))) {
         if (sample) unknown++;
         continue;
       }
@@ -185,8 +186,8 @@ export async function loadPairs(store: Store, spec: ModelSpec, need: Set<string>
     return each((r) => top[side[r] * T + Y[r] - lo] / all[side[r] * T + Y[r] - lo]);
   };
   const fta = () => {
-    const bits = P.ftab as ArrayLike<number> | undefined;
-    return bits ? each((r) => (bits[U[r]] >> (Math.min(Y[r], FTA_LAST) - meta.baseYear)) & 1) : pairCol('fta');
+    const bits = P.deals;
+    return each((r) => (bits[U[r]] >>> (Math.min(Y[r], FTA_LAST) - FTA_FIRST)) & 1);
   };
   const ef = isoSet(spec.event?.from);
   const et = isoSet(spec.event?.to);

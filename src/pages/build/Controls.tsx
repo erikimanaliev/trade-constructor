@@ -86,7 +86,7 @@ export function ControlRow({ c, ind, p, set, range, mirror }: { c: Control; ind:
     case 'products':
       return (
         <Setting label={label} value={goodsText(p.products, p.exceptProducts)} width={440}>
-          {(close) => <Products only={p.products ?? []} except={p.exceptProducts ?? []} onChange={(products, exceptProducts) => set({ products, exceptProducts })} onDone={close} />}
+          {(close) => <Products long={p.long} only={p.products ?? []} except={p.exceptProducts ?? []} onChange={(products, exceptProducts) => set({ products, exceptProducts })} onDone={close} />}
         </Setting>
       );
     case 'variant': {
@@ -99,9 +99,11 @@ export function ControlRow({ c, ind, p, set, range, mirror }: { c: Control; ind:
     }
     default: {
       const v = p[c.k] ?? ind.defaults[c.k] ?? c.min;
+      // Базовый год у длинного ряда может быть и раньше 2012
+      const min = c.k === 'base' ? Math.min(c.min, p.years[0]) : c.min;
       return (
         <Setting label={label} value={c.min > 1900 ? String(v) : fmt(v, 2)}>
-          {() => <NumberPick label={label} value={v} min={c.min} max={c.max} hint={c.hint} step={c.k === 'cut' ? 0.5 : 1} onChange={(x) => set({ [c.k]: x }, c.k)} />}
+          {() => <NumberPick label={label} value={v} min={min} max={c.max} hint={c.hint} step={c.k === 'cut' ? 0.5 : 1} onChange={(x) => set({ [c.k]: x }, c.k)} />}
         </Setting>
       );
     }

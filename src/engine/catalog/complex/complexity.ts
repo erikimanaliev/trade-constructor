@@ -2,6 +2,7 @@ import { densityOf, gainOf, outlookOf, proximity, standardize } from '../../calc
 import { loadWorldYear, RULE, type ComplexYear } from '../../calc/worldyear';
 import { row as gridRow, yearAxis } from '../../data/grid';
 import { NotAvailable } from '../../data/store';
+import { readMeta } from '../../data/trade';
 import { loadWorldProducts } from '../../data/world';
 import { and, count, fmt, NBSP } from '../../format';
 import { frac, id, num, op, paren, row, sub, sum, text } from '../../formula';
@@ -155,6 +156,7 @@ export const eciYears: Indicator = {
   async compute(store, p) {
     const chosen = expandCountries(p.countries);
     const c = await store.parquet('baci/w/panel.parquet');
+    const { baseYear } = await readMeta(store);
     const [from, to] = p.years;
     const size = to - from + 1;
     const y = new Float64Array(chosen.length * size).fill(NaN);
@@ -165,7 +167,7 @@ export const eciYears: Indicator = {
       const v = c.eci[r];
       // Пустая клетка таблицы приходит как null, NaN или ноль: ровно нулевым индекс не бывает
       if (!v || !Number.isFinite(v)) continue;
-      const t = c.t[r] + 2012 - from;
+      const t = c.t[r] + baseYear - from;
       if (t < 0 || t >= size) continue;
       world.add(c.c[r]);
       const n = at.get(isoOf(c.c[r]));

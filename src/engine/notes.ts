@@ -10,6 +10,7 @@ import type { Sheet, TradeBlock } from './recipe';
 import { BY_CODE, BY_ISO, countryLabel, expandCountries, FOCUS } from './refs';
 import { value } from './say';
 import type { SheetRun } from './sheetrun';
+import { better, betterFor, type Swap } from './swap';
 import { show } from './unit';
 import { BIG, lostPairs } from './unseen';
 
@@ -18,7 +19,7 @@ import { BIG, lostPairs } from './unseen';
  * общие слова никто не читает, а конкретные годы и суммы помогают решить, верить ли выводу.
  */
 const info = (title: string, text: string): Note => ({ level: 'info', title, text });
-const warn = (title: string, text: string): Note => ({ level: 'warn', title, text });
+const warn = (title: string, text: string, swap: Swap[] = []): Note => ({ level: 'warn', title, text, ...(swap.length ? { swap } : {}) });
 
 /** «за 2024 год», «за 2022–2024 годы» */
 const forYears = (list: number[]) => `за ${spans(list)} ${list.length > 1 ? 'годы' : 'год'}`;
@@ -47,7 +48,16 @@ export async function sheetNotes(store: Store, sheet: Sheet, run: SheetRun): Pro
   const x: Input = { store, sheet, run, span, lastYear: meta.years[1], reporting, trade, nodes: [run.root, ...Object.values(run.calc)] };
   const out = (await Promise.all(NOTES.map((f) => f(x)))).flat();
   const rank = { stop: 0, warn: 1, info: 2 };
-  return out.sort((a, b) => rank[a.level] - rank[b.level]);
+  return offerOnce(out.sort((a, b) => rank[a.level] - rank[b.level]));
+}
+
+/** Одну и ту же замену предлагаем один раз, у самого важного предупреждения. */
+export function offerOnce(notes: Note[]): Note[] {
+  const seen = new Set<string>();
+  return notes.map(({ swap, ...n }) => {
+    const left = (swap ?? []).filter((s) => !seen.has(s.label) && seen.add(s.label));
+    return left.length ? { ...n, swap: left } : n;
+  });
 }
 
 const walk = (n: Node, f: (n: Node) => void): void => {
@@ -89,11 +99,11 @@ function mirrored(x: Input): Note[] {
   const own = [...new Set(x.trade.flatMap((b) => reporters(x, b)))].map((iso) => ({ iso, years: silentYears(x.reporting, iso, x.span) })).filter((s) => s.years.length);
   if (own.length === 1) {
     const { iso, years } = own[0];
-    return [warn('Торговля видна только со стороны партнёров', `${countryLabel(iso)} не ${told(countryLabel(iso))} в ООН данные ${forYears(years)}. Числа за это время CEPII восстановил по отчётам партнёров.`)];
+    return [warn('Торговля видна только со стороны партнёров', `${countryLabel(iso)} не ${told(countryLabel(iso))} в ООН данные ${forYears(years)}. Числа за это время CEPII восстановил по отчётам партнёров.`, better(x.sheet.years, years))];
   }
   if (own.length > 1) {
     const list = own.sort((a, b) => b.years.length - a.years.length).slice(0, 5).map((s) => `${countryLabel(s.iso)} (${spans(s.years)})`);
-    return [warn('Часть торговли видна только со стороны партнёров', `Сами данные в ООН не передали: ${and(list)}${more(own.length - 5, 'страна', 'страны', 'стран')}. Числа за эти годы CEPII восстановил по отчётам их партнёров.`)];
+    return [warn('Часть торговли видна только со стороны партнёров', `Сами данные в ООН не передали: ${and(list)}${more(own.length - 5, 'страна', 'страны', 'стран')}. Числа за эти годы CEPII восстановил по отчётам их партнёров.`, betterFor(x.sheet.years, own.map((s) => s.years)))];
   }
   const quiet = named(x).map((iso) => ({ iso, years: silentYears(x.reporting, iso, x.span) })).filter((s) => s.years.length);
   if (!quiet.length) return [];
@@ -130,7 +140,7 @@ function holes(x: Input): Note[] {
   const sorted = [...byPartner].map(([p, y]) => ({ p, y: [...y], w: weightOf(x, p) })).sort((a, b) => b.w - a.w);
   const names = sorted.slice(0, 4).map((g) => `${countryLabel(g.p)} (${spans(g.y)})`);
   const rest = more(sorted.length - 4, 'партнёр', 'партнёра', 'партнёров');
-  return [warn('Пропуски вместо чисел', `Ни одна сторона не отчиталась: ${rest ? names.join(', ') : and(names)}${rest}. Это не нули: о торговле просто ничего не известно, и в суммы и доли она не вошла.`)];
+  return [warn('Пропуски вместо чисел', `Ни одна сторона не отчиталась: ${rest ? names.join(', ') : and(names)}${rest}. Это не нули: о торговле просто ничего не известно, и в суммы и доли она не вошла.`, better(x.sheet.years, sorted.filter((g) => g.w >= sorted[0].w / 10).flatMap((g) => g.y)))];
 }
 
 /** Сумма по всем партнёрам, в которую не попала торговля молчащих соседей. */
@@ -144,7 +154,7 @@ async function incomplete(x: Input): Promise<Note[]> {
     const names = list.slice(0, 3).map((g) => countryLabel(g.partner, 'w'));
     const all = [...new Set(list.flatMap((g) => g.years))];
     const was = b ? await before(x, b, list) : null;
-    return [warn(title, `Нет данных о торговле ${and(names)}${more(list.length - 3, 'страной', 'странами', 'странами')} ${forYears(all)}: не отчиталась ни одна сторона.${was ?? ''}`)];
+    return [warn(title, `Нет данных о торговле ${and(names)}${more(list.length - 3, 'страной', 'странами', 'странами')} ${forYears(all)}: не отчиталась ни одна сторона.${was ?? ''}`, better(x.sheet.years, all))];
   }
   // Пара «Россия и Беларусь» встречается с обеих сторон, называем её один раз
   const pairs = new Map<string, { a: string; b: string; years: Set<number> }>();
@@ -156,7 +166,7 @@ async function incomplete(x: Input): Promise<Note[]> {
     pairs.set(`${a}|${c}`, p);
   }
   const names = [...pairs.values()].slice(0, 3).map((p) => `${countryLabel(p.a)} ${countryLabel(p.b, 'w')} (${spans([...p.years])})`);
-  return [warn(title, `В суммы не вошла торговля, о которой не сообщила ни одна сторона: ${and(names)}${more(pairs.size - 3, 'пара', 'пары', 'пар')}.`)];
+  return [warn(title, `В суммы не вошла торговля, о которой не сообщила ни одна сторона: ${and(names)}${more(pairs.size - 3, 'пара', 'пары', 'пар')}.`, better(x.sheet.years, list.flatMap((g) => g.years)))];
 }
 
 /** Сколько приходилось на выпавших партнёров в ближайший год, когда о них ещё было известно. */

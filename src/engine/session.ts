@@ -2,9 +2,11 @@ import type { ExportMeta } from '@/export/sources';
 import type { FileKind, FileOut } from '@/export';
 import { httpStore } from './data/store';
 import type { Explained } from './lang/explain';
+import { storeOf } from './long';
 import type { Outcome } from './outcome';
 import type { Recipe } from './recipe';
 import { explainPoint, runRecipe, type Done } from './run';
+import type { Swap } from './swap';
 
 export interface Picture {
   png: Uint8Array;
@@ -29,6 +31,7 @@ export interface Fail {
   at?: number;
   len?: number;
   block?: string;
+  swap?: Swap[];
 }
 
 export interface Reply {
@@ -41,7 +44,7 @@ export interface Reply {
 /** Ошибка в виде простых полей: сам объект между воркером и страницей не передать. */
 export function faultOf(e: unknown): Fail {
   const x = e as Fail;
-  return { name: x?.name ?? 'Error', message: x?.message ?? String(e), what: x?.what, hint: x?.hint, status: x?.status, path: x?.path, at: x?.at, len: x?.len, block: x?.block };
+  return { name: x?.name ?? 'Error', message: x?.message ?? String(e), what: x?.what, hint: x?.hint, status: x?.status, path: x?.path, at: x?.at, len: x?.len, block: x?.block, swap: x?.swap };
 }
 
 const keyOf = (r: Recipe) => JSON.stringify(r.mode === 'indicator' ? [r.id, r.p] : r.mode === 'formula' ? r.sheet : r.model);
@@ -69,7 +72,7 @@ export function open(base: string) {
       if (ask.do === 'explain') return explainPoint(await get(ask.recipe), ask.row, ask.period);
       const d = await get(ask.recipe, progress);
       const { makeFile } = await import('@/export');
-      return makeFile(ask.kind, { store, recipe: ask.recipe, outcome: d.outcome, sheet: d.sheet, run: d.run, meta: ask.meta, chart: ask.chart });
+      return makeFile(ask.kind, { store: storeOf(store, ask.recipe), recipe: ask.recipe, outcome: d.outcome, sheet: d.sheet, run: d.run, meta: ask.meta, chart: ask.chart });
     },
   };
 }
