@@ -18,10 +18,12 @@
   --gap: 14px;
   --cell: calc((100cqw - (var(--n) - 1) * var(--gap)) / var(--n));
   --size: 15.6cqw;
-  /* Строка, на которой стоит слово «торговля» */
-  --floor: calc(var(--cell) * 8);
+  /* Строки, на которых стоят слова. Сетка начинается с половины клетки */
+  --top: calc(var(--cell) * 1.5);
+  --floor: calc(var(--cell) * 6.5);
+  --bottom: var(--floor);
   position: relative;
-  height: calc(var(--cell) * 9 + 1px);
+  height: calc(var(--cell) * 7.5 + 1px);
 }
 .poster-grid,
 .poster-cols,
@@ -41,6 +43,9 @@
 .poster-rows {
   background: repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px var(--cell));
 }
+.poster-in .poster-rows {
+  top: calc(var(--cell) * 0.5);
+}
 .poster h1 {
   position: absolute;
   z-index: 1;
@@ -58,7 +63,7 @@
 /* Базовая линия букв Inter лежит на 0.862 высоты строки */
 .poster-a {
   right: 0.03em;
-  top: calc(var(--cell) * 2 - 0.862em);
+  top: calc(var(--top) - 0.862em);
 }
 .poster-b {
   left: -0.02em;
@@ -73,33 +78,20 @@
   margin: 0 -0.04em -0.2em;
 }
 /*
- * Груз. --bw и --bottom: какой ширины сам контейнер и где его дно, --x0, --x1, --y1: где он лежит внутри картинки (доли).
- * Боком он ровно той же ширины, что слово «торговля», и стоит на его буквах.
+ * Груз стоит между строками: крыша под словом «внешняя», дно на --bottom, правый край по сетке.
+ * --x0, --x1, --y0, --y1: где контейнер лежит внутри картинки (доли её ширины и высоты).
  */
 .cargo {
-  --iw: calc(var(--bw) / (var(--x1) - var(--x0)));
-  position: absolute;
-  width: var(--iw);
-  left: calc(var(--left) - var(--x0) * var(--iw));
-  top: calc(var(--bottom) - var(--y1) * var(--iw) * 0.62);
-  pointer-events: none;
-}
-.cargo[data-view='side'] {
-  z-index: 2;
-  --x0: 0.1929;
-  --x1: 0.8071;
-  --y1: 0.6920;
-  --left: -0.16cqw;
-  --bw: calc(var(--size) * 4.147);
-  --bottom: calc(var(--floor) - var(--size) * 0.522);
-}
-.cargo[data-view='door'] {
   --x0: 0.3360;
   --x1: 0.6640;
+  --y0: 0.1868;
   --y1: 0.8183;
-  --left: calc((var(--cell) + var(--gap)) * 9);
-  --bw: calc(var(--cell) * 3 + var(--gap) * 2);
-  --bottom: var(--floor);
+  --iw: calc((var(--bottom) - var(--top)) / ((var(--y1) - var(--y0)) * 0.62));
+  position: absolute;
+  width: var(--iw);
+  right: calc((var(--x1) - 1) * var(--iw));
+  top: calc(var(--top) - var(--y0) * var(--iw) * 0.62);
+  pointer-events: none;
 }
 .cargo img {
   display: block;
@@ -114,12 +106,32 @@
   position: relative;
   z-index: 2;
 }
+.poster-text {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--cell) * 2.5);
+  left: 0;
+  width: calc(var(--cell) * 7 + var(--gap) * 6);
+  display: grid;
+  gap: clamp(16px, 2.2cqw, 28px);
+  justify-items: start;
+  color: var(--ink);
+  font-size: clamp(1.0625rem, 2.45cqw, 1.9375rem);
+  font-weight: 700;
+  line-height: 1.22;
+  letter-spacing: -0.035em;
+}
+.poster-text p {
+  text-wrap: balance;
+}
+/* Факты в нижнем ряду, каждый на своей линии сетки */
 .poster-facts {
   position: absolute;
-  top: calc(var(--cell) * 3);
-  left: calc((var(--cell) + var(--gap)) * 9);
+  top: calc(var(--cell) * 7);
+  left: 0;
   display: grid;
-  grid-auto-rows: var(--cell);
+  grid-auto-flow: column;
+  grid-auto-columns: calc((var(--cell) + var(--gap)) * 3);
   font: 500 var(--t-14) / 1.3 var(--mono);
 }
 .poster-facts li {
@@ -133,7 +145,6 @@
   flex: none;
   width: 11px;
   height: 11px;
-  margin-left: -6px;
   border-radius: 50%;
   background: var(--ink);
 }
@@ -142,58 +153,50 @@
   background: var(--paper);
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
-  padding-block: 0.15em;
-}
-.poster-text {
-  position: absolute;
-  z-index: 2;
-  left: calc((var(--cell) + var(--gap)) * 9);
-  bottom: calc(var(--cell) - 48px);
-  width: calc(var(--cell) * 3 + var(--gap) * 2);
-  display: grid;
-  gap: 18px;
-  justify-items: start;
-  font: 500 var(--t-14) / 1.5 var(--mono);
-}
-/* Дверями: груз справа на одной линии со словом, текст уходит налево, факты в нижний ряд */
-.poster-in[data-view='door'] .poster-text {
-  left: 0;
-  top: calc(var(--cell) * 3);
-  bottom: auto;
-}
-.poster-in[data-view='door'] .poster-facts {
-  top: calc(var(--cell) * 8.5);
-  left: 0;
-  grid-auto-flow: column;
-  grid-auto-columns: calc((var(--cell) + var(--gap)) * 3);
-}
-.poster-in[data-view='door'] .poster-facts li::before {
-  margin-left: 0;
+  padding-block: 0.1em;
 }
 @media (max-width: 1019px) {
   .poster-facts {
     display: none;
   }
+  .poster-in {
+    height: calc(var(--cell) * 7 + 1px);
+  }
 }
+/* Телефон: груз стоит на слове «торговля», рядом с ним текст, кнопка под словом */
 @media (max-width: 859px) {
   .poster-in {
     --n: 6;
     --gap: 8px;
     --size: 23cqw;
-    --floor: calc(var(--cell) * 6);
-    height: auto;
-    padding-top: calc(var(--cell) * 7);
+    --bottom: calc(var(--floor) - var(--size) * 0.522);
+    height: calc(var(--cell) * 7.5 + 62px);
   }
   .poster-cols i:nth-child(n + 7) {
     display: none;
   }
-  .poster-text,
-  .poster-in[data-view='door'] .poster-text {
-    position: relative;
-    inset: auto;
-    width: auto;
-    padding-top: 6px;
-    background: var(--paper);
+  .poster-grid {
+    bottom: 62px;
+  }
+  .poster-text {
+    position: static;
+    display: block;
+    font: 500 clamp(0.8125rem, 3.6cqw, 1.25rem) / 1.4 var(--mono);
+    letter-spacing: -0.02em;
+    color: var(--ink-2);
+  }
+  .poster-text p {
+    position: absolute;
+    z-index: 2;
+    top: calc(var(--top) + 18px);
+    left: 0;
+    width: 43cqw;
+    text-wrap: wrap;
+  }
+  .poster-go {
+    position: absolute;
+    bottom: 0;
+    left: 0;
   }
 }
 
@@ -269,4 +272,51 @@
 }
 .big-when {
   font: 500 var(--t-14) / 1.4 var(--mono);
+}
+
+/* Название страницы: слово стоит на второй линии сетки */
+.title {
+  container-type: inline-size;
+}
+.title-in {
+  --n: 12;
+  --gap: 14px;
+  --cell: calc((100cqw - (var(--n) - 1) * var(--gap)) / var(--n));
+  --size: min(12cqw, 172cqw / var(--len));
+  position: relative;
+  height: calc(var(--cell) * 2.5);
+}
+.title-word {
+  position: absolute;
+  left: -0.03em;
+  top: calc(var(--cell) * 2 - 0.862em);
+  font-size: var(--size);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.055em;
+  white-space: nowrap;
+  text-transform: lowercase;
+}
+.title + .lead,
+.title + .prose > .lead {
+  max-width: 44rem;
+  margin-top: 28px;
+  font-size: var(--t-20);
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+/* Запас маски: у букв есть хвосты и крышки */
+.rise-mask {
+  padding: 0.06em 0 0.22em;
+  margin: -0.06em 0 -0.22em;
+}
+@media (max-width: 859px) {
+  .title-in {
+    --n: 6;
+    --gap: 8px;
+    --size: min(17cqw, 172cqw / var(--len));
+    height: calc(var(--cell) * 2.5);
+  }
 }

@@ -2,6 +2,7 @@ import { date as day } from '@/engine/format';
 import { REPO } from '@/config';
 import { useChecks } from '@/ui/data';
 import { Icon } from '@/ui/icons';
+import { Title } from '@/ui/motion';
 
 export function Check() {
   const c = useChecks();
@@ -9,7 +10,7 @@ export function Check() {
   const good = all.filter((r) => r.ok).length;
   return (
     <main className="wrap page">
-      <h1>Сверка</h1>
+      <Title>Сверка</Title>
       <p className="lead">Здесь видно, с чем сравнивали числа сайта, что совпало, что нет и чего проверить не удалось.</p>
       {c === undefined && <p className="muted">Загружаю…</p>}
       {c === null && <p>Таблица сверки сейчас обновляется вместе с данными. Загляните позже.</p>}

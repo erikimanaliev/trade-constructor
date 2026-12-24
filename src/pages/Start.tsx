@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { CATALOG_GROUPS, INDICATORS } from '@/engine/catalog';
 import type { Flow } from '@/engine/data/trade';
 import { date as day, period, plural } from '@/engine/format';
@@ -12,6 +12,8 @@ import { useBaci, usePreviews, useReporting, useSources, type Preview } from '@/
 import { useExplain, useOutcome } from '@/ui/engine';
 import { Icon } from '@/ui/icons';
 import { Formula } from '@/ui/Math';
+import { calm } from '@/ui/hooks';
+import { gsap, Rise, useGSAP } from '@/ui/motion';
 import { Segmented } from '@/ui/Segmented';
 import { Countries } from '@/ui/pick/Countries';
 import { List } from '@/ui/pick/List';
@@ -133,14 +135,25 @@ function Live() {
 function Questions() {
   const previews = usePreviews();
   const [group, setGroup] = useState<string>(PRESET_GROUPS[0].id);
+  const list = useRef<HTMLUListElement>(null);
+  const shown = useRef(group);
+  // Новая тема встаёт строка за строкой, как табло. При первом показе ничего не движется
+  useGSAP(
+    () => {
+      if (shown.current === group) return;
+      shown.current = group;
+      if (!calm()) gsap.from(list.current!.children, { opacity: 0, y: 14, duration: 0.45, stagger: 0.04, ease: 'power3.out', clearProps: 'all' });
+    },
+    { dependencies: [group] },
+  );
   if (!PRESETS.length) return null;
   return (
     <section className="wrap part-big" id="gotovoe">
-      <h2>Готовые расчёты</h2>
+      <Rise>Готовые расчёты</Rise>
       <p className="lead">Откройте любой и меняйте в нём что угодно: страну, товар, годы, метод.</p>
       <div className="qs">
         <Segmented label="Тема" value={group} onChange={setGroup} options={PRESET_GROUPS.map((g) => ({ id: g.id, label: g.name }))} />
-        <ul key={group}>
+        <ul key={group} ref={list}>
           {PRESETS.filter((p) => p.group === group).map((p) => (
             <Question key={p.id} p={p} v={previews?.[p.id]} />
           ))}
@@ -187,9 +200,9 @@ function MiniBars({ bars }: { bars: NonNullable<Preview['bars']> }) {
 function Everything() {
   return (
     <section className="wrap part-big">
-      <h2>
+      <Rise>
         {INDICATORS.length} {plural(INDICATORS.length, 'показатель', 'показателя', 'показателей')} в каталоге
-      </h2>
+      </Rise>
       <p className="lead">
         У каждого есть формула, условия применения и литература. Чего нет, можно собрать самому в режиме «Своя формула».{' '}
         <a href="#/m">Описания методов</a>
@@ -226,7 +239,7 @@ function Origins() {
   const last = Object.values(sources ?? {}).map((s) => s.released).filter(Boolean).sort().at(-1);
   return (
     <section className="wrap part-big">
-      <h2>Откуда данные</h2>
+      <Rise>Откуда данные</Rise>
       <p className="lead">
         CEPII, ООН (Comtrade), Всемирный банк, Банк России и EIA. {last && `Последнее обновление вышло ${day(last)}. `}
         <a href="#/data">Все источники и версии</a>

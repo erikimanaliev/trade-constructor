@@ -1,6 +1,5 @@
 .chart {
   position: relative;
-  border-radius: 8px;
 }
 .chart:focus-visible {
   outline-offset: 8px;
@@ -45,11 +44,11 @@
   flex: none;
   width: 14px;
   height: 3px;
-  }
+}
 .key-box {
   width: 11px;
   height: 11px;
-  }
+}
 .tip {
   position: absolute;
   z-index: 5;
@@ -108,7 +107,7 @@
   margin-bottom: 12px;
 }
 .period .round {
-  background: var(--fog);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
   color: var(--accent);
 }
 .period-now {
@@ -132,7 +131,6 @@
   width: 100%;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  border-radius: 4px;
 }
 .table {
   width: 100%;
@@ -160,7 +158,8 @@
 }
 .table tbody th {
   height: 40px;
-  font-weight: 400;
+  color: var(--ink);
+  font-weight: 600;
 }
 .table thead th {
   height: 38px;

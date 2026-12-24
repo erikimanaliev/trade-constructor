@@ -196,3 +196,20 @@ math mtext {
     scroll-behavior: auto !important;
   }
 }
+
+/* Раскрывающиеся блоки растут до своей высоты, а не прыгают. Где браузер не умеет, открываются сразу */
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    interpolate-size: allow-keywords;
+  }
+  details::details-content {
+    height: 0;
+    overflow: clip;
+    transition:
+      height 320ms var(--ease-out),
+      content-visibility 320ms allow-discrete;
+  }
+  details[open]::details-content {
+    height: auto;
+  }
+}
