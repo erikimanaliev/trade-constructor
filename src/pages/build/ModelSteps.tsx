@@ -28,9 +28,9 @@ type ModelRecipe = Extract<Recipe, { mode: 'model' }>;
 type Event = NonNullable<ModelSpec['event']>;
 
 const KINDS: { id: DataKind; label: string; what: string; start: string }[] = [
-  { id: 'pairs', label: 'Пары стран по годам', what: 'Гравитационная модель: торговля каждой страны с каждой, расстояния, соглашения, события', start: 'gravity' },
-  { id: 'panel', label: 'Страны по годам', what: 'До 200 стран: рост, открытость, структура торговли, институты', start: 'openness-growth' },
-  { id: 'series', label: 'Россия по месяцам', what: 'Экспорт, импорт, курсы, ставка, нефть и валюта расчётов с 2012 года', start: 'ruble-and-imports' },
+  { id: 'pairs', label: 'Гравитационная модель', what: 'Пары стран по годам: кто с кем торгует и почему. ВВП, расстояния, соглашения, события', start: 'gravity' },
+  { id: 'panel', label: 'Панельная регрессия', what: 'До 200 стран по годам: рост, открытость, структура торговли, институты', start: 'openness-growth' },
+  { id: 'series', label: 'Временные ряды', what: 'Россия по месяцам с 2012 года: экспорт, импорт, курсы, ставка, нефть и валюта расчётов', start: 'ruble-and-imports' },
 ];
 
 const METHODS: Record<DataKind, Method[]> = { pairs: ['ols', 'ppml', 'iv', 're', 'fd', 'be'], panel: ['ols', 'ppml', 'iv', 're', 'fd', 'be'], series: ['ols', 'iv'] };
@@ -164,10 +164,10 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
   return (
     <>
       <Step name="Данные">
-        <Setting label="Набор" value={KINDS.find((x) => x.id === data)!.label}>
+        <Setting label="Тип модели" value={KINDS.find((x) => x.id === data)!.label}>
           {(close) => (
             <List<DataKind>
-              label="Набор данных"
+              label="Тип модели"
               value={data}
               options={KINDS}
               onPick={(id) => {
