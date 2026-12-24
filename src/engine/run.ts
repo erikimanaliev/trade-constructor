@@ -2,11 +2,11 @@ import { INDICATOR } from './catalog';
 import type { Indicator } from './catalog/types';
 import { totals, width } from './data/grid';
 import { readMacroIndex } from './data/macro';
-import { NotAvailable, type Store } from './data/store';
+import { LoadError, NotAvailable, type Store } from './data/store';
 import { capital, count, fmt, NBSP } from './format';
 import { explain, symbolic, type Explained } from './lang/explain';
 import { runModel } from './model';
-import { cutOff, sheetNotes } from './notes';
+import { cutOff, EMPTY, sheetNotes } from './notes';
 import type { ColumnsResult, Method, Note, Outcome, StepInfo, TableResult } from './outcome';
 import type { Params, Recipe, Sheet, TradeBlock } from './recipe';
 import { sheetCountries, runSheet } from './sheet';
@@ -22,7 +22,23 @@ export interface Done {
 
 type Progress = (text: string) => void;
 
-export const paramsOf = (ind: Indicator, p: Partial<Params>): Params => ({ ...ind.defaults, ...p });
+/**
+ * Настройки показателя. Ссылку мог собрать человек руками, поэтому разновидность, которой нет, заменяется обычной,
+ * а без страны или с группой там, где нужна одна страна, расчёт не начинается.
+ */
+export function paramsOf(ind: Indicator, given: Partial<Params>): Params {
+  const p: Params = { ...ind.defaults, ...given };
+  const variant = ind.controls.find((c) => c.k === 'variant');
+  if (variant && !variant.options.some((o) => o.id === p.variant)) p.variant = ind.defaults.variant;
+  const who = ind.controls.find((c) => c.k === 'countries');
+  if (!who) return p;
+  if (ind.defaults.countries.length && !p.countries.length) throw new NotAvailable('Страна не выбрана.', 'Выберите её в настройках данных.');
+  if (ind.compute && who.max === 1 && p.countries.some((c) => c.includes(':') || c === 'all')) throw new NotAvailable('Здесь нужна одна страна, а выбрана группа.', 'Выберите страну из списка.');
+  return p;
+}
+
+/** Файлы мировой торговли лежат по годам. Нет файла года, значит, нет и данных за этот год. */
+const yearMissing = (e: unknown): number | null => (e instanceof LoadError && e.status === 404 ? Number(/^baci\/.*\/(\d{4})\.parquet$/.exec(e.path)?.[1] ?? NaN) || null : null);
 
 export function indicatorOf(id: string): Indicator {
   const ind = INDICATOR.get(id);
@@ -41,13 +57,18 @@ export async function runRecipe(store: Store, r: Recipe, progress?: Progress): P
   const p = paramsOf(ind, r.p);
   if (ind.sheet) return fromSheet(store, ind.sheet(p), { title: r.title || ind.title(p), ind, p }, progress);
   progress?.('Загружаю данные и считаю');
-  const s = await ind.compute!(store, p);
-  const said = ind.say?.(s, p) ?? (s.table ? sayTable(s.table) : []);
+  const s = await ind.compute!(store, p).catch((e: unknown) => {
+    const year = yearMissing(e);
+    throw year ? new NotAvailable(`Данных о мировой торговле за ${year} год нет.`, 'Выберите годы, за которые есть данные BACI.') : e;
+  });
+  const none = s.table ? s.table.y.every(Number.isNaN) : !!s.columns && !s.columns.rows.length;
+  const own = none ? ['За выбранные годы данных нет.'] : (ind.say?.(s, p) ?? []);
+  const said = own.length || !s.table ? own : sayTable(s.table, s.broken);
   return {
     outcome: {
       title: r.title || ind.title(p),
       say: said,
-      notes: s.notes,
+      notes: none && !s.notes.some((x) => x.level === 'stop') ? [EMPTY, ...s.notes] : s.notes,
       steps: { data: { text: '' }, filter: { text: '' }, calc: { text: '' }, view: { text: rowsText(s) }, ...s.steps },
       sources: ind.sources,
       method: methodOf(ind, stepsText(s.steps)),

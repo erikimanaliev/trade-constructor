@@ -112,15 +112,20 @@ export const PRICE_INDICATORS: Indicator[] = [
         { id: 'volume', label: 'Объём', sheet: sheet(volume(p)) },
       ]);
     },
-    say: ({ table: x }, p) => {
+    say: ({ table: x, broken }, p) => {
       const at = (i: number, k: number) => x!.y[i * x!.axis.labels.length + k];
-      const last = x!.axis.labels.length - 1;
+      const { labels } = x!.axis;
+      // Последний год, за который известны все три числа
+      const last = labels.reduce((best, _, k) => ([0, 1, 2].every((i) => Number.isFinite(at(i, k))) ? k : best), 0);
+      const what = `${flowXM(p) === 'x' ? 'экспорт' : 'импорт'} ${whose(p)}`;
+      if (!last) return [`Сравнить не с чем: ${what} и вес поставок известны меньше чем за два года.`];
+      if (broken?.get('')?.has(labels[last]) !== broken?.get('')?.has(labels[0])) return [`Сравнивать ${labels[last]} год с ${labels[0]} нельзя: крупный партнёр перестал отчитываться, и торговля с ним неизвестна. Стоимость и объём упали из-за пропуска в данных.`];
       const [value, price, volume] = [0, 1, 2].map((i) => at(i, last) - 100);
       const word = (d: number, up: string, down: string) => `${d >= 0 ? up : down} на ${fmt(Math.abs(d), 0)}${NBSP}%`;
-      const top = x!.axis.labels.reduce((best, _, k) => (at(1, k) > at(1, best) ? k : best), 0);
+      const top = labels.reduce((best, _, k) => (at(1, k) > at(1, best) ? k : best), 0);
       return [
-        `С ${p.years[0]} по ${p.years[1]} год ${flowXM(p) === 'x' ? 'экспорт' : 'импорт'} ${whose(p)} в долларах ${word(value, 'вырос', 'снизился')}. Цены ${word(price, 'выросли', 'снизились')}, количество ${word(volume, 'выросло', 'снизилось')}.`,
-        `Выше всего цены были в ${x!.axis.labels[top]} году.`,
+        `С ${labels[0]} по ${labels[last]} год ${what} в долларах ${word(value, 'вырос', 'снизился')}. Цены ${word(price, 'выросли', 'снизились')}, количество ${word(volume, 'выросло', 'снизилось')}.`,
+        `Выше всего цены были в ${labels[top]} году.`,
       ];
     },
   },

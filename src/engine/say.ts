@@ -71,11 +71,17 @@ export function change(was: number, now: number, u: Unit): string | null {
   return p < 0.5 ? 'почти без изменений' : `${word} на ${fmt(p, p < 10 ? 1 : 0)}${NBSP}%`;
 }
 
+/** Для каждой страны годы, в которых не виден её крупный партнёр. */
+export type Broken = Map<string, Set<string>>;
+
 interface Line {
   label: string;
   y: Float64Array;
-  broken?: boolean;
+  /** Можно ли сравнивать два периода: крупный партнёр виден в обоих или не виден в обоих */
+  same(a: number, b: number): boolean;
 }
+
+const NOT_SAME = 'С прежними годами это не сравнить: крупный партнёр перестал отчитываться, и торговля с ним неизвестна';
 
 const lastOf = (y: ArrayLike<number>) => {
   let t = y.length - 1;
@@ -88,18 +94,20 @@ const TURN = '2021';
 
 /** Общее чтение любой таблицы. Одно-три предложения. */
 /** broken: страны, чей ряд обрывается из-за молчащего партнёра. Об их росте и снижении не говорим. */
-export function sayTable(t: TableResult, broken: Set<string> = new Set()): string[] {
+export function sayTable(t: TableResult, broken: Broken = new Map()): string[] {
   const w = t.axis.labels.length;
-  const lines: Line[] = t.rows.map((r, i) => ({ label: r.label, y: t.y.subarray(i * w, (i + 1) * w), broken: broken.has(r.country ?? '') }));
+  const lines: Line[] = t.rows.map((r, i) => ({ label: r.label, y: t.y.subarray(i * w, (i + 1) * w), same: sameIn(broken.get(r.country ?? '') ?? broken.get(''), t.axis) }));
   const last = Math.max(-1, ...lines.map((l) => lastOf(l.y)));
   if (last < 0) return [t.axis.kind === 'none' ? 'Данных для расчёта нет.' : `За выбранные ${t.axis.kind === 'year' ? 'годы' : 'месяцы'} данных нет.`];
-  if (lines.length === 1) return one(lines[0].y, t.axis, t.unit);
+  if (lines.length === 1) return one(lines[0], t.axis, t.unit);
   if (lines.length <= 3 && t.dim === 'country' && t.axis.kind !== 'none') return lines.flatMap((l) => brief(l, t.axis, t.unit));
   return leaders(lines, last, t);
 }
 
+const sameIn = (years: Set<string> | undefined, axis: Axis) => (a: number, b: number) => !years || years.has(axis.labels[a].slice(0, 4)) === years.has(axis.labels[b].slice(0, 4));
+
 /** Одна строка во времени. */
-function one(y: Float64Array, axis: Axis, u: Unit): string[] {
+function one({ y, same }: Line, axis: Axis, u: Unit): string[] {
   const last = lastOf(y);
   if (axis.kind === 'none') return [end(`Результат: ${value(y[0], u)}`)];
   const { labels } = axis;
@@ -108,6 +116,7 @@ function one(y: Float64Array, axis: Axis, u: Unit): string[] {
   // Для темпов прироста разница между годами мало что значит: важнее лучший и худший год
   const rates = (u.k === 'percent' || u.k === 'pp') && y.some((v) => v < 0);
   const parts: string[] = [];
+  if (!Array.from(y).every((v, t) => Number.isNaN(v) || same(t, last))) return [end(head), end(NOT_SAME)];
   if (axis.kind === 'month') {
     const c = last >= 12 && !rates ? change(y[last - 12], y[last], u) : null;
     if (c) return [end(`${head}, к ${when(labels[last - 12], TO, 'году')} ${c}`), ...extremes(y, axis, u)];
@@ -138,8 +147,9 @@ function brief(l: Line, axis: Axis, u: Unit): string[] {
   const last = lastOf(l.y);
   if (last < 0) return [`${l.label}: данных нет.`];
   const from = axis.kind === 'month' ? last - 12 : l.y.findIndex((v) => !Number.isNaN(v));
-  const c = from >= 0 && from < last && !l.broken ? change(l.y[from], l.y[last], u) : null;
-  return [end(`${l.label}: ${value(l.y[last], u)} ${inPeriod(axis.labels[last])}${c ? `, ${sincePeriod(axis.labels[from])} ${c}` : ''}`)];
+  const cut = from >= 0 && from < last && !l.same(from, last);
+  const c = from >= 0 && from < last && !cut ? change(l.y[from], l.y[last], u) : null;
+  return [end(`${l.label}: ${value(l.y[last], u)} ${inPeriod(axis.labels[last])}${c ? `, ${sincePeriod(axis.labels[from])} ${c}` : cut ? ', с прежними годами не сравнить: нет данных о крупном партнёре' : ''}`)];
 }
 
 const NAMED = 3;
@@ -162,7 +172,8 @@ function leaders(lines: Line[], last: number, t: TableResult): string[] {
   const turn = t.axis.labels.indexOf(TURN);
   const from = turn >= 0 && turn < last ? turn : 0;
   if (from >= last) return out;
-  const moved = lines.filter((l) => !l.broken).map((l) => ({ l, d: l.y[last] - l.y[from] })).filter((x) => Number.isFinite(x.d));
+  if (lines.length && lines.every((l) => !l.same(from, last))) return [...out, end(NOT_SAME)];
+  const moved = lines.filter((l) => l.same(from, last)).map((l) => ({ l, d: l.y[last] - l.y[from] })).filter((x) => Number.isFinite(x.d));
   const text = (list: typeof moved) => and(list.map((x) => `${short(x.l.label)} (${gap(x.l.y[from], x.l.y[last], t.unit)})`));
   const up = moved.filter((x) => x.d > 0).sort((a, b) => b.d - a.d).slice(0, 2);
   const down = moved.filter((x) => x.d < 0).sort((a, b) => a.d - b.d).slice(0, 2);

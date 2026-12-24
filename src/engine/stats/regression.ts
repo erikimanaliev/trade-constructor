@@ -171,7 +171,7 @@ export function covariance(s: Scores, cov: Cov, normal: boolean): Covariance {
   const by = cov.by.map((g) => groups(g, s.rows));
   if (by.length < 1 || by.length > 2) throw new Error('Кластеров может быть один или два');
   const G = Math.min(...by.map((g) => g.size));
-  if (G < 2) throw new Error('Для кластерных ошибок нужно хотя бы два кластера');
+  if (G < 2) throw new Error('Для ошибок по группам нужны хотя бы две группы, а здесь она одна. Выберите другие стандартные ошибки');
   const inside = s.fe.filter((f) => by.some((g) => nested(f, g)));
   const free = k - inside.reduce((t, f) => t + f.size, 0) + inside.length;
   const f = (G / (G - 1)) * ((n - 1) / (n - free));

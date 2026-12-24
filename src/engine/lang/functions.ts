@@ -163,8 +163,9 @@ export function priceLinks(v: Val, q: Val, kind: 'L' | 'P' | 'F', cut: number): 
 const priceIndex = (name: string, kind: 'L' | 'P' | 'F') => (a: Arg[]): Val => {
   const v = rows(a[0], name);
   const links = priceLinks(v, rows(a[1], name), kind, cutoff(a[2], name));
-  let level = 100;
-  return single(v.axis, Float64Array.from(links, (l, t) => (t ? (level *= l.link) : 100)), { k: 'index' });
+  // Если за первый период нет ни одной поставки, приравнивать к 100 нечего
+  let level = v.items.some((_, i) => v.y[i * width(v)] > 0) ? 100 : NaN;
+  return single(v.axis, Float64Array.from(links, (l, t) => (t ? (level *= l.link) : level)), { k: 'index' });
 };
 
 const agg = (name: string, f: ReturnType<typeof tally>, unit?: Unit) => (a: Arg[]) => {

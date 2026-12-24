@@ -44,6 +44,11 @@ describe('пропуск не становится числом', () => {
     expect(value('СУММА_ЗА(G)')).toEqual([NaN]);
     expect(value('СУММА_ЗА(G; 2020; 2021)')).toEqual([30]);
   });
+  test('индекс цен не равен 100 за год, о котором ничего не известно', () => {
+    const [v, q] = [byPartner({ CHN: [NaN, 2, 3, 4] }), byPartner({ CHN: [NaN, 1, 1, 1] })];
+    expect([...evaluate(parse('ФИШЕР(V; Q)'), { V: v, Q: q }).y]).toEqual([NaN, NaN, NaN, NaN]);
+    expect(value('ФИШЕР(P; P)')[0]).toBe(100);
+  });
   test('среднее за годы пропуск не считает нулём', () => expect(value('СРЕДНЕЕ_ЗА(G)')).toEqual([15]));
 });
 

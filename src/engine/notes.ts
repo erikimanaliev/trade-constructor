@@ -7,7 +7,7 @@ import { refs, type Node } from './lang';
 import type { Note } from './outcome';
 import type { Sheet, TradeBlock } from './recipe';
 import { BY_CODE, BY_ISO, country, countryLabel, expandCountries, FOCUS } from './refs';
-import { value } from './say';
+import { value, type Broken } from './say';
 import type { SheetRun } from './sheetrun';
 import { show } from './unit';
 
@@ -71,7 +71,7 @@ const silentYears = (x: Input, iso: string) => x.span.filter((y) => x.reporting.
 
 function empty(x: Input): Note[] {
   if (x.run.table.y.some((v) => !Number.isNaN(v))) return [];
-  return [{ level: 'stop', title: 'Посчитать не удалось', text: 'Для выбранных стран и лет нет ни одного числа. Измените период, страну или товар.' }];
+  return [EMPTY];
 }
 
 function missing(x: Input): Note[] {
@@ -154,31 +154,50 @@ async function incomplete(x: Input): Promise<Note[]> {
 /** Сколько приходилось на выпавших партнёров в последний год, когда о них ещё было известно. */
 async function before(x: Input, b: TradeBlock, list: Gap[]): Promise<string | null> {
   const got = await lost(x.store, b, x.run.runs[0]?.id, list);
-  if (!got || got.share < 0.001) return null;
-  return ` В ${got.year} году на ${list.length > 1 ? 'них' : /[ая]$|ь$/.test(countryLabel(list[0].partner)) ? 'неё' : 'него'} приходилось ${show(got.share, { k: 'share' })} ${b.flow === 'x' ? 'экспорта' : 'импорта'}.`;
+  if (!got || got.share < 0.001 || b.partners.length || b.products.length || b.exceptProducts.length || b.exceptPartners.length) return null;
+  return ` В ${got.year} году на ${list.length > 1 ? 'них' : /[ая]$|ь$/.test(countryLabel(list[0].partner)) ? 'неё' : 'него'} приходилось ${show(got.share, { k: 'share' })} ${b.flow === 'x' ? 'экспорта' : b.flow === 'm' ? 'импорта' : 'товарооборота'}.${got.share >= BIG ? ' Поэтому разница с прежними годами показывает пропуск в данных, а не то, как менялась торговля.' : ''}`;
 }
 
-async function lost(store: Store, b: TradeBlock, me: string | undefined, list: Gap[]): Promise<{ year: number; share: number } | null> {
+async function lost(store: Store, b: TradeBlock, me: string | undefined, list: Gap[]): Promise<{ year: number; share: number; by: Map<string, number> } | null> {
   const year = Math.min(...list.flatMap((g) => g.years)) - 1;
   const meta = await readMeta(store);
-  if (!me || year < meta.years[0] || b.products.length || b.exceptProducts.length || b.weight || (b.flow !== 'x' && b.flow !== 'm')) return null;
-  const g = await loadTrade(store, { ...b, by: 'partner', partners: [], exceptPartners: [], weighed: undefined }, { me, years: [year, year] });
+  if (!me || year < meta.years[0]) return null;
+  // Доля считается от оборота, если в расчёте сальдо: у разности двух потоков долей нет
+  const g = await loadTrade(store, { ...b, flow: b.flow === 'balance' ? 'turnover' : b.flow, by: 'partner', weight: undefined, weighed: undefined }, { me, years: [year, year] });
   const all = g.y.reduce((s, v) => s + (v || 0), 0);
-  const gone = g.items.reduce((s, i, n) => s + (list.some((h) => h.partner === i.id) ? g.y[n] || 0 : 0), 0);
-  return all > 0 ? { year, share: gone / all } : null;
+  const names = new Set(list.map((h) => h.partner));
+  const by = new Map(g.items.flatMap((i, n) => (all > 0 && names.has(i.id) ? [[i.id, (g.y[n] || 0) / all] as const] : [])));
+  return all > 0 ? { year, share: [...by.values()].reduce((s, v) => s + v, 0), by } : null;
 }
 
-/** Страны, у которых пропал крупный партнёр: их последние годы нельзя сравнивать с прежними и называть это снижением. */
-export async function cutOff(store: Store, run: SheetRun): Promise<Set<string>> {
-  const b = run.blocks.find((t): t is TradeBlock => t.kind === 'trade' && t.who === 'this');
-  if (!b || run.runs.length < 2) return new Set();
-  const found = await Promise.all(
-    run.runs.map(async (r) => {
-      const list = run.gaps.filter((g) => g.hidden && g.who === r.id);
-      return list.length && ((await lost(store, b, r.id, list))?.share ?? 0) >= 0.1 ? [r.id] : [];
-    }),
-  );
-  return new Set(found.flat());
+/** Ответ, в котором нет ни одного числа. */
+export const EMPTY: Note = { level: 'stop', title: 'Посчитать не удалось', text: 'Для выбранных стран и лет нет ни одного числа. Измените период, страну или товар.' };
+
+/** С такой доли пропавших партнёров итог уже нельзя сравнивать с прежними годами. */
+const BIG = 0.1;
+
+/**
+ * Годы, за которые у страны не виден крупный партнёр: их нельзя сравнивать с остальными и называть разницу снижением.
+ * Ключ это страна расчёта, а если она одна, то пустая строка: в такой таблице страна в строках не подписана.
+ */
+export async function cutOff(store: Store, run: SheetRun): Promise<Broken> {
+  const out: Broken = new Map();
+  // Поток каждого партнёра в деньгах или тоннах от чужих пропусков не меняется, а доли и суммы меняются
+  const plain = run.table.dim === 'partner' && (run.table.unit.k === 'money' || run.table.unit.k === 'tons');
+  const one = run.runs.length === 1;
+  for (const b of run.blocks) {
+    if (b.kind !== 'trade' || b.who === 'world') continue;
+    for (const r of run.runs) {
+      const me = b.who === 'this' ? r.id : b.who;
+      const list = run.gaps.filter((g) => (g.hidden || !plain) && (one || g.who === r.id));
+      const got = list.length ? await lost(store, b, me, list) : null;
+      if (!got || got.share < BIG) continue;
+      const years = out.get(one ? '' : r.id) ?? new Set<string>();
+      for (const g of list) if ((got.by.get(g.partner) ?? 0) >= got.share / 10) g.years.forEach((y) => years.add(String(y)));
+      out.set(one ? '' : r.id, years);
+    }
+  }
+  return out;
 }
 
 /** Одна и та же торговля в BACI по кодам 2012 и 2017 годов может отличаться в разы: CEPII сводит отчёты заново для каждой версии. */

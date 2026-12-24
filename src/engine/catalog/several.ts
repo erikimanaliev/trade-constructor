@@ -1,4 +1,4 @@
-import { sheetNotes } from '../notes';
+import { cutOff, sheetNotes } from '../notes';
 import type { Row } from '../outcome';
 import type { Sheet } from '../recipe';
 import { runSheet } from '../sheet';
@@ -28,6 +28,7 @@ export async function several(store: Store, lines: Line[]): Promise<Special> {
   return {
     table: { axis: { ...runs[0].table.axis, labels }, dim: 'total', rows, y, unit: runs[0].table.unit },
     notes: notes.filter((n) => !seen.has(n.title + n.text) && seen.add(n.title + n.text)),
+    broken: await cutOff(store, runs[0]),
     records: runs.reduce((s, r) => s + r.records, 0),
   };
 }
