@@ -29,8 +29,20 @@
   line-height: 1.5;
 }
 /* Контейнер занимает в картинке 18,1–82,8 % ширины и 20,4–79,3 % высоты: поля вокруг него выносим наружу */
+/* Дорожка до низа первого экрана: по ней контейнер стоит на месте, пока за ним спускается кран */
+.cargo-lane {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-self: stretch;
+  margin-bottom: -72px;
+}
+.cargo-lane::after {
+  content: '';
+  flex: 0 0 72px;
+}
 .cargo {
-  position: relative;
+  position: sticky;
   aspect-ratio: 0.647 / 0.365;
   pointer-events: none;
 }
@@ -69,6 +81,13 @@
     gap: 56px;
     min-height: 0;
     padding-block: 32px 56px;
+  }
+  .cargo-lane {
+    display: block;
+    margin-bottom: 0;
+  }
+  .cargo-lane::after {
+    content: none;
   }
   /* Контейнер появляется под кнопкой, а не поверх текста */
   .cargo-in {

@@ -3,7 +3,7 @@ import { GONE, LAND, slings } from '@/pages/ropes';
 
 const run = (t: number) => {
   const s = slings(1041, -116);
-  s.to(t);
+  s.at(t);
   return s.ropes;
 };
 type Rope = ReturnType<typeof run>[number];
