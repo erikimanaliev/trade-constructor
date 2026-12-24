@@ -8,7 +8,8 @@ import { placebos, rank, synth, type SynthFit } from '../stats/synth';
 import { controlCode } from './code-control';
 import { values, type Frame } from './frame';
 import { isoSet } from './pairs';
-import { inUnits, moreLess, pText, shiftText, sig } from './say';
+import { scaled } from './scale';
+import { dot, inUnits, moreLess, pText, shiftText, sig } from './say';
 import type { TaskOut } from './tasks';
 import { low, termCode, termLabel } from './terms';
 import { variable } from './vars';
@@ -86,8 +87,6 @@ const spreadOf = (v: Float64Array) => {
   const m = v.reduce((s, x) => s + x, 0) / v.length;
   return Math.sqrt(v.reduce((s, x) => s + (x - m) ** 2, 0) / v.length);
 };
-/** Точка в конце, если её там ещё нет: «п. п.» кончается своей */
-const dot = (s: string) => (s.endsWith('.') ? s : `${s}.`);
 const mean = (v: ArrayLike<number>) => Array.from(v).reduce((s, x) => s + x, 0) / v.length;
 
 /** Синтетический контроль: двойник страны из других стран и проверки, что разрыв с ним не случаен. */
@@ -245,17 +244,4 @@ export function control(f: Frame, spec: ModelSpec, progress?: (s: string) => voi
     tables: [{ tab: 'Из кого двойник', title: `Из каких стран собран двойник ${who.g}`, t: T }],
     code: controlCode({ me: who.i, y: termCode('panel', term), year: event.year, shift }),
   };
-}
-
-const STEPS: [number, string][] = [[1e12, 'трлн'], [1e9, 'млрд'], [1e6, 'млн'], [1e3, 'тыс.']];
-
-/** Доллары и людей показываем в тысячах, миллионах или миллиардах, остальное как есть */
-function scaled(v: number[], unit: string | undefined, level: boolean): { v: number[]; div: number; label: string } {
-  const what = unit?.match(/^(тыс\. )?(\$.*|чел\.)$/);
-  if (!level || !what) return { v, div: 1, label: unit ?? '' };
-  const base = what[1] ? 1e3 : 1;
-  const top = Math.max(...v) * base;
-  const [size, word] = STEPS.find(([s]) => top >= 2 * s) ?? [1, ''];
-  const div = size / base;
-  return { v: v.map((a) => a / div), div, label: [word, what[2]].filter(Boolean).join(' ') };
 }

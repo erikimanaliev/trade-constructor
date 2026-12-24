@@ -10,6 +10,7 @@ import { solid } from '../stats/series';
 import { adf, diff, kpss } from '../stats/unitroot';
 import { fitVar, generalized, granger, selectVar, whiteness } from '../stats/var';
 import { spread } from './design';
+import { forecast } from './forecast';
 import { values, type Frame } from './frame';
 import { symbol } from './method';
 import { pText, sayCoef, sig } from './say';
@@ -17,10 +18,10 @@ import { low, sameTerm, termCode, termLabel } from './terms';
 import { oneMonth, variable } from './vars';
 
 /** Проверки месячных рядов: у них нет обычной таблицы регрессии, ответ это тесты, даты и отклики. */
-export type Check = 'unitroot' | 'coint' | 'var' | 'break';
+export type Check = 'unitroot' | 'coint' | 'var' | 'break' | 'forecast';
 
 /** Старые названия задач ведут к той же проверке */
-export const checkOf = (t?: ModelSpec['task']): Check | null => (t === 'unitroot' || t === 'break' ? t : t === 'coint' || t === 'ardl' ? 'coint' : t === 'var' || t === 'granger' ? 'var' : null);
+export const checkOf = (t?: ModelSpec['task']): Check | null => (t === 'unitroot' || t === 'break' || t === 'forecast' ? t : t === 'coint' || t === 'ardl' ? 'coint' : t === 'var' || t === 'granger' ? 'var' : null);
 
 interface Line {
   t: Term;
@@ -87,6 +88,8 @@ export interface TaskOut {
   text: string[];
   refs: string[];
   calc: string;
+  tables?: ModelResult['tables'];
+  code?: ModelResult['code'];
 }
 
 const pEdge = (edge: 'below' | 'above' | null, p: number) => (edge === 'below' ? `p${NBSP}<${NBSP}${fmt(0.01, 2)}` : edge === 'above' ? `p${NBSP}>${NBSP}${fmt(0.1, 1)}` : pText(p));
@@ -456,7 +459,9 @@ export function spurious(f: Frame, spec: ModelSpec, col: ModelSpec['cols'][numbe
 }
 
 export const runCheck = (kind: Check, f: Frame, spec: ModelSpec): { s: Lines; out: TaskOut } => {
-  const s = lines(f, spec);
+  // Прогнозу нужен только сам ряд
+  const s = lines(f, kind === 'forecast' ? { ...spec, cols: [{ ...spec.cols[0], x: [] }] } : spec);
+  if (kind === 'forecast') return { s, out: forecast(f, s, spec) };
   return { s, out: kind === 'unitroot' ? unitroot(f, s) : kind === 'coint' ? coint(f, s) : kind === 'var' ? system(f, s) : breaks(f, s, spec) };
 };
 

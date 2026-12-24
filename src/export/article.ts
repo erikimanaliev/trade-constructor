@@ -168,9 +168,10 @@ function tableGrid(title: string, t: TableResult, view: View): Grid {
 
 function columnsGrid(title: string, c: ColumnsResult): Grid {
   const w = c.cols.length;
+  const own = c.cols.every((x) => x.id !== c.sort); // порядок задан самими строками
   const key = Math.max(0, c.cols.findIndex((x) => x.id === c.sort));
   const value = (i: number) => (Number.isFinite(c.y[i * w + key]) ? c.y[i * w + key] : -Infinity);
-  const top = c.rows.map((_, i) => i).sort((a, b) => value(b) - value(a)).slice(0, ROWS);
+  const top = c.rows.map((_, i) => i).sort((a, b) => (own ? a - b : value(b) - value(a))).slice(0, ROWS);
   const texts = c.texts ?? [];
   const cols = c.cols.map((x, j) => ({ ...writer(top.map((i) => c.y[i * w + j]), x.unit), name: x.label, j }));
   const rows = top.map((i) => [c.rows[i].label, ...cols.map((x) => x.cell(c.y[i * w + x.j])), ...texts.map((x) => x.v[i])]);

@@ -22,6 +22,9 @@ export function times(r: number): string {
   return `${s} ${s.includes(',') ? 'раза' : plural(Math.round(r), 'раз', 'раза', 'раз')}`;
 }
 
+/** Точка в конце, если её там ещё нет: «п. п.» кончается своей */
+export const dot = (s: string) => (s.endsWith('.') ? s : `${s}.`);
+
 export const moreLess = (up: boolean) => (up ? 'больше' : 'меньше');
 
 /** «на 35 %» или «в 2,4 раза» по логарифмическому сдвигу */

@@ -21,7 +21,7 @@ import { compare, process, quantileNotes } from './quantiles';
 import { hinge, hingeNote, main, sayHinge, type Hinge } from './robust';
 import { pText } from './say';
 import { breuschGodfrey } from '../stats/series';
-import { checkOf, runCheck, spurious, type Check } from './tasks';
+import { checkOf, lines, runCheck, spurious, type Check } from './tasks';
 import { low, parts, reach, sameTerm, termLabel } from './terms';
 
 export { VARS, variable } from './vars';
@@ -33,8 +33,8 @@ type Held = { col: number; m: Fitted; h: Hinge };
 const every = (c: ModelColumn): Term[] => [c.y, ...c.x, ...(c.instruments ?? [])];
 
 export async function loadFrame(store: Store, spec: ModelSpec, progress?: Progress): Promise<Frame> {
-  // Синтетическому контролю нужен только сам показатель
-  const terms = spec.task === 'synth' ? [spec.cols[0].y] : spec.cols.flatMap(every);
+  // Синтетическому контролю и прогнозу нужен только сам показатель
+  const terms = spec.task === 'synth' || spec.task === 'forecast' ? [spec.cols[0].y] : spec.cols.flatMap(every);
   const need = new Set(terms.flatMap(parts));
   const back = Math.max(0, ...terms.map(reach));
   if (spec.data === 'pairs') return loadPairs(store, spec, need, back, progress);
@@ -175,13 +175,13 @@ function checked(f: Frame, spec: ModelSpec, kind: Check, progress?: Progress): O
       data: { text: `${capital(span(f))}: ${count(inSample, 'строка', 'строки', 'строк')}, одна строка это месяц` },
       filter: { text: s.lost ? `Не вошло: ${count(s.lost, 'месяц', 'месяца', 'месяцев')} до или после пропуска в рядах` : 'Все строки вошли в расчёт' },
       calc: { text: out.calc },
-      view: { text: out.cols.length ? 'Проверки, график и таблица долгосрочной связи' : 'Проверки и график' },
+      view: { text: kind === 'forecast' ? 'Прогноз, проверка на прошлом и точность' : out.cols.length ? 'Проверки, график и таблица долгосрочной связи' : 'Проверки и график' },
     },
     sources: f.sources,
     method: { formulas: out.formulas, where: out.where, text: [`Наблюдение это один месяц, период с ${monthGen(f.period(s.rows[0]))} по ${f.label(s.rows[s.rows.length - 1])} года, всего ${fmt(s.rows.length, 0)}.`, ...out.text], limits: [], refs: out.refs },
     gaps: [],
     records: f.records,
-    model: { cols: out.cols, tests: out.tests, paths: out.paths, code: { py: '', r: '', stata: '' }, data: dataTable(f, [{ d: { rows: s.rows }, col: spec.cols[0] }]) },
+    model: { cols: out.cols, tests: out.tests, paths: out.paths, ...(out.tables ? { tables: out.tables } : {}), code: out.code ?? { py: '', r: '', stata: '' }, data: dataTable(f, [{ d: { rows: s.rows }, col: kind === 'forecast' ? { ...spec.cols[0], x: [] } : spec.cols[0] }]) },
   };
 }
 
@@ -282,7 +282,7 @@ function dataTable(f: Frame, fits: Parameters<typeof table>[1]): ModelResult['da
 export async function modelCsv(store: Store, spec: ModelSpec, progress?: Progress): Promise<string[]> {
   const f = await loadFrame(store, spec, progress);
   const { design } = await import('./design');
-  const t = table(f, spec.task === 'synth' ? [{ d: { rows: matrix(f, spec).rows }, col: { ...spec.cols[0], x: [] } }] : spec.cols.map((col) => ({ col, d: design(f, col), ...(col.method === 'gmm' ? { gmm: { rows: known(f, col) } } : {}) })));
+  const t = table(f, spec.task === 'forecast' ? [{ d: { rows: lines(f, { ...spec, cols: [{ ...spec.cols[0], x: [] }] }).rows }, col: { ...spec.cols[0], x: [] } }] : spec.task === 'synth' ? [{ d: { rows: matrix(f, spec).rows }, col: { ...spec.cols[0], x: [] } }] : spec.cols.map((col) => ({ col, d: design(f, col), ...(col.method === 'gmm' ? { gmm: { rows: known(f, col) } } : {}) })));
   const out = [[...t.keys.map((k) => k.name), ...t.cols.map((c) => c.name)].join(',') + '\n'];
   const PART = 20_000;
   for (let a = 0; a < t.rows.length; a += PART) {
