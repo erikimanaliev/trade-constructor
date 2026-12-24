@@ -6,7 +6,7 @@ import type { Swap } from '@/engine/swap';
 import { seriesCodes, sourceLines } from '@/export/sources';
 import { PRESET } from '@/presets';
 import type { Point } from '@/ui/charts/common';
-import { useBaci, useReporting, useSources } from '@/ui/data';
+import { useBaci, usePossible, useReporting, useSources } from '@/ui/data';
 import { indicator, type Fault, type Live } from '@/ui/engine';
 import { Explain } from '@/ui/Explain';
 import { Icon } from '@/ui/icons';
@@ -193,19 +193,20 @@ function Sources({ out, recipe }: { out: Outcome; recipe: Recipe }) {
 }
 
 function Trouble({ error, onBack, onSwap, onRetry }: { error: Fault; onBack?(): void; onSwap(s: Swap): void; onRetry(): void }) {
+  const swaps = usePossible()(error.swap);
   return (
     <div className="trouble" role="alert">
       <Icon name="warn" size={28} />
       <h1>{error.title}</h1>
       <p>{error.text}</p>
       <div>
-        {error.swap?.map((s) => (
+        {swaps.map((s) => (
           <button key={s.label} type="button" className="btn btn-main" onClick={() => onSwap(s)}>
             {s.label}
           </button>
         ))}
         {onBack && (
-          <button type="button" className={error.swap?.length ? 'btn btn-soft' : 'btn btn-main'} onClick={onBack}>
+          <button type="button" className={swaps.length ? 'btn btn-soft' : 'btn btn-main'} onClick={onBack}>
             Вернуть как было
           </button>
         )}
