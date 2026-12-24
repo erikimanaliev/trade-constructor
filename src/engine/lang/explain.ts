@@ -1,4 +1,3 @@
-import { en, fnNames } from '@/i18n/t';
 import { width, type Val } from '../data/grid';
 import { eq, frac, id, num, op, paren, row, sub, sum, sup, text, type F } from '../formula';
 import { fmt } from '../format';
@@ -65,7 +64,7 @@ export function explain(n: Node, env: Env, item: string, t: number, memo: Map<No
   const numeric = (x: Node): F => {
     switch (x.t) {
       case 'num':
-        return num(plain(x.v));
+        return num(fmt(x.v, 6));
       case 'str':
         return text(x.v);
       case 'ref':
@@ -131,9 +130,6 @@ function listParts(v: Val, label: string): Part[] {
 const SIGN: Record<string, string> = { '*': '·', '-': '−', '>=': '≥', '<=': '≤', '<>': '≠' };
 const RANK: Record<string, number> = { '+': 1, '-': 1, '*': 2 };
 /** Нужны ли скобки вокруг части формулы внутри действия outer. */
-/** Число из формулы. По-английски у года нет запятой: 2013, а не 2,013. */
-const plain = (v: number) => (en() && Number.isInteger(v) && v >= 1900 && v <= 2100 ? String(v) : fmt(v, 6));
-
 const low = (x: Node, outer: string) => x.t === 'bin' && (RANK[x.op] ?? (x.op === '/' || x.op === '^' ? 3 : 0)) < (RANK[outer] ?? 3);
 
 /** Формула в общем виде, как в статье: A_i / Σ A_i. */
@@ -141,7 +137,7 @@ export function symbolic(n: Node, env: Env): F {
   const s = (x: Node) => symbolic(x, env);
   switch (n.t) {
     case 'num':
-      return num(plain(n.v));
+      return num(fmt(n.v, 6));
     case 'str':
       return text(n.v);
     case 'ref':
@@ -166,7 +162,7 @@ export function symbolic(n: Node, env: Env): F {
       if (n.f === 'МОДУЛЬ') return row(op('|'), s(a), op('|'));
       if (n.f === 'КОРЕНЬ') return sup(paren(s(a)), text('1/2'));
       const args = n.args.flatMap((x, i) => (i ? [op(';'), s(x)] : [s(x)]));
-      return row(text(fnNames(n.f)), paren(...args));
+      return row(text(n.f), paren(...args));
     }
   }
 }

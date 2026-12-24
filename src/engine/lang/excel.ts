@@ -210,7 +210,7 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
         return l.length ? atom(`CORREL(${line(a, l)},${line(b, l)})`) : no();
       }
       case 'ПОГОДАМ':
-        return v.axis.kind === 'month' ? many(b?.t === 'str' && /^(ср|av|me)/i.test(b.v) ? 'AVERAGE' : 'SUM', a, v.axis.labels.filter((l) => l.startsWith(`${at}-`))) : cell(a, at);
+        return v.axis.kind === 'month' ? many(b?.t === 'str' && /^ср/i.test(b.v) ? 'AVERAGE' : 'SUM', a, v.axis.labels.filter((l) => l.startsWith(`${at}-`))) : cell(a, at);
 
       case 'HHI':
         return bin(bin(fold('SUMSQ', a, at, true), '/', squared(a, at)), '*', atom('10000'));

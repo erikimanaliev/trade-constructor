@@ -282,7 +282,7 @@ export const FUNCTIONS: Fn[] = [
   { name: 'ПОГОДАМ', alias: ['TO_YEARS'], group: 'time', sign: 'ПОГОДАМ(A; "сумма")', what: 'Сворачивает месяцы в годы: "сумма" для торговли, "среднее" для курса. Неполные годы остаются пустыми.', min: 1, max: 2, run: (a) => {
     const v = table(a[0], 'ПОГОДАМ');
     if (v.axis.kind !== 'month') return v;
-    const how = typeof a[1] === 'string' && /^(ср|av|me)/i.test(a[1]) ? mean : sum;
+    const how = typeof a[1] === 'string' && /^ср/i.test(a[1]) ? mean : sum;
     const years = [...new Set(v.axis.labels.map((l) => l.slice(0, 4)))];
     const w = width(v);
     const axis = { kind: 'year' as const, labels: years };

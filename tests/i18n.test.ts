@@ -43,6 +43,13 @@ describe('английский текст', () => {
     expect(t('СУММА(A)')).toBe('SUM(A)');
   });
 
+  it('слова внутри формулы понятны на обоих языках', async () => {
+    const { parse, print } = await import('../src/engine/lang/parse');
+    const n = parse('TO_YEARS(A; "average")');
+    expect(n).toMatchObject({ f: 'ПОГОДАМ', args: [{}, { v: 'среднее' }] });
+    expect(print(n)).toMatch(/^TO_YEARS\(A; "\S+"\)$/);
+  });
+
   it('строки из файлов данных: годы меняются, перевод остаётся', () => {
     expect(told('Импорт России, 2031')).toBe('Imports of Russia, 2031');
     expect(toldAll({ a: '3 588,28 млрд $', b: '0,658', c: '2024', d: 'https://x/1,2' })).toEqual({ a: '$3,588.28\u00a0bn', b: '0.658', c: '2024', d: 'https://x/1,2' });
