@@ -3,9 +3,10 @@
     python pipeline/crosscheck/series_fixtures.py tests/fixtures
 
 Пишет series.json (ряды), series_unitroot.json, series_coint.json, series_var.json, series_ardl.json,
-series_misc.json (автокорреляция, фильтры, сдвиги). Ряды: искусственные с фиксированным зерном и настоящие
+series_breaks.json (структурные сдвиги), series_misc.json (автокорреляция, фильтры). Ряды: искусственные с фиксированным зерном и настоящие
 помесячные из data/cbr и data/oil. Там, где готовой функции нет, эталон считается вторым способом прямо здесь.
 """
+import itertools
 import json
 import sys
 import warnings
@@ -15,7 +16,7 @@ import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 from arch.unitroot import DFGLS, PhillipsPerron, ZivotAndrews
-from scipy import stats
+from scipy import integrate, stats
 from scipy.linalg import eigh_tridiagonal
 from scipy.optimize import brentq
 from scipy.special import gammaln
@@ -424,7 +425,121 @@ def misc():
         out["strength"][name] = [max(0, 1 - np.var(r.resid) / np.var(r.resid + r.seasonal)), max(0, 1 - np.var(r.resid) / np.var(r.resid + r.trend))]
     out["sum12"] = pd.Series(S["x"]).rolling(12).sum()
 
-    # Сдвиги
+    out["dist"] = {"chi2": [[x, d, stats.chi2.sf(x, d)] for x, d in ((0.1, 1), (3.84, 1), (25, 12), (300, 250), (80, 9), (0, 3))], "f": [[x, a, b, stats.f.sf(x, a, b)] for x, a, b in ((0.3, 1, 10), (4.5, 3, 140), (2.2, 24, 500), (60, 2, 30), (1, 100, 1))]}
+    return out
+
+
+# --- Структурные сдвиги -----------------------------------------------------------------------------------------
+def argmax_tail(x, xi, phi, right):
+    """P(argmax V > x) справа или P(argmax V < -x) слева: Bai (1997), интеграл от совместной плотности места и высоты максимума."""
+    mu, sd, mu0, sd0 = (xi / 2, np.sqrt(phi), 0.5, 1) if right else (0.5, 1, xi / 2, np.sqrt(phi))
+    f = lambda m, t: 2 * mu / sd**2 * m / (sd * np.sqrt(2 * np.pi) * t**1.5) * np.exp(-((m + mu * t) ** 2) / (2 * sd**2 * t)) * (1 - np.exp(-2 * mu0 * m / sd0**2))
+    return integrate.quad(lambda t: integrate.quad(f, 0, np.inf, args=(t,), epsabs=1e-13, epsrel=1e-11, limit=200)[0], x, np.inf, epsabs=1e-12, epsrel=1e-10, limit=200)[0]
+
+
+def regimes(x, at):
+    """Каждый столбец x размножается по отрезкам, которые начинаются в at."""
+    edge = [0, *at, len(x)]
+    t = np.arange(len(x))
+    return np.column_stack([x[:, j] * ((t >= a) & (t < b)) for a, b in zip(edge, edge[1:]) for j in range(x.shape[1])])
+
+
+def bai_perron(y, x, z, hac, trim=0.15, most=5, brute=2):
+    """Разбиения ищутся перебором всех вариантов, где это посильно, остальные динамическим программированием по матрице сумм квадратов."""
+    n, q = x.shape
+    z = np.empty((n, 0)) if z is None else z
+    p = z.shape[1]
+    h = int(np.floor(trim * n))
+    kw = {"cov_type": "HAC", "cov_kwds": {"maxlags": hac}, "use_t": True} if hac else {}
+    ssr = lambda at: sm.OLS(y, np.column_stack([regimes(x, at), z])).fit().ssr
+    spots = lambda m: (c for c in itertools.combinations(range(h, n - h + 1), m) if all(b - a >= h for a, b in zip(c, c[1:])))
+    parts = [[]]
+    if p == 0:
+        S = np.full((n + 1, n + 1), np.inf)
+        for i in range(n):
+            for j in range(i + h, n + 1):
+                r = np.linalg.lstsq(x[i:j], y[i:j], rcond=None)
+                S[i, j] = ((y[i:j] - x[i:j] @ r[0]) ** 2).sum()
+        memo = {}
+
+        def go(j, m):
+            if m == 0:
+                return S[0, j], ()
+            if (j, m) not in memo:
+                memo[j, m] = min((go(i, m - 1)[0] + S[i, j], (*go(i, m - 1)[1], i)) for i in range(m * h, j - h + 1))
+            return memo[j, m]
+
+        for m in range(1, most + 1):
+            parts.append(list(go(n, m)[1]))
+            if m <= 3:
+                assert parts[m] == list(min(spots(m), key=lambda c: sum(S[a, b] for a, b in zip((0, *c), (*c, n)))))
+    else:
+        Q = np.linalg.qr(z)[0]
+        y0 = y - Q @ (Q.T @ y)
+        for m in range(1, brute + 1):
+            best = None
+            for c in spots(m):
+                D = regimes(x, c)
+                D = D - Q @ (Q.T @ D)
+                v = ((y0 - D @ np.linalg.lstsq(D, y0, rcond=None)[0]) ** 2).sum()
+                if best is None or v < best[0]:
+                    best = v, c
+            parts.append(list(best[1]))
+    out = {"h": h, "parts": [], "wald": [], "steps": []}
+    for m, at in enumerate(parts):
+        v, k = ssr(at), (m + 1) * q + p + m
+        out["parts"].append([at, v, n * (np.log(2 * np.pi * v / n) + 1) + np.log(n) * (k + 1), n * np.log(v / (n - k)) + 0.299 * k * np.log(n) ** 2.1])
+        if m:
+            fit = sm.OLS(y, np.column_stack([regimes(x, at), z])).fit(**kw)
+            R = np.zeros((m * q, (m + 1) * q + p))
+            for i in range(m * q):
+                R[i, i], R[i, i + q] = -1, 1
+            out["wald"].append(float(np.squeeze(fit.f_test(R).fvalue)))
+        if m < len(parts) - 1:
+            edge, top, stay = [0, *at, n], None, []
+            for a, b in zip(edge, edge[1:]):
+                if b - a < 2 * h:
+                    continue
+                for c in range(a + h, b - h + 1):
+                    t = np.arange(a, b) >= c
+                    fit = sm.OLS(y[a:b], np.column_stack([x[a:b], x[a:b] * t[:, None], z[a:b]])).fit(**kw)
+                    f = float(np.squeeze(fit.f_test(np.eye(q, 2 * q + p, q)).fvalue))
+                    if top is None or f > top[0]:
+                        top = f, c
+                stay.append(h / (b - a))
+            out["steps"].append(None if top is None else [top[0], top[1], 1 - np.prod([1 - supf_sf(q * top[0], q, tr) for tr in stay])])
+    return out
+
+
+def date_interval(y, x, z, at, lags, level=0.95):
+    """Интервалы Бая (1997) для дат: у каждого отрезка своя матрица моментов и своя долгосрочная дисперсия."""
+    n, q = x.shape
+    e = sm.OLS(y, regimes(x, at) if z is None else np.column_stack([regimes(x, at), z])).fit()
+    b, u, edge, rows = np.asarray(e.params)[: (len(at) + 1) * q].reshape(-1, q), e.resid, [0, *at, n], []
+
+    def moments(i):
+        s = slice(edge[i], edge[i + 1])
+        g = x[s] * u[s][:, None]
+        W = g.T @ g
+        for l in range(1, lags + 1):
+            c = g[l:].T @ g[:-l]
+            W += (1 - l / (lags + 1)) * (c + c.T)
+        return x[s].T @ x[s] / len(g), W / len(g)
+
+    for i in range(len(at)):
+        d = b[i + 1] - b[i]
+        (Q1, W1), (Q2, W2) = moments(i), moments(i + 1)
+        q1, q2, w1, w2 = d @ Q1 @ d, d @ Q2 @ d, d @ W1 @ d, d @ W2 @ d
+        xi, phi, tail = q2 / q1, w2 / w1, (1 - level) / 2
+        side = lambda right: brentq(lambda v: argmax_tail(v, xi, phi, right) - tail, 1e-6, 400, xtol=1e-7) * w1 / q1**2
+        rows.append([at[i], at[i] - int(np.ceil(side(True))), at[i] + int(np.ceil(side(False))), xi, phi])
+    return rows
+
+
+def breaks_block():
+    out = {}
+    X = sm.add_constant(np.column_stack([S["x1"], S["x2"]]))
+    fit = sm.OLS(S["y"], X).fit()
     n, k = X.shape
     full = lambda at, cols, **kw: sm.OLS(S["y"], np.column_stack([X, X[:, cols] * (np.arange(n) >= at)[:, None]])).fit(**kw)
 
@@ -440,7 +555,7 @@ def misc():
     for cols, kw in (([0, 1, 2], {}), ([0], {}), ([0, 1, 2], robust)):
         path = np.array([f_at(at, cols, **kw)[0] for at in range(lo, hi + 1)])
         q = len(cols)
-        out["supf"].append([cols, bool(kw), lo, path, int(path.argmax()) + lo, float(path.max()), supf_sf(path.max() * q, q)])
+        out["supf"].append([cols, bool(kw), lo, path, int(path.argmax()) + lo, float(path.max()), supf_sf(path.max() * q, q, lo / n)])
     out["supfDist"] = [[c, k_, tr, supf_sf(c, k_, tr)] for c, k_, tr in ((3, 1, 0.15), (8.68, 1, 0.15), (12.16, 1, 0.15), (11.72, 2, 0.15), (14.13, 3, 0.15), (22.65, 5, 0.15), (30, 8, 0.15), (10, 1, 0.05), (18, 4, 0.1), (32.3, 10, 0.15))]
     out["supfCrit"] = [[k_, [brentq(lambda c: supf_sf(c, k_, 0.15, 200) - a, 0.3 * k_, 60 + 6 * k_, xtol=1e-9) / k_ for a in (0.1, 0.05, 0.01)]] for k_ in range(1, 11)]
     rr = diagnostic.recursive_olsresiduals(fit)
@@ -450,7 +565,28 @@ def misc():
     assert np.allclose(r.cusum, out["cusum"]["path"], atol=1e-5)
     t = diagnostic.breaks_cusumolsresid(fit.resid, ddof=k)
     out["cusumOls"] = [t[0], t[1]]
-    out["dist"] = {"chi2": [[x, d, stats.chi2.sf(x, d)] for x, d in ((0.1, 1), (3.84, 1), (25, 12), (300, 250), (80, 9), (0, 3))], "f": [[x, a, b, stats.f.sf(x, a, b)] for x, a, b in ((0.3, 1, 10), (4.5, 3, 140), (2.2, 24, 500), (60, 2, 30), (1, 100, 1))]}
+
+    out["argmax"] = [[x, xi, phi, argmax_tail(x, xi, phi, False), argmax_tail(x, xi, phi, True)] for xi, phi in ((1, 1), (0.5, 1.7), (2.3, 0.6), (1.4, 3)) for x in (0.5, 7.7, 20)]
+    seas = util.seasonal_dummies(12, 178, centered=True)
+    out["nile"] = np.asarray(sm.datasets.nile.load_pandas().data["volume"])
+    out["steps"] = S["x1"] + np.repeat([0, 2.5, -1, 1], [40, 35, 30, 45])
+    out["yoy"] = S["lm"][12:] - S["lm"][:-12]
+    line = np.column_stack([np.ones(178), np.arange(1, 179)])
+    get = lambda name: out.get(name, S.get(name))
+    one = lambda name: np.ones((len(get(name)), 1))
+    out["bp"] = [[y, hac, bai_perron(get(y), x, z, hac)] for y, x, z, hac in (
+        ("nile", one("nile"), None, 0), ("steps", one("steps"), None, 0), ("steps", one("steps"), None, 4), ("y", X, None, 0), ("yoy", one("yoy"), None, 12), ("lm", line, seas, 4),
+    )]
+    # Опубликованный пример strucchange: уровень Нила, один разрыв на 28-м наблюдении (1898 год), интервал с 25-го по 32-е
+    nile = out["bp"][0][2]["parts"]
+    assert [p[0] for p in nile[:5]] == [[], [28], [28, 83], [28, 68, 83], [28, 45, 68, 83]], nile
+    assert np.allclose([p[1] for p in nile[:5]], [2835157, 1597457, 1552924, 1538097, 1507888], atol=1), nile
+    assert [round(p[2]) for p in nile[:5]] == [1318, 1270, 1276, 1285, 1292], nile
+    out["dates"] = [[y, lags, date_interval(get(y), x, z, at, lags)] for y, x, z, at, lags in (
+        ("nile", one("nile"), None, [28], 0), ("steps", one("steps"), None, out["bp"][1][2]["parts"][3][0], 4),
+        ("y", X, None, out["bp"][3][2]["parts"][2][0], 0), ("lm", line, seas, out["bp"][5][2]["parts"][2][0], 4),
+    )]
+    assert out["dates"][0][2][0][:3] == [28, 25, 32], out["dates"][0]
     return out
 
 
@@ -460,4 +596,5 @@ if __name__ == "__main__":
     write("series_coint.json", cointegration())
     write("series_var.json", var_block())
     write("series_ardl.json", ardl_block())
+    write("series_breaks.json", breaks_block())
     write("series_misc.json", misc())
