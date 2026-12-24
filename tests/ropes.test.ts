@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { GONE, LAND, slings } from '@/pages/ropes';
+import { AWAY, follow, rewind } from '@/pages/posterScene';
 
 const run = (t: number) => {
   const s = slings(1041, -116);
@@ -18,4 +19,22 @@ describe('Стропы на главной', () => {
       expect(long(r) / (r.rest * 17)).toBeLessThan(1.03);
     }));
   test('к концу сцены уходят за верхний край', () => run(GONE).forEach((r) => r.nodes.forEach((q) => expect(q.y).toBeLessThan(-300))));
+});
+
+describe('Кран по прокрутке', () => {
+  test('рывок колеса не дёргает груз: скорость ограничена, цель не проскакивает', () => {
+    const at = { p: 0, v: 0 };
+    let last = 0;
+    for (let i = 0; i < 600; i++) {
+      follow(at, AWAY, 1 / 60);
+      expect(at.p - last).toBeLessThan(0.85 / 60 + 1e-9);
+      expect(at.p).toBeLessThanOrEqual(AWAY + 1e-3);
+      last = at.p;
+    }
+    expect(at).toEqual({ p: AWAY, v: 0 });
+  });
+  test('сцена мотается без скачков', () => {
+    for (let p = 0; p < AWAY; p += 0.01) expect(rewind(p) - rewind(p + 0.01)).toBeGreaterThanOrEqual(0);
+    expect(rewind(AWAY)).toBe(0);
+  });
 });
