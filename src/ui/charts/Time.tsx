@@ -222,13 +222,26 @@ export function TimeChart({ title, axis, series, unit, kind, log, marks = NO_MAR
   const root = useRef<SVGGElement>(null);
   const shown = useRef(false);
   useLayoutEffect(() => {
-    if (!w || shown.current || !veil.current) return;
-    shown.current = true;
-    if (calm()) return;
-    const tl = gsap.timeline();
+    if (!w || !veil.current) return;
+    if (shown.current) return veil.current.setAttribute('width', String(w));
+    if (calm()) return void (shown.current = true);
+    const tl = gsap.timeline({ paused: true });
     tl.fromTo(veil.current, { attr: { width: 0 } }, { attr: { width: w }, duration: 1.1, ease: 'power2.inOut' });
     if (root.current) tl.fromTo(root.current.querySelectorAll('[data-late]'), { opacity: 0 }, { opacity: 1, duration: 0.3, stagger: 0.04, clearProps: 'opacity' }, '-=0.25');
-    return () => void tl.progress(1).kill();
+    const play = () => {
+      shown.current = true;
+      tl.play();
+    };
+    // Большой график на главной ждёт, пока до него долистают; остальные рисуются сразу
+    const seen = big ? new IntersectionObserver(([e]) => e.isIntersecting && (play(), seen?.disconnect()), { threshold: 0.3 }) : null;
+    if (seen) seen.observe(box.current!);
+    else play();
+    // Если ширина сменилась раньше показа, следующий запуск начнёт заново
+    return () => {
+      seen?.disconnect();
+      tl.progress(1).kill();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [w]);
 
   const near2 = (px: number, py: number): { t: number; id: string } => {

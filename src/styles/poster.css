@@ -41,7 +41,6 @@
   top: -34.6%;
 }
 .cargo img {
-  position: relative;
   display: block;
   width: 100%;
   height: auto;
@@ -49,6 +48,41 @@
 .cargo .cargo-shadow {
   position: absolute;
   inset: 0;
+  transform-origin: 50% 68%;
+}
+/* Груз качается вокруг крюка, проседает к земле */
+.cargo-rig {
+  position: relative;
+  transform-origin: 49.7% -35.5%;
+}
+.cargo-box {
+  transform-origin: 50% 79.4%;
+}
+.cargo-ropes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: color-mix(in srgb, var(--ink) 80%, var(--paper));
+  stroke-width: 1.5px;
+}
+.cargo-ropes path {
+  vector-effect: non-scaling-stroke;
+}
+.cargo-ropes circle {
+  fill: var(--ink);
+  stroke: none;
+}
+/* Пока сцена не началась и без анимации тросов нет */
+.cargo-ropes g {
+  opacity: 0;
+}
+/* Строки выходят из-под маски: снизу запас на хвосты «р» и «у» */
+.poster .ln-mask {
+  padding-bottom: 0.13em;
+  margin-bottom: -0.13em;
 }
 @media (max-width: 859px) {
   .poster {
@@ -57,6 +91,10 @@
     gap: 56px;
     min-height: 0;
     padding-block: 32px 56px;
+  }
+  /* Контейнер появляется под кнопкой, а не поверх текста */
+  .cargo-in {
+    mask-image: linear-gradient(transparent 7%, #000 20%);
   }
   .cargo {
     width: min(100%, 520px);
