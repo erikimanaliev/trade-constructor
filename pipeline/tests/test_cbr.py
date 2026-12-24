@@ -1,0 +1,227 @@
+"""Ворота для данных Банка России."""
+import copy
+import datetime as dt
+import io
+import unittest
+from unittest import mock
+
+import openpyxl
+
+import cbr
+from common import CheckError, SourceError, month_range
+
+
+def workdays(start: str, end: str, value) -> list[tuple[str, float]]:
+    a, b = dt.date.fromisoformat(start), dt.date.fromisoformat(end)
+    all_days = (a + dt.timedelta(days=n) for n in range((b - a).days + 1))
+    return [(d.isoformat(), value(d)) for d in all_days if d.weekday() < 5]
+
+
+class Daily(unittest.TestCase):
+    """Ряд по дням: дыру легко не заметить, среднее молча возьмёт последнее известное значение."""
+
+    def setUp(self):
+        self.points = workdays("2024-01-01", "2024-03-29", lambda d: 90.0)
+
+    def test_good(self):
+        cbr.solid("курс", self.points, dt.date(2024, 3, 31))
+
+    def test_bad(self):
+        cut = [p for p in self.points if not "2024-02-01" <= p[0] <= "2024-02-20"]
+        for name, points, why in [
+            ("дыра", cut, "между 2024-01-31 и 2024-02-21"),
+            ("обрезан", self.points[:20], "нет ни одного значения"),
+            ("порядок", self.points[::-1], "не по порядку"),
+            ("повтор", self.points + self.points[-1:], "повторяются"),
+            ("пусто", [], "пустой ответ"),
+        ]:
+            with self.subTest(name), self.assertRaisesRegex(CheckError, why):
+                cbr.solid("курс", points, dt.date(2024, 3, 31))
+
+    def test_average(self):
+        """Курс действует до следующего объявления: выходные считаются по пятнице."""
+        points = [("2024-02-29", 100.0), ("2024-03-01", 90.0), ("2024-03-16", 60.0)]
+        self.assertAlmostEqual(cbr.average(points, dt.date(2024, 3, 1), dt.date(2024, 3, 31)), (15 * 90 + 16 * 60) / 31)
+        self.assertIsNone(cbr.average([("2024-03-16", 60.0)], dt.date(2024, 3, 1), dt.date(2024, 3, 31)))
+
+
+class Rates(unittest.TestCase):
+    def setUp(self):
+        self.points = {c: workdays("2011-12-01", "2014-03-31", lambda d: 30 + d.month / 10) for c in cbr.CURRENCIES}
+        self.old = cbr.fx_doc(self.points, "2014-02", None)
+
+    def test_good(self):
+        doc = cbr.fx_doc(self.points, "2014-03", self.old)
+        # 1 и 2 марта 2014 года выходные: действовал курс пятницы, 30,2
+        self.assertEqual((doc["to"], doc["cur"]["USD"]["m"][-1]), ("2014-03", round((2 * 30.2 + 29 * 30.3) / 31, 5)))
+        self.assertEqual(list(doc["cur"]["USD"]["y"]), ["2012", "2013"])
+
+    def test_rewritten_past(self):
+        self.points["CNY"] = [(d, v * 1.01 if d.startswith("2013-05") else v) for d, v in self.points["CNY"]]
+        with self.assertRaisesRegex(CheckError, "курс CNY пересмотрен задним числом: 2013-05"):
+            cbr.fx_doc(self.points, "2014-03", self.old)
+
+    def test_cut(self):
+        self.points["KZT"] = [p for p in self.points["KZT"] if p[0] < "2014-03-01"]
+        with self.assertRaisesRegex(CheckError, "курс KZT: между 2014-02-28 и 2014-03-31"):
+            cbr.fx_doc(self.points, "2014-03", self.old)
+
+    def test_keyrate(self):
+        points = workdays("2013-09-17", "2024-03-29", lambda d: 5.5 if d.year < 2014 else 7.5)
+        old = cbr.keyrate_doc(points, "2024-02", None)
+        doc = cbr.keyrate_doc(points, "2024-03", old)
+        self.assertEqual(doc["steps"], [["2013-09-17", 5.5], ["2014-01-01", 7.5]])
+        self.assertEqual((doc["m"][0], doc["m"][-1], len(doc["m"])), (5.5, 7.5, len(month_range("2013-10", "2024-03"))))
+        for name, bad, why in [
+            ("пусто", [], "в таблице 0 строк"),
+            ("задним числом", [(d, 9.5 if d.startswith("2015-03") else v) for d, v in points], "задним числом: 2015-03"),
+            ("опечатка", [(d, 750 if d == "2023-03-01" else v) for d, v in points], "вне разумных пределов"),
+        ]:
+            with self.subTest(name), self.assertRaisesRegex(CheckError, why):
+                cbr.keyrate_doc(bad, "2024-03", old)
+
+    def test_table(self):
+        html = "<tr>\n<td>16.12.2026</td>\n<td>14,25</td>\n</tr><tr><td>15.12.2026</td>\n<td>14,50</td></tr>"
+        self.assertEqual(cbr.keyrate_points(html), [("2026-12-15", 14.5), ("2026-12-16", 14.25)])
+
+
+SHORT = list(cbr.MONTHS)
+KINDS = {"rub": "в российских рублях", "unf": "в валютах по перечню недружественных", "oth": "в прочих валютах"}
+
+
+def shares(months: list[str]) -> dict:
+    return {r: {"rub": [50.0 + n for n in range(len(months))], "unf": [30.0] * len(months), "oth": [20.0 - n for n in range(len(months))]} for r in ("Всего", "Азия")}
+
+
+def structure(months: list[str], data: dict, sheets=("Экспорт (мес.)", "Импорт (мес.)")) -> bytes:
+    """Файл cur_str_new.xlsx в миниатюре."""
+    book = openpyxl.Workbook()
+    book.remove(book.active)
+    for title in sheets:
+        ws = book.create_sheet(title)
+        ws.append(["Валютная структура"])
+        ws.append([None, None] + [f"{SHORT[int(m[5:]) - 1]}.{m[2:4]}" for m in months])
+        for region, kinds in data.items():
+            for n, (kind, values) in enumerate(kinds.items()):
+                ws.append([region if n == 0 else None, KINDS[kind], *values])
+        ws.append(["Дата последнего обновления: 15 декабря 2026 года."])
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+class Settlement(unittest.TestCase):
+    def setUp(self):
+        self.months = month_range("2024-01", "2024-12")
+        self.data = shares(self.months)
+        self.old, self.released = cbr.settlement_doc(structure(self.months[:-1], shares(self.months[:-1])), None)
+
+    def stops(self, why, months=None, **kw):
+        with self.assertRaisesRegex(CheckError, why):
+            cbr.settlement_doc(structure(months or self.months, self.data, **kw), self.old)
+
+    def test_good(self):
+        doc, released = cbr.settlement_doc(structure(self.months, self.data), self.old)
+        self.assertEqual((released, doc["x"]["to"], doc["m"]["regions"]["Азия"]["rub"][-1]), ("2026-12-15", "2024-12", 61.0))
+
+    def test_sum(self):
+        self.data["Всего"]["rub"][2] += 5
+        self.stops("2024-03: доли дают 105.0%")
+
+    def test_region_lost(self):
+        del self.data["Азия"]
+        self.stops("пропали регионы")
+
+    def test_month_lost(self):
+        self.stops("месяцы идут с пропуском", months=self.months[:3] + self.months[4:])
+
+    def test_shorter(self):
+        self.data = shares(self.months[:8])
+        self.stops("короче прежнего", months=self.months[:8])
+
+    def test_past_changed(self):
+        self.data["Всего"]["rub"][1] += 9
+        self.data["Всего"]["oth"][1] -= 9
+        self.stops("доли за старые месяцы сильно изменились: 2024-02")
+
+    def test_other_sheets(self):
+        self.stops("не нашёл листы", sheets=("Экспорт (мес.)",))
+
+
+class Sheet:
+    def __init__(self, rows):
+        self.rows, self.nrows = rows, len(rows)
+
+    def row_values(self, n):
+        return self.rows[n]
+
+
+class Trade(unittest.TestCase):
+    """Файл trade.xls в миниатюре: 2012–2013 годы, экспорт 40 000, импорт 25 000 в месяц."""
+
+    def setUp(self):
+        blank = [""] * 14
+        self.month = [blank] * 5 + [["", "", "Экспорт товаров", *[""] * 5, "Импорт товаров", *[""] * 5]] + [blank]
+        for y in (2012, 2013):
+            for name in SHORT:
+                self.month.append([float(y), name, 40_000.0, *[""] * 5, 25_000.0, *[""] * 5])
+        self.month.append(["Дата последнего обновления: 11 декабря 2026 года.", *[""] * 13])
+        self.year = [blank] * 7 + [[float(y), 480_000.0, *[""] * 5, 300_000.0, *[""] * 5, 180_000.0] for y in (2012, 2013)]
+        self.old, _ = self.read(None)
+
+    def read(self, old):
+        sheets = {"Ежемесячные": Sheet(self.month), "Годовые": Sheet(self.year)}
+
+        class Book:
+            sheet_by_name = staticmethod(sheets.__getitem__)
+
+        return cbr.trade_doc(Book, old)
+
+    def stops(self, why):
+        with self.assertRaisesRegex(CheckError, why):
+            self.read(self.old)
+
+    def test_good(self):
+        doc, released = self.read(self.old)
+        self.assertEqual((doc["to"], released, doc["y"]["2013"], len(doc["x"])), ("2013-12", "2026-12-11", [480_000.0, 300_000.0], 24))
+
+    def test_header(self):
+        self.month[5] = [""] * 14
+        self.stops("изменилась шапка")
+
+    def test_month_lost(self):
+        del self.month[12]
+        self.stops("месяцы идут с пропуском")
+
+    def test_empty_cell(self):
+        self.month[12] = [*self.month[12][:2], "", *self.month[12][3:]]
+        self.stops("пустые или отрицательные")
+
+    def test_year_differs(self):
+        self.month[12] = [*self.month[12][:2], 60_000.0, *self.month[12][3:]]
+        self.stops("месяцы за 2012 не сходятся с годом")
+
+    def test_past_changed(self):
+        self.old = copy.deepcopy(self.old)
+        self.old["m"][3] = 19_000.0
+        self.stops("импорт за старые месяцы сильно изменился: 2012-04")
+
+    def test_shorter(self):
+        self.old["to"] = "2014-02"
+        self.stops("новый файл кончается на 2013-12")
+
+
+class Page(unittest.TestCase):
+    def test_dates(self):
+        self.assertEqual(cbr.ru_date("Дата последнего обновления: 5 мая 2026 года."), "2026-05-05")
+        self.assertEqual(cbr.ru_date("15.12.2026"), "2026-12-15")
+        with self.assertRaises(SourceError):
+            cbr.ru_date("обновлено недавно")
+
+    def test_link_gone(self):
+        with mock.patch.object(cbr, "fetch", return_value=b'<a href="/x/other.xlsx">'), self.assertRaisesRegex(SourceError, "нет ссылки на файл trade.xls"):
+            cbr.excel("trade.xls")
+
+
+if __name__ == "__main__":
+    unittest.main()

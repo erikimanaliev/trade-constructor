@@ -1,6 +1,7 @@
 name: "Данные: BACI"
 
-# CEPII выпускает новую версию раз в год: 22 января 2026, 30 января 2025
+# CEPII выпускает новую версию раз в год, в конце января: 30 января 2025, 22 января 2026. Две проверки и две запасные.
+# Даты из заметок к выпускам: https://www.cepii.fr/DATA_DOWNLOAD/baci/doc/baci_webpage.html
 on:
   schedule:
     - cron: "17 10 23,31 1 *"
@@ -8,7 +9,11 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: Собрать заново, даже если новой версии нет
+        description: Собрать заново, даже если новой версии нет (нужно, если поменялся pipeline/baci.py)
+        type: boolean
+        default: false
+      accept:
+        description: Принять большие изменения (вы проверили источник, старые числа и правда другие)
         type: boolean
         default: false
 
@@ -25,6 +30,9 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: write
+      issues: write
+    outputs:
+      status: ${{ steps.check.outputs.status }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -36,40 +44,43 @@ jobs:
           cache-dependency-path: pipeline/requirements.txt
       - run: pip install -q -r pipeline/requirements.txt
 
-      - name: Вышла ли новая версия
+      # Два архива по гигабайту, около десяти минут. Нужно 12 ГБ диска и 6 ГБ памяти
+      - name: Скачать, проверить, сравнить с прежним
         id: check
         env:
+          GH_TOKEN: ${{ github.token }}
           FORCE: ${{ inputs.force }}
-        run: |
-          version=$(python pipeline/baci.py --check)
-          echo "Новая версия: ${version:-нет}"
-          if [ -n "$version" ] || [ "$FORCE" = true ]; then echo "build=true" >> "$GITHUB_OUTPUT"; fi
+          ACCEPT: ${{ inputs.accept }}
+        run: python pipeline/update.py baci
 
-      - name: Скачать архивы и нарезать
-        if: steps.check.outputs.build == 'true'
-        run: |
-          df -h / | tail -1
-          free -g | sed -n 2p
-          /usr/bin/time -v python pipeline/baci.py --out build/baci
-          df -h / | tail -1
-          cat build/baci/meta.json
-
-      - name: Положить в релиз
-        if: steps.check.outputs.build == 'true'
+      - name: Положить куски в релиз
+        id: release
+        if: steps.check.outputs.status == 'changed'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(jq -r .version build/baci/meta.json)
-          # Готовый архив никогда не заменяем: на него ссылаются прошлые публикации
+          # Готовый архив никогда не заменяем: на него ссылается то, что уже на сайте
           tag="baci-$version"
           n=1
           while gh release view "$tag" > /dev/null 2>&1; do n=$((n + 1)); tag="baci-$version-$n"; done
           tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf "build/$tag.tar" -C build/baci c f w meta.json
-          gh release create "$tag" "build/$tag.tar" --title "BACI $version, куски для сайта" --notes "Торговля стран мира из базы BACI (CEPII), версия $version, лицензия Etalab Open Licence 2.0: https://www.cepii.fr/CEPII/en/bdd_modele/bdd_modele_item.asp?id=37. Данные нарезаны и сложены скриптом pipeline/baci.py, состав файлов описан в docs/architecture.md. Публикация сайта берёт архив отсюда."
+          gh release create "$tag" "build/$tag.tar" --title "BACI $version, куски для сайта" --notes "Торговля стран мира из базы BACI (CEPII), версия $version, лицензия Etalab Open Licence 2.0: https://www.cepii.fr/CEPII/en/bdd_modele/bdd_modele_item.asp?id=37. Данные нарезаны и сложены скриптом pipeline/baci.py, состав файлов описан в docs/architecture.md. Отсюда архив берёт публикация сайта."
           python pipeline/baci.py --point "build/$tag.tar" --tag "$tag"
-          cat data/baci.json
+          echo "message=BACI: новая сборка $tag" >> "$GITHUB_OUTPUT"
 
-      - name: Записать указатель
-        if: steps.check.outputs.build == 'true'
-        run: |
-          pipeline/commit.sh "BACI: новая сборка $(jq -r .tag data/baci.json)" data/baci.json data/sources.json
+      - name: Записать в репозиторий
+        if: steps.check.outputs.status == 'changed' || steps.check.outputs.status == 'same'
+        env:
+          MESSAGE: ${{ steps.release.outputs.message || steps.check.outputs.summary }}
+        run: pipeline/commit.sh "$MESSAGE" data
+
+  publish:
+    name: Публикация
+    needs: build
+    if: needs.build.outputs.status == 'changed'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy.yml

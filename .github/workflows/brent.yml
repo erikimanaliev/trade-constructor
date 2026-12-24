@@ -1,0 +1,28 @@
+name: "Данные: Нефть Brent"
+
+# Среднее за прошлый месяц EIA выпускает в первый четверг, через неделю иногда уточняет
+on:
+  schedule:
+    - cron: "33 7 10,17 * *"
+  workflow_dispatch:
+    inputs:
+      accept:
+        description: Принять большие изменения (вы проверили источник, старые числа и правда другие)
+        type: boolean
+        default: false
+
+concurrency:
+  group: data-brent
+
+permissions:
+  contents: write
+  issues: write
+  pages: write
+  id-token: write
+
+jobs:
+  update:
+    uses: ./.github/workflows/update.yml
+    with:
+      source: brent
+      accept: ${{ inputs.accept || false }}

@@ -7,14 +7,18 @@ import json
 import os
 import shutil
 import ssl
+import subprocess
 import time
 import urllib.error
 import urllib.request
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
+from schedule import next_check
+
 ROOT = Path(__file__).resolve().parent.parent
 REFS = ROOT / "pipeline" / "refs"
+MANUAL = ROOT / "pipeline" / "manual"
 DATA = ROOT / "data"
 AGENT = "trade-constructor-pipeline/1.0"
 
@@ -114,12 +118,15 @@ def today() -> str:
     return dt.datetime.now(dt.timezone.utc).date().isoformat()
 
 
+PASSPORT = ("version", "released", "checked", "next", "period", "records", "enabled")
+
+
 def update_passport(source: str, **fields) -> None:
-    """Паспорт набора в data/sources.json: период, дата обновления у источника, когда мы проверяли."""
+    """Паспорт набора в data/sources.json: версия или дата выпуска, период, когда проверяли и когда проверим снова."""
     path = DATA / "sources.json"
     doc = read_json(path, {"sources": {}})
-    cur = doc["sources"].setdefault(source, {})
-    cur.update(fields)
+    cur = {"enabled": True, **doc["sources"].get(source, {}), **fields, "checked": today(), "next": next_check(source, today())}
+    doc["sources"][source] = {k: cur[k] for k in PASSPORT if k in cur}
     write_json(path, doc, compact=False)
 
 
@@ -128,7 +135,36 @@ def ensure(cond: bool, message: str) -> None:
         raise CheckError(message)
 
 
+def previous(path: Path):
+    """Прежний файл, с которым сверяем новый. Если человек посмотрел и согласен с большими изменениями, сверки нет."""
+    return None if os.environ.get("ACCEPT") == "true" else read_json(path)
+
+
 def close(new: float, old: float, tol: float) -> bool:
     if old == 0:
         return new == 0
     return abs(new - old) <= abs(old) * tol
+
+
+def moved(old: dict, new: dict, tol: float, floor: float = 0) -> list:
+    """Где прежнее число пропало или изменилось сильнее допуска."""
+    return [k for k, v in old.items() if v is not None and (new.get(k) is None or abs(new[k] - v) > abs(v) * tol + floor)]
+
+
+def month_range(a: str, b: str) -> list[str]:
+    y, m = map(int, a.split("-"))
+    out = []
+    while f"{y}-{m:02d}" <= b:
+        out.append(f"{y}-{m:02d}")
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def gh(*args: str) -> str:
+    """Команда GitHub: релизы и сообщения (issues). Работает только внутри GitHub Actions."""
+    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def money(x: float) -> str:
+    """Число для сообщения человеку: 1 234 567."""
+    return f"{x:,.0f}".replace(",", " ")

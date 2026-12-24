@@ -1,8 +1,9 @@
 """UN Comtrade: свежие месяцы по странам СНГ и цифры обеих сторон для сверки.
 
-Бесплатно публиковать можно не больше 100 тысяч исходных записей, поэтому берём только то, что
-нужно шаблонам, и останавливаемся раньше предела (LIMIT). Источник отключается одним флагом
-в data/sources.json: сайт без него работает, пропадают только свежие месяцы.
+Бесплатно публиковать можно меньше 100 тысяч исходных записей, поэтому берём только то, что нужно
+расчётам, и держимся ниже предела LIMIT: когда записей набирается слишком много, самый старый год
+месячных данных уходит с сайта. Источник отключается одним флагом enabled в data/sources.json:
+сайт без него работает, пропадают только свежие месяцы и сверка сторон.
 
 Ключ не обязателен. Если в GitHub Secrets есть COMTRADE_KEY, скрипт берёт его из окружения.
 """
@@ -13,12 +14,13 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from common import DATA, SourceError, ensure, fetch_json, read_json, today, update_passport, write_json
+from common import DATA, SourceError, ensure, fetch_json, money, month_range, moved, previous, read_json, today, update_passport, write_json
 
 API = "https://comtradeapi.un.org/public/v1"
 KEYED = "https://comtradeapi.un.org/data/v1/get"
 LIMIT = 90_000
-FIRST_MONTH = "2021-01"
+FIRST_MONTH = "2021-01"  # начало месячных рядов, дальше его помнит state.json
+KEEP = 3  # меньше трёх последних лет месячные ряды не режем
 FIRST_YEAR = 2012
 SIDES_FROM = 2019
 
@@ -63,24 +65,10 @@ def query(freq: str, reporters: list[int], period: str, cmd: str, flows: str, pa
     return rows
 
 
-availability_cache: dict[tuple[str, int], dict[str, str]] = {}
-
-
 def availability(freq: str, reporter: int) -> dict[str, str]:
     """Период -> дата последней публикации отчёта."""
     d = call(f"{API}/getDA/C/{freq}/HS?reporterCode={reporter}")
-    got = {str(r["period"]): (r.get("lastReleased") or r.get("firstReleased") or "")[:10] for r in d.get("data") or []}
-    availability_cache[freq, reporter] = got
-    return got
-
-
-def months(a: str, b: str) -> list[str]:
-    y, m = map(int, a.split("-"))
-    out = []
-    while f"{y}-{m:02d}" <= b:
-        out.append(f"{y}-{m:02d}")
-        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
-    return out
+    return {str(r["period"]): (r.get("lastReleased") or r.get("firstReleased") or "")[:10] for r in d.get("data") or []}
 
 
 class Table:
@@ -91,8 +79,8 @@ class Table:
         self.cells: dict[tuple, dict[str, int]] = {}
         old = read_json(path)
         if old:
-            was = old["axis"]
-            self._walk(old["v"], (), was)
+            ensure(set(old["axis"]) <= set(axis), f"Comtrade: в {path.name} пропали периоды {sorted(set(old['axis']) - set(axis))}")
+            self._walk(old["v"], (), old["axis"])
 
     def _walk(self, node, key, was) -> None:
         if isinstance(node, list):
@@ -101,120 +89,183 @@ class Table:
             for k, v in node.items():
                 self._walk(v, key + (k,), was)
 
-    def drop(self, period: str, *prefix: str) -> None:
-        for k, v in self.cells.items():
-            if k[: len(prefix)] == prefix:
-                v.pop(period, None)
+    def drop(self, period: str) -> None:
+        for v in self.cells.values():
+            v.pop(period, None)
+
+    def since(self, first: str) -> None:
+        self.axis = [p for p in self.axis if p >= first]
+        self.cells = {k: {p: x for p, x in v.items() if p >= first} for k, v in self.cells.items()}
 
     def put(self, period: str, value: float | None, *key: str) -> None:
         if value is not None:
             self.cells.setdefault(key, {})[period] = round(value / 1000)
 
-    def save(self, **extra) -> int:
+    def get(self, period: str, *key: str) -> int | None:
+        return self.cells.get(key, {}).get(period)
+
+    def groups(self, period: str, *prefix: str) -> list[int]:
+        """Значения за период по двузначным группам товаров."""
+        return [v[period] for k, v in self.cells.items() if k[:-1] == prefix and k[-1] != "TOTAL" and period in v]
+
+    def count(self) -> int:
+        return sum(len(v) for v in self.cells.values())
+
+    def save(self, **extra) -> bool:
         tree: dict = {}
         for key in sorted(k for k, v in self.cells.items() if v):
             node = tree
             for part in key[:-1]:
                 node = node.setdefault(part, {})
             node[key[-1]] = [self.cells[key].get(p) for p in self.axis]
-        write_json(self.path, {"axis": self.axis, "unit": "тыс. долларов США", **extra, "v": tree})
-        return sum(len(v) for v in self.cells.values())
+        return write_json(self.path, {"axis": self.axis, "unit": "тыс. долларов США", **extra, "v": tree})
 
 
-def monthly(state: dict) -> tuple[int, str, str]:
+def whole(what: str, groups: list[int], total: int | None) -> None:
+    """Группы товаров должны складываться в итог. Если не складываются, ответ пришёл не целиком."""
+    if not groups and total is None:
+        return
+    ensure(bool(groups) and total is not None and abs(sum(groups) - total) <= max(total * 0.005, len(groups)),
+           f"Comtrade: {what}: группы товаров дают {money(sum(groups))} тыс. $, а итог {money(total or 0)}")
+
+
+def steady(what: str, old: dict | None, cells: dict[tuple, dict[str, int]], settled: list[str]) -> None:
+    """Итог торговли страны с миром за давно закрытые периоды не должен заметно меняться."""
+    if not old:
+        return
+    for key, now in cells.items():
+        node = old["v"]
+        for part in key:
+            node = node.get(part, {})
+        if "W" in key and node:
+            bad = moved({p: v for p, v in zip(old["axis"], node) if p in settled}, now, 0.3)
+            ensure(not bad, f"Comtrade: {what} {'/'.join(key)}: итог за старые периоды сильно изменился: {', '.join(bad[:5])}")
+
+
+def monthly(known: dict[str, dict[str, str]], first: str) -> tuple[dict[str, Table], str]:
     """Импорт из Китая и экспорт в Россию по двузначным группам, плюс итоги с миром."""
-    known = state["monthly"]
-    want: dict[str, list[int]] = {}
-    released, last = "", FIRST_MONTH
-    for iso, code in MONTHLY.items():
-        for period, date in availability("M", code).items():
-            ym = f"{period[:4]}-{period[4:]}"
-            if ym < FIRST_MONTH:
-                continue
-            released, last = max(released, date), max(last, ym)
-            if known.get(iso, {}).get(ym) != date:
-                want.setdefault(ym, []).append(code)
-    axis = months(FIRST_MONTH, last)
+    reports = {iso: {f"{p[:4]}-{p[4:]}": d for p, d in availability("M", code).items()} for iso, code in MONTHLY.items()}
+    want: dict[str, list[str]] = {}
+    for iso, dates in reports.items():
+        reports[iso] = dates = {ym: d for ym, d in dates.items() if ym >= first}
+        lost = sorted(set(known.get(iso, {})) - set(dates))
+        if lost:
+            raise SourceError(f"Comtrade: в списке отчётов {iso} нет месяцев, которые уже были: {', '.join(lost[:5])}")
+        for ym, d in dates.items():
+            if known.get(iso, {}).get(ym) != d:
+                want.setdefault(ym, []).append(iso)
+    axis = month_range(first, max(ym for dates in reports.values() for ym in dates))
     tables = {iso: Table(DIR / "monthly" / f"{iso}.json", axis) for iso in MONTHLY}
     print(f"Comtrade, месяцы: обновить {sum(map(len, want.values()))} отчётов за {len(want)} месяцев", flush=True)
-    for ym, codes in sorted(want.items()):
-        p = ym.replace("-", "")
+    for ym, isos in sorted(want.items()):
+        p, codes = ym.replace("-", ""), [MONTHLY[i] for i in isos]
         rows = query("M", codes, p, "AG2", "M", [156]) + query("M", codes, p, "AG2", "X", [643])
         rows += query("M", codes, p, "TOTAL", "M,X", [0, 156, 643])
-        for code in codes:
-            iso = NAME[code]
-            tables[iso].drop(ym)
+        for iso in isos:
+            t = tables[iso]
+            t.drop(ym)
             for r in rows:
-                if r["reporterCode"] == code:
-                    tables[iso].put(ym, r.get("primaryValue"), r["flowCode"].lower(), NAME[r["partnerCode"]], r["cmdCode"])
-    records = 0
+                if NAME.get(r["reporterCode"]) == iso:
+                    t.put(ym, r.get("primaryValue"), r["flowCode"].lower(), NAME[r["partnerCode"]], r["cmdCode"])
+            ensure(t.get(ym, "m", "W", "TOTAL") is not None, f"Comtrade: {iso} отчиталась за {ym}, а итога импорта в ответе нет")
+            whole(f"{iso}, импорт из Китая, {ym}", t.groups(ym, "m", "CHN"), t.get(ym, "m", "CHN", "TOTAL"))
+            whole(f"{iso}, экспорт в Россию, {ym}", t.groups(ym, "x", "RUS"), t.get(ym, "x", "RUS", "TOTAL"))
+            known.setdefault(iso, {})[ym] = reports[iso][ym]
     for iso, t in tables.items():
-        ensure(any(k[:2] == ("m", "W") for k in t.cells), f"Comtrade: у {iso} нет итогов импорта")
-        records += t.save(last=max(p for v in t.cells.values() for p in v))
-    for ym, codes in want.items():
-        for code in codes:
-            known.setdefault(NAME[code], {})[ym] = availability_cache["M", code][ym.replace("-", "")]
-    return records, released, axis[-1]
+        steady(iso, previous(t.path), t.cells, axis[:-12])
+    return tables, max(d for dates in reports.values() for d in dates.values())
 
 
-def annual(state: dict) -> tuple[int, str]:
+def annual(known: dict[str, str]) -> tuple[list[Table], str]:
     """Что по одной и той же торговле говорят обе стороны."""
     codes = list(ALL.values())
     reports = {iso: availability("A", code) for iso, code in ALL.items()}
-    last = max(int(y) for v in reports.values() for y in v)
-    released = max(d for v in reports.values() for d in v.values())
-    axis = [str(y) for y in range(FIRST_YEAR, last + 1)]
+    axis = [str(y) for y in range(FIRST_YEAR, max(int(y) for v in reports.values() for y in v) + 1)]
     totals = Table(DIR / "annual.json", axis)
     sides = Table(DIR / "sides.json", [y for y in axis if int(y) >= SIDES_FROM])
     for y in axis:
         stamp = "|".join(f"{i}:{reports[i].get(y, '')}" for i in ALL)
-        if state["annual"].get(y) == stamp:
+        if known.get(y) == stamp:
             continue
-        here = [c for i, c in ALL.items() if y in reports[i]]
+        here = [i for i in ALL if y in reports[i]]
+        gone = [i for i, d in (part.split(":") for part in known.get(y, "").split("|") if part) if d and i not in here]
+        if gone:
+            raise SourceError(f"Comtrade: в списке отчётов за {y} год нет стран, которые уже были: {', '.join(gone)}")
         rows = []
         for k in range(0, len(here), 4):
-            rows += query("A", here[k : k + 4], y, "TOTAL", "M,X", [0] + codes)
+            rows += query("A", [ALL[i] for i in here[k : k + 4]], y, "TOTAL", "M,X", [0] + codes)
         totals.drop(y)
         for r in rows:
             totals.put(y, r.get("primaryValue"), NAME[r["reporterCode"]], r["flowCode"].lower(), NAME[r["partnerCode"]])
+        for i in here:
+            ensure(totals.get(y, i, "m", "W") is not None, f"Comtrade: {i} отчиталась за {y} год, а итога импорта в ответе нет")
         if int(y) >= SIDES_FROM:
             others, got = [c for c in codes if c != 156], []
-            if 156 in here:  # Китай об экспорте в страну
+            if "CHN" in here:  # Китай об экспорте в страну
                 for k in range(0, len(others), 4):
                     got += query("A", [156], y, "AG2", "X", others[k : k + 4])
-            mine = [c for c in here if c != 156]
+            mine = [ALL[i] for i in here if i != "CHN"]
             for k in range(0, len(mine), 4):  # страна об импорте из Китая и об экспорте в Россию
                 got += query("A", mine[k : k + 4], y, "AG2", "M", [156])
                 got += query("A", mine[k : k + 4], y, "AG2", "X", [643])
             sides.drop(y)
             for r in got:
                 sides.put(y, r.get("primaryValue"), NAME[r["reporterCode"]], r["flowCode"].lower(), NAME[r["partnerCode"]], r["cmdCode"])
-        state["annual"][y] = stamp
-    return totals.save() + sides.save(), released
+            pairs = [("CHN", "x", i) for i in ALL if i != "CHN" and "CHN" in here] + [(i, f, p) for i in here if i != "CHN" for f, p in (("m", "CHN"), ("x", "RUS")) if i != p]
+            for who, flow, partner in pairs:
+                whole(f"{who}/{flow}/{partner}, {y} год", sides.groups(y, who, flow, partner), totals.get(y, who, flow, partner))
+        known[y] = stamp
+    steady("годы,", previous(totals.path), totals.cells, axis[:-2])
+    return [totals, sides], max(d for v in reports.values() for d in v.values())
 
 
-def reporting() -> None:
+def reporting() -> dict[str, list[int]]:
     """Какие страны мира сами отчитались за год. Нужно, чтобы отличать ноль от пропуска."""
     years: dict[str, list[int]] = {}
     for y in range(FIRST_YEAR, int(today()[:4])):
         d = call(f"{API}/getDA/C/A/HS?period={y}")
         years[str(y)] = sorted({int(r["reporterCode"]) for r in d.get("data") or []})
-    ensure(all(len(years[str(y)]) > 120 for y in range(FIRST_YEAR, int(today()[:4]) - 2)), "Comtrade: отчитавшихся стран подозрительно мало")
-    write_json(DATA / "refs" / "reporting.json", {"years": years})
+    old = previous(DATA / "refs" / "reporting.json")
+    for y, have in years.items():
+        ensure(int(y) > int(today()[:4]) - 3 or len(have) > 120, f"Comtrade: за {y} год отчиталось только {len(have)} стран")
+        was = set(old["years"].get(y, [])) if old else set()
+        ensure(len(was - set(have)) <= 5, f"Comtrade: из списка отчитавшихся за {y} год пропало {len(was - set(have))} стран")
     print("Comtrade, отчитались:", {y: len(v) for y, v in years.items()}, flush=True)
+    return years
 
 
-def main() -> None:
+def within_limit(months: dict[str, Table], yearly: list[Table]) -> int:
+    """Сколько записей публикуем. Лишние старые годы убираем из месячных рядов, а если и это не помогло, останавливаемся."""
+
+    def total() -> int:
+        return sum(t.count() for t in [*months.values(), *yearly])
+
+    years = sorted({p[:4] for p in next(iter(months.values())).axis})
+    for start in years[1 : len(years) - KEEP + 1]:
+        if total() >= LIMIT:
+            for t in months.values():
+                t.since(f"{start}-01")
+    ensure(total() < LIMIT, f"Comtrade: набралось {money(total())} записей, а наш предел {money(LIMIT)}: бесплатно публиковать можно меньше 100 000")
+    return total()
+
+
+def update() -> bool:
     state = read_json(DIR / "state.json", {"monthly": {}, "annual": {}})
-    reporting()
-    n1, rel1, last = monthly(state)
-    n2, rel2 = annual(state)
-    total = n1 + n2
-    ensure(total < LIMIT, f"Comtrade: {total} записей, это больше нашего предела {LIMIT}")
+    years = reporting()
+    months, rel1 = monthly(state["monthly"], state.get("from", FIRST_MONTH))
+    yearly, rel2 = annual(state["annual"])
+    records = within_limit(months, yearly)
+
+    changed = [t.save(last=max(state["monthly"][iso])) for iso, t in months.items()] + [t.save() for t in yearly]
+    changed.append(write_json(DATA / "refs" / "reporting.json", {"years": years}))
+    axis = next(iter(months.values())).axis
+    state["from"] = axis[0]
+    state["monthly"] = {iso: {ym: d for ym, d in known.items() if ym >= axis[0]} for iso, known in state["monthly"].items()}
     write_json(DIR / "state.json", state)
-    update_passport("comtrade", released=max(rel1, rel2), checked=today(), period=[FIRST_MONTH, last], records=total)
-    print(f"Comtrade: {total} записей из разрешённых 100 000, месяцы по {last}, последнее обновление {max(rel1, rel2)}")
+    update_passport("comtrade", released=max(rel1, rel2), period=[axis[0], axis[-1]], records=records)
+    print(f"Comtrade: {money(records)} записей из разрешённых 100 000, месяцы {axis[0]}…{axis[-1]}, последнее обновление {max(rel1, rel2)}")
+    return any(changed)
 
 
 if __name__ == "__main__":
-    main()
+    update()

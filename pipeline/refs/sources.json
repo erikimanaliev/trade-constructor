@@ -1,90 +1,42 @@
 {
  "baci": {
   "name": "BACI, CEPII",
-  "what": "Годовая торговля товарами между всеми странами, шесть знаков ГС 2012",
   "url": "https://www.cepii.fr/CEPII/en/bdd_modele/bdd_modele_item.asp?id=37",
-  "licence": "Etalab Open Licence 2.0: можно использовать и публиковать со ссылкой на источник",
-  "licenceUrl": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
-  "cite": "Gaulier G., Zignago S. BACI: International Trade Database at the Product-Level. The 1994–2007 Version. CEPII Working Paper 2010-23.",
-  "workflow": "data-baci.yml",
-  "checks": ["01-23", "01-31", "02-05", "02-15"],
-  "manual": "Скачайте со страницы источника два архива: BACI_HS12_V{версия}.zip и BACI_HS17_V{версия}.zip. В репозитории откройте Releases → Draft a new release, поставьте тег manual-baci, приложите оба архива и опубликуйте. Потом запустите проверку ещё раз: скрипт сам возьмёт архивы оттуда."
+  "manual": "Скачайте со страницы источника два архива новой версии: BACI_HS12_V….zip и BACI_HS17_V….zip. В репозитории откройте Releases → Draft a new release, поставьте тег manual-baci, приложите оба архива, не меняя имён, и опубликуйте. Потом запустите проверку ещё раз: скрипт возьмёт архивы оттуда."
  },
  "wb": {
   "name": "Всемирный банк",
-  "what": "ВВП, население, цены, тарифы, инвестиции, качество управления по странам",
   "url": "https://datatopics.worldbank.org/world-development-indicators/",
-  "licence": "CC BY 4.0: можно использовать и публиковать со ссылкой на источник",
-  "licenceUrl": "https://www.worldbank.org/en/about/legal/terms-of-use-for-datasets",
-  "cite": "World Bank. World Development Indicators; Worldwide Governance Indicators.",
-  "workflow": "data-worldbank.yml",
-  "checks": ["01-29", "02-05", "04-09", "04-16", "07-02", "07-09", "10-08", "10-15", "12-17", "12-22"],
-  "manual": "Скачивать руками ничего не нужно: банк отдаёт показатели только через программный интерфейс, и обычно он оживает за день. Проверка повторится сама."
+  "manual": "Скачивать руками ничего не нужно: показатели приходят только через программный интерфейс банка, и обычно он оживает за день."
  },
  "comtrade": {
   "name": "UN Comtrade",
-  "what": "Свежие месяцы по странам СНГ и цифры обеих сторон для сверки",
   "url": "https://comtradeplus.un.org/",
-  "licence": "Бесплатно можно публиковать меньше 100 000 исходных записей и только в открытой бесплатной аналитике, со ссылкой на UN Comtrade",
-  "licenceUrl": "https://uncomtrade.org/docs/policy-on-use-and-re-dissemination/",
-  "cite": "Source: UN Comtrade.",
-  "workflow": "data-comtrade.yml",
-  "checks": ["24", "03"],
-  "manual": "Скачивать руками ничего не нужно. Если ошибка повторяется, заведите бесплатный ключ на comtradedeveloper.un.org и положите его в Settings → Secrets and variables → Actions под именем COMTRADE_KEY: с ключом у сервиса выше лимиты. В чат ключ не присылайте."
+  "manual": "Скачивать руками ничего не нужно. Если ошибка повторяется, заведите бесплатный ключ на comtradedeveloper.un.org и положите его в Settings → Secrets and variables → Actions под именем COMTRADE_KEY: с ключом лимиты выше. Больше никуда ключ не вставляйте, даже в чат."
  },
  "cbr-rates": {
   "name": "Банк России: курсы и ключевая ставка",
-  "what": "Средние курсы 12 валют к рублю и ключевая ставка по месяцам",
   "url": "https://www.cbr.ru/currency_base/dynamics/",
-  "licence": "Можно воспроизводить со ссылкой на сайт Банка России; продавать сами данные нельзя",
-  "licenceUrl": "https://www.cbr.ru/about/",
-  "cite": "Банк России, cbr.ru.",
-  "workflow": "data-cbr-rates.yml",
-  "checks": ["02", "05"],
-  "manual": "Скачивать руками ничего не нужно: курсы берутся по дням за все годы. Если сайт Банка России долго не пускает серверы GitHub, напишите Claude: загрузку можно перенести."
+  "manual": "Скачивать руками ничего не нужно: курсы берутся по дням за все годы сразу, пропущенный месяц доберётся при следующей проверке."
  },
  "cbr-settlement": {
   "name": "Банк России: валюта расчётов",
-  "what": "Доли рубля и других валют в оплате экспорта и импорта России",
   "url": "https://www.cbr.ru/statistics/macro_itm/external_sector/etg/",
-  "licence": "Можно воспроизводить со ссылкой на сайт Банка России; продавать сами данные нельзя",
-  "licenceUrl": "https://www.cbr.ru/about/",
-  "cite": "Банк России, cbr.ru.",
-  "workflow": "data-cbr-settlement.yml",
-  "checks": ["01-23", "01-27", "02-16", "02-20", "03-18", "03-22", "04-15", "04-19", "05-20", "05-24", "06-16", "06-20", "07-16", "07-20", "08-17", "08-21", "09-15", "09-19", "10-16", "10-20", "11-16", "11-20", "12-16", "12-20"],
-  "manual": "Скачайте файл cur_str_new.xlsx («Валютная структура расчетов за поставки товаров и оказание услуг») со страницы источника. В репозитории откройте папку manual, нажмите Add file → Upload files, перетащите файл, не меняя имени, и сохраните. Потом запустите проверку ещё раз."
+  "manual": "Скачайте со страницы источника файл cur_str_new.xlsx («Валютная структура расчетов за поставки товаров и оказание услуг»). В репозитории откройте папку pipeline/manual, нажмите Add file → Upload files, перетащите файл, не меняя имени, и сохраните кнопкой Commit changes. Потом запустите проверку ещё раз."
  },
  "cbr-trade": {
   "name": "Банк России: экспорт и импорт товаров",
-  "what": "Внешняя торговля России товарами по месяцам, методология платёжного баланса",
   "url": "https://www.cbr.ru/statistics/macro_itm/external_sector/etg/",
-  "licence": "Можно воспроизводить со ссылкой на сайт Банка России; продавать сами данные нельзя",
-  "licenceUrl": "https://www.cbr.ru/about/",
-  "cite": "Банк России, cbr.ru.",
-  "workflow": "data-cbr-trade.yml",
-  "checks": ["01-23", "01-27", "02-12", "02-16", "03-16", "03-20", "04-13", "04-17", "05-18", "05-22", "06-12", "06-16", "07-13", "07-17", "08-13", "08-17", "09-13", "09-17", "10-13", "10-17", "11-13", "11-17", "12-13", "12-17"],
-  "manual": "Скачайте файл trade.xls («Внешняя торговля Российской Федерации товарами») со страницы источника. В репозитории откройте папку manual, нажмите Add file → Upload files, перетащите файл, не меняя имени, и сохраните. Потом запустите проверку ещё раз."
+  "manual": "Скачайте со страницы источника файл trade.xls («Внешняя торговля Российской Федерации товарами»). В репозитории откройте папку pipeline/manual, нажмите Add file → Upload files, перетащите файл, не меняя имени, и сохраните кнопкой Commit changes. Потом запустите проверку ещё раз."
  },
  "brent": {
   "name": "Нефть Brent, EIA",
-  "what": "Средняя цена барреля Brent по месяцам",
   "url": "https://github.com/datasets/oil-prices",
-  "licence": "Данные EIA в общественном достоянии, набор под ODC-PDDL",
-  "licenceUrl": "https://opendatacommons.org/licenses/pddl/",
-  "cite": "U.S. Energy Information Administration, Europe Brent Spot Price FOB.",
-  "workflow": "data-brent.yml",
-  "checks": ["10", "17"],
-  "manual": "Скачивать руками ничего не нужно: файл лежит на GitHub, проверка повторится сама."
+  "manual": "Скачивать руками ничего не нужно: цены берутся за все годы сразу, пропущенный месяц доберётся при следующей проверке."
  },
  "gravity": {
   "name": "CEPII Gravity",
-  "what": "Расстояния, границы, языки, история, торговые соглашения по парам стран",
   "url": "https://www.cepii.fr/CEPII/en/bdd_modele/bdd_modele_item.asp?id=8",
-  "licence": "Etalab Open Licence 2.0: можно использовать и публиковать со ссылкой на источник",
-  "licenceUrl": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
-  "cite": "Conte M., Cotterlaz P., Mayer T. The CEPII Gravity Database. CEPII Working Paper 2022-05.",
-  "workflow": "data-gravity.yml",
-  "checks": ["01-20", "02-20"],
-  "manual": "Скачивать руками ничего не нужно: расстояния и языки не устаревают, сайт спокойно живёт на версии 2022 года."
+  "manual": "Делать ничего не нужно: расстояния, границы и языки не устаревают, сайт спокойно живёт на версии 2022 года."
  }
 }

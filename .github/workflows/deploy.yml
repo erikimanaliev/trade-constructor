@@ -12,12 +12,29 @@ concurrency:
   group: pages
 
 jobs:
+  loaders:
+    name: Проверки загрузчиков
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Обновление данных вызывает публикацию после своего коммита, поэтому берём свежий main, а не коммит запуска
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+      - run: pip install -q -r pipeline/requirements.txt
+      - run: python -m unittest discover tests
+        working-directory: pipeline
+
   build:
-    name: Проверить и собрать
+    name: Собрать
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      # Обновление данных вызывает публикацию после своего коммита, поэтому берём свежий main, а не коммит запуска
       - uses: actions/checkout@v7
         with:
           ref: main
@@ -59,6 +76,9 @@ jobs:
         run: |
           cp -r data dist/data
           mv .baci dist/data/baci
+          python3 pipeline/schedule.py dist/data/sources.json
+          # Отключённый источник на сайт не попадает совсем
+          if [ "$(jq .sources.comtrade.enabled data/sources.json)" = false ]; then rm -r dist/data/comtrade; fi
           for f in index.html data/refs/countries.json data/sources.json data/baci/meta.json; do
             test -s "dist/$f" || { echo "::error::В сборке нет файла $f"; exit 1; }
           done
@@ -70,7 +90,7 @@ jobs:
 
   deploy:
     name: Опубликовать
-    needs: build
+    needs: [loaders, build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

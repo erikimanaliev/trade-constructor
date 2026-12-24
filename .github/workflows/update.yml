@@ -1,0 +1,67 @@
+name: Обновление данных (общая часть)
+
+# Одна проверка источника: скачать, сверить с прежним, записать в репозиторий, опубликовать.
+# Запускают её файлы источников (cbr-rates.yml, wb.yml и другие), там же лежит расписание.
+on:
+  workflow_call:
+    inputs:
+      source:
+        type: string
+        required: true
+      accept:
+        type: boolean
+        default: false
+    secrets:
+      COMTRADE_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Скачать и проверить
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      issues: write
+    outputs:
+      status: ${{ steps.check.outputs.status }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+      - run: pip install -q -r pipeline/requirements.txt
+
+      - name: Скачать, проверить, сравнить с прежним
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMTRADE_KEY: ${{ secrets.COMTRADE_KEY }}
+          ACCEPT: ${{ inputs.accept }}
+          SOURCE: ${{ inputs.source }}
+        run: python pipeline/update.py "$SOURCE"
+
+      # Если что-то не так, сюда не доходим: в репозитории и на сайте остаются прежние файлы
+      - name: Записать в репозиторий
+        if: steps.check.outputs.status == 'changed' || steps.check.outputs.status == 'same'
+        env:
+          MESSAGE: ${{ steps.check.outputs.summary }}
+        run: pipeline/commit.sh "$MESSAGE" data pipeline/manual
+
+  # Коммит бота сам по себе ничего не запускает, поэтому публикацию вызываем явно. Если нового нет, публиковать нечего
+  publish:
+    name: Публикация
+    needs: check
+    if: needs.check.outputs.status == 'changed'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy.yml

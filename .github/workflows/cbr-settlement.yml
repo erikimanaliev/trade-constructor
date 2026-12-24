@@ -1,0 +1,32 @@
+name: "Данные: Банк России, валюта расчётов"
+
+# Дни взяты из календаря Банка России на 2027 год, проверка на следующий день после выпуска и ещё одна через четыре дня.
+# Календарь: https://www.cbr.ru/statistics/indcalendar/
+on:
+  schedule:
+    - cron: "23 8 23,27 1 *"
+    - cron: "23 8 18,22 3,8 *"
+    - cron: "23 8 20,24 5 *"
+    - cron: "23 8 16,20 2,4,6,7,9-12 *"
+  workflow_dispatch:
+    inputs:
+      accept:
+        description: Принять большие изменения (вы проверили источник, старые числа и правда другие)
+        type: boolean
+        default: false
+
+concurrency:
+  group: data-cbr-settlement
+
+permissions:
+  contents: write
+  issues: write
+  pages: write
+  id-token: write
+
+jobs:
+  update:
+    uses: ./.github/workflows/update.yml
+    with:
+      source: cbr-settlement
+      accept: ${{ inputs.accept || false }}

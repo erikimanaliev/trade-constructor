@@ -1,0 +1,113 @@
+"""UN Comtrade: лимит лицензии не превышается, неполные ответы не проходят."""
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import comtrade
+from common import DATA, CheckError, SourceError, month_range, read_json
+from comtrade import Table
+
+
+def table(folder: str, months: list[str], per_month: int) -> Table:
+    t = Table(Path(folder) / "KAZ.json", months)
+    for m in months:
+        for n in range(per_month):
+            t.put(m, 5_000, "m", "CHN", f"{n:02d}")
+    return t
+
+
+class Limit(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.months = month_range("2021-01", "2026-10")  # 70 месяцев
+
+    def fit(self, limit: int, per_month=10, yearly=100) -> tuple[int, str]:
+        t = table(self.tmp.name, self.months, per_month)
+        y = table(self.tmp.name, ["2024"], yearly)
+        with mock.patch.object(comtrade, "LIMIT", limit):
+            return comtrade.within_limit({"KAZ": t}, [y]), t.axis[0]
+
+    def test_fits(self):
+        self.assertEqual(self.fit(1000), (800, "2021-01"))
+
+    def test_old_years_go(self):
+        self.assertEqual(self.fit(800), (680, "2022-01"))  # ровно предел уже нельзя: нужно строго меньше
+        self.assertEqual(self.fit(500), (440, "2024-01"))
+
+    def test_stops(self):
+        with self.assertRaisesRegex(CheckError, "набралось 440 записей, а наш предел 440"):
+            self.fit(440)
+
+    def test_limit_is_below_licence(self):
+        self.assertLess(comtrade.LIMIT, 100_000)
+
+    def test_published_files(self):
+        """Считаем числа в самих файлах, которые уходят на сайт."""
+        def count(node) -> int:
+            return sum(map(count, node.values())) if isinstance(node, dict) else sum(v is not None for v in node)
+
+        folder = DATA / "comtrade"
+        files = [*(folder / "monthly").glob("*.json"), folder / "annual.json", folder / "sides.json"]
+        records = sum(count(read_json(f)["v"]) for f in files)
+        self.assertLess(records, 100_000)
+        self.assertEqual(records, read_json(DATA / "sources.json")["sources"]["comtrade"]["records"])
+
+
+class Gate(unittest.TestCase):
+    def test_whole(self):
+        comtrade.whole("KAZ", [40, 60], 100)
+        comtrade.whole("KAZ", [], None)
+        for groups, total in (([40, 50], 100), ([], 100), ([40, 60], None)):
+            with self.subTest(groups=groups, total=total), self.assertRaisesRegex(CheckError, "группы товаров дают"):
+                comtrade.whole("KAZ", groups, total)
+
+    def test_steady(self):
+        old = {"axis": ["2021", "2022", "2023"], "v": {"m": {"W": {"TOTAL": [100, 100, 100]}, "CHN": {"87": [10, 10, 10]}}}}
+        good = {("m", "W", "TOTAL"): {"2021": 110, "2022": 90, "2023": 500}, ("m", "CHN", "87"): {"2021": 90}}
+        comtrade.steady("KAZ", old, good, ["2021", "2022"])  # 2023 ещё уточняют, а группы товаров меняются сильнее итога
+        comtrade.steady("KAZ", None, good, ["2021", "2022"])
+        with self.assertRaisesRegex(CheckError, "итог за старые периоды сильно изменился: 2021, 2022"):
+            comtrade.steady("KAZ", old, {("m", "W", "TOTAL"): {"2021": 10}}, ["2021", "2022"])
+
+
+class Monthly(unittest.TestCase):
+    """Поддельный сервис: одна страна, три месяца."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dates = {"202401": "2024-03-01", "202402": "2024-04-01", "202403": "2024-05-01"}
+        self.cut = ""
+        self.asked: list[str] = []
+        for p in (mock.patch.object(comtrade, "MONTHLY", {"KAZ": 398}), mock.patch.object(comtrade, "DIR", Path(self.tmp.name)),
+                  mock.patch.object(comtrade, "availability", lambda freq, code: self.dates), mock.patch.object(comtrade, "query", self.query)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def query(self, freq, reporters, period, cmd, flows, partners):
+        self.asked.append(period)
+        cells = [("84", 600_000), ("87", 400_000)] if cmd == "AG2" else [("TOTAL", 1_000_000)]
+        if cmd == "AG2" and period == self.cut:
+            cells = cells[:1]
+        return [{"reporterCode": 398, "partnerCode": p, "flowCode": f, "cmdCode": c, "primaryValue": v} for f in flows.split(",") for p in partners for c, v in cells]
+
+    def test_only_new_reports(self):
+        tables, last = comtrade.monthly({"KAZ": {"2024-01": "2024-03-01", "2024-02": "раньше"}}, "2024-01")
+        self.assertEqual((set(self.asked), last), ({"202402", "202403"}, "2024-05-01"))
+        self.assertEqual(tables["KAZ"].cells[("m", "CHN", "87")], {"2024-02": 400, "2024-03": 400})
+
+    def test_cut_answer(self):
+        self.cut = "202403"
+        with self.assertRaisesRegex(CheckError, "импорт из Китая, 2024-03: группы товаров дают 600"):
+            comtrade.monthly({}, "2024-01")
+
+    def test_reports_vanished(self):
+        del self.dates["202402"]
+        with self.assertRaisesRegex(SourceError, "нет месяцев, которые уже были: 2024-02"):
+            comtrade.monthly({"KAZ": {"2024-01": "2024-03-01", "2024-02": "2024-04-01"}}, "2024-01")
+
+
+if __name__ == "__main__":
+    unittest.main()

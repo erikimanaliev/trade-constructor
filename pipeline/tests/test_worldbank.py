@@ -1,0 +1,90 @@
+"""Ворота Всемирного банка: сломанный ответ не проходит, обычный пересмотр проходит."""
+import copy
+import unittest
+
+from common import CheckError
+from worldbank import check, parse
+
+FOCUS = ["KAZ", "RUS"]
+YEARS = range(2010, 2025)
+CODES = FOCUS + [f"C{n:02d}" for n in range(48)]
+
+
+def data() -> dict:
+    return {iso: {y: 1000.0 + 10 * n + y - 2000 for y in YEARS} for n, iso in enumerate(CODES)}
+
+
+def file(got: dict) -> dict:
+    return {"from": YEARS[0], "to": YEARS[-1], "v": {iso: [v.get(y) for y in YEARS] for iso, v in got.items()}}
+
+
+class Gate(unittest.TestCase):
+    def setUp(self):
+        self.new = data()
+        self.old = file(data())
+
+    def check(self, need=40, ind="SP.POP.TOTL"):
+        check(ind, need, self.new, self.old, FOCUS)
+
+    def stops(self, why, **kw):
+        with self.assertRaisesRegex(CheckError, why):
+            self.check(**kw)
+
+    def test_same_and_first_time(self):
+        self.check()
+        check("SP.POP.TOTL", 40, self.new, None, FOCUS)
+
+    def test_new_year_and_usual_revision(self):
+        for iso in CODES:
+            self.new[iso][2025] = 1.0
+        for iso in CODES[2:7]:  # каждая десятая страна пересчитала весь ряд
+            self.new[iso] = {y: v * 1.3 for y, v in self.new[iso].items()}
+        self.check()
+
+    def test_empty(self):
+        self.new = {}
+        self.stops("только по 0 странам")
+
+    def test_lost_our_country(self):
+        del self.new["KAZ"]
+        self.stops("пропали данные по нашим странам: KAZ")
+
+    def test_lost_many(self):
+        for iso in CODES[2:8]:
+            del self.new[iso]
+        self.stops("пропали 6 стран")
+
+    def test_lost_last_year(self):
+        for v in self.new.values():
+            del v[2024]
+        self.stops("последний год 2023, раньше был 2024")
+
+    def test_shorter(self):
+        for v in self.new.values():
+            for y in range(2010, 2014):
+                del v[y]
+        self.stops("значений стало 550, было 750")
+
+    def test_base_year(self):
+        self.new = {iso: {y: v * 1.2 for y, v in years.items()} for iso, years in self.new.items()}
+        self.stops("базовый год")
+
+    def test_gdp(self):
+        jump = copy.deepcopy(self.new)
+        self.new["RUS"] = {y: v * 1.7 for y, v in jump["RUS"].items()}
+        self.check()  # одна страна для обычного показателя не повод останавливаться
+        self.stops("ВВП за старые годы.*RUS", ind="NY.GDP.MKTP.CD")
+
+
+class Parse(unittest.TestCase):
+    def test_parse(self):
+        def row(iso, name, year, value):
+            return {"countryiso3code": iso, "country": {"value": name}, "date": str(year), "value": value}
+
+        got = parse([row("KAZ", "Kazakhstan", 2020, 1.123456789), row("KAZ", "Kazakhstan", 2021, None), row("KAZ", "Kazakhstan", 1985, 5),
+                     row("WLD", "World", 2020, 9), row("", "Taiwan, China", 2020, 3)], {"KAZ", "TWN"}, {"Taiwan, China": "TWN"})
+        self.assertEqual(got, {"KAZ": {2020: 1.123457}, "TWN": {2020: 3}})
+
+
+if __name__ == "__main__":
+    unittest.main()

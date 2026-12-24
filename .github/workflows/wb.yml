@@ -1,0 +1,34 @@
+name: "Данные: Всемирный банк"
+
+# Большие выпуски WDI в апреле, июле, октябре и декабре, маленькие в конце января и февраля и в ноябре.
+# Даты прошлых выпусков: https://datatopics.worldbank.org/world-development-indicators/release-note-toc.html
+on:
+  schedule:
+    - cron: "41 9 29 1 *"
+    - cron: "41 9 26 2 *"
+    - cron: "41 9 9,16 4,10 *"
+    - cron: "41 9 2,9 7 *"
+    - cron: "41 9 13 11 *"
+    - cron: "41 9 17,22 12 *"
+  workflow_dispatch:
+    inputs:
+      accept:
+        description: Принять большие изменения (вы проверили источник, старые числа и правда другие)
+        type: boolean
+        default: false
+
+concurrency:
+  group: data-wb
+
+permissions:
+  contents: write
+  issues: write
+  pages: write
+  id-token: write
+
+jobs:
+  update:
+    uses: ./.github/workflows/update.yml
+    with:
+      source: wb
+      accept: ${{ inputs.accept || false }}

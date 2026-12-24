@@ -1,0 +1,29 @@
+name: "Данные: CEPII Gravity"
+
+# Набор не менялся с ноября 2022 года, раз в год смотрим, не вышла ли новая версия
+on:
+  schedule:
+    - cron: "29 12 20 1 *"
+    - cron: "29 12 20 2 *"
+  workflow_dispatch:
+    inputs:
+      accept:
+        description: Принять большие изменения (вы проверили источник, старые числа и правда другие)
+        type: boolean
+        default: false
+
+concurrency:
+  group: data-gravity
+
+permissions:
+  contents: write
+  issues: write
+  pages: write
+  id-token: write
+
+jobs:
+  update:
+    uses: ./.github/workflows/update.yml
+    with:
+      source: gravity
+      accept: ${{ inputs.accept || false }}

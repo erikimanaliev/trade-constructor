@@ -6,9 +6,11 @@
 from __future__ import annotations
 
 import csv
+import time
 from concurrent.futures import ThreadPoolExecutor
+from statistics import median
 
-from common import DATA, REFS, close, ensure, fetch_json, read_json, today, update_passport, write_json
+from common import DATA, REFS, SourceError, ensure, fetch_json, moved, previous, read_json, today, update_passport, write_json
 
 API = "https://api.worldbank.org/v2"
 FROM = 1990
@@ -73,47 +75,61 @@ def parse(body: list[dict], known: set[str], names: dict[str, str]) -> dict[str,
     out: dict[str, dict[int, float]] = {}
     for r in body:
         iso = r["countryiso3code"] or names.get(r["country"]["value"], "")
-        if r["value"] is not None and iso in known:
+        if r["value"] is not None and iso in known and int(r["date"]) >= FROM:
             out.setdefault(iso, {})[int(r["date"])] = sig(r["value"])
     return out
+
+
+def ask(url: str) -> list:
+    """Банк временами отвечает ошибкой вместо таблицы, через минуту тот же запрос проходит."""
+    for pause in (5, 20, 60):
+        answer = fetch_json(url)
+        if isinstance(answer, list) and len(answer) == 2:
+            return answer
+        time.sleep(pause)
+    raise SourceError(f"{url.split('?')[0]}: Всемирный банк отвечает не таблицей")
 
 
 def load(ind: str, last: int) -> tuple[list[dict], str]:
     source = "source=3&" if ind.startswith("GOV_WGI") else f"date={FROM}:{last}&"
     rows, page, pages, updated = [], 1, 1, ""
     while page <= pages:
-        answer = fetch_json(f"{API}/country/all/indicator/{ind}?{source}format=json&per_page=20000&page={page}")
-        ensure(isinstance(answer, list) and len(answer) == 2, f"{ind}: Всемирный банк ответил не таблицей")
-        head, body = answer
+        head, body = ask(f"{API}/country/all/indicator/{ind}?{source}format=json&per_page=20000&page={page}")
         pages, updated = head["pages"], head.get("lastupdated", updated)
         rows += body or []
         page += 1
+    ensure(len(rows) == head["total"], f"{ind}: пришло {len(rows)} строк из {head['total']}")
     return rows, updated
 
 
-def check(ind: str, need: int, got: dict[str, dict[int, float]], old: dict | None) -> None:
-    ensure(bool(got), f"{ind}: пустой ответ")
-    ensure(len(got) >= need, f"{ind}: данных только по {len(got)} странам, обычно не меньше {need}")
+def check(ind: str, need: int, got: dict[str, dict[int, float]], old: dict | None, focus: list[str]) -> None:
+    ensure(len(got) >= need, f"{ind}: данные только по {len(got)} странам, обычно не меньше {need}")
     if not old:
         return
-    end = max(y for v in got.values() for y in v)
-    ensure(end >= old["to"], f"{ind}: последний год {end} раньше прежнего {old['to']}")
-    had = sum(x is not None for v in old["v"].values() for x in v)
-    now = sum(len(v) for v in got.values())
-    ensure(now >= had * 0.9, f"{ind}: значений стало {now}, было {had}")
+    was = {(iso, old["from"] + n): v for iso, row in old["v"].items() for n, v in enumerate(row) if v is not None}
+    now = {(iso, y): v for iso, years in got.items() for y, v in years.items()}
+    end = max(y for _, y in now)
+    ensure(end >= old["to"], f"{ind}: последний год {end}, раньше был {old['to']}")
+    lost = sorted(set(old["v"]) - set(got))
+    ensure(not set(lost) & set(focus), f"{ind}: пропали данные по нашим странам: {', '.join(sorted(set(lost) & set(focus)))}")
+    ensure(len(lost) <= max(3, len(old["v"]) * 0.05), f"{ind}: пропали {len(lost)} стран: {', '.join(lost[:10])}")
+    ensure(len(now) >= len(was) * 0.95, f"{ind}: значений стало {len(now)}, было {len(was)}")
+    # Банк пересматривает отдельные страны. Если сдвинулось сразу многое, скорее всего сменился базовый год или единица
+    settled = {k: v for k, v in was.items() if k[1] <= old["to"] - 2 and k in now}
+    shifted = moved(settled, now, 0.1, 0.1 * median(map(abs, settled.values()))) if settled else []
+    ensure(len(shifted) <= len(settled) * 0.25, f"{ind}: заметно изменились {len(shifted)} из {len(settled)} старых значений. Проверьте базовый год и единицу измерения")
     if ind == "NY.GDP.MKTP.CD":
-        for iso, vals in old["v"].items():
-            for n, v in enumerate(vals[:-2]):
-                new = got.get(iso, {}).get(old["from"] + n)
-                ensure(v is None or (new is not None and close(new, v, 0.6)), f"ВВП {iso} за {old['from'] + n} изменился слишком сильно")
+        bad = sorted({iso for iso, _ in moved(settled, now, 0.6)})
+        ensure(not set(bad) & set(focus) and len(bad) <= 3, f"ВВП за старые годы изменился больше чем в полтора раза: {', '.join(bad)}")
 
 
-def main() -> None:
+def update() -> bool:
     last = int(today()[:4])
     with open(REFS / "countries.csv", encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f))
     known = {r["iso3"] for r in rows}
     names = {r["name_en"]: r["iso3"] for r in rows} | NAMES
+    focus = read_json(REFS / "groups.json")["focus"]
     with ThreadPoolExecutor(4) as pool:
         answers = dict(zip(INDICATORS, pool.map(lambda i: load(i, last), INDICATORS)))
 
@@ -122,9 +138,7 @@ def main() -> None:
     for ind, (name, unit, group, need) in INDICATORS.items():
         body, updated = answers[ind]
         got = parse(body, known, names)
-        got = {iso: {y: v for y, v in years.items() if y >= FROM} for iso, years in got.items()}
-        got = {iso: years for iso, years in got.items() if years}
-        check(ind, need, got, read_json(DATA / "wb" / f"{ind}.json"))
+        check(ind, need, got, previous(DATA / "wb" / f"{ind}.json"), focus)
         years = [y for v in got.values() for y in v]
         start, end = min(years), max(years)
         files[ind] = {"from": start, "to": end, "v": {iso: [got[iso].get(y) for y in range(start, end + 1)] for iso in sorted(got)}}
@@ -133,14 +147,13 @@ def main() -> None:
             released = max(released, updated)
 
     changed = [write_json(DATA / "wb" / f"{ind}.json", doc) for ind, doc in files.items()]
-    write_json(DATA / "wb" / "index.json", index, compact=False)
+    changed.append(write_json(DATA / "wb" / "index.json", index, compact=False))
     top = max(v["to"] for v in index.values())
-    update_passport("wb", released=released, checked=today(), period=[str(FROM), str(top)],
+    update_passport("wb", released=released, period=[str(FROM), str(top)],
                     records=sum(sum(x is not None for x in vals) for d in files.values() for vals in d["v"].values()))
-    print(f"Всемирный банк: обновление {released}, показателей {len(index)}, изменилось файлов {sum(changed)}")
-    for ind, v in index.items():
-        print(f"  {ind:24} {v['from']}–{v['to']} стран {v['countries']:3}  {v['name']}")
+    print(f"Всемирный банк: выпуск {released}, показателей {len(index)}, изменилось файлов {sum(changed)}")
+    return any(changed)
 
 
 if __name__ == "__main__":
-    main()
+    update()

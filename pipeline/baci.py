@@ -1,12 +1,13 @@
 """BACI (CEPII): годовая торговля в кодах ГС 2012 на уровне шести знаков.
 
-Архив весит больше гигабайта, в браузер его не отдать. Скрипт режет его на куски под запросы
-конструктора и складывает в папку, которую публикация выкладывает рядом с сайтом.
+Архив весит больше гигабайта, в браузер его не отдать. Скрипт режет его на куски под запросы конструктора.
+Куски лежат одним файлом в релизе репозитория, публикация раскладывает их рядом с сайтом.
 
-    python baci.py --check                    версия, если вышла новая; пустая строка, если нет
-    python baci.py --out build/baci           скачать архивы и нарезать
-    python baci.py --point b.tar --tag baci-202601   записать, где лежат готовые куски
-    python baci.py --parquet f.parquet --parquet17 g.parquet --out …   из готовых таблиц (для разработки)
+По расписанию работает update(): если вышла новая версия, собирает куски в build/baci. Дальше baci.yml кладёт их в релиз
+и вызывает point: он записывает в data/baci.json, где лежит готовый архив и какая у него контрольная сумма.
+
+    python baci.py --point build/baci-202601.tar --tag baci-202601
+    python baci.py --zips папка --version 202601 --out build/baci     собрать из уже скачанных архивов CEPII
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tarfile
 import tempfile
 import zipfile
@@ -25,13 +27,20 @@ from pathlib import Path
 import duckdb
 import numpy as np
 
-from common import DATA, REFS, SourceError, close, download, ensure, fetch, published, read_json, today, update_passport, write_json
+from common import DATA, REFS, ROOT, SourceError, download, ensure, fetch, gh, money, moved, published, read_json, today, update_passport, write_json
 
 CHINA, RUSSIA, TAIWAN = 156, 643, 490
 PAGE = "https://www.cepii.fr/CEPII/en/bdd_modele/bdd_modele_item.asp?id=37"
 FILE = "https://www.cepii.fr/DATA_DOWNLOAD/baci/data/BACI_{hs}_V{v}.zip"
+RELEASES = f"https://github.com/{os.environ.get('GITHUB_REPOSITORY', 'erikimanaliev/trade-constructor')}/releases/download"
 BASE_YEAR = 2012
 POINTER = DATA / "baci.json"
+BUILD = ROOT / "build"
+# Насколько может измениться закрытый год при выходе новой версии. Между 202501 и 202601 мировой итог сдвинулся
+# не больше чем на 0,5 %, итоги наших стран не больше чем на 23 % (импорт Киргизии), сильнее 40 % изменилось одно число из 3700
+WORLD_SHIFT, COUNTRY_SHIFT = 0.03, 0.4
+# В версии 202601 142 млн строк, в 202501 было 130 млн
+FEW_ROWS = 100_000_000
 
 
 def latest_version() -> str:
@@ -43,21 +52,24 @@ def latest_version() -> str:
     return found[-1]
 
 
+def uploaded_version() -> str:
+    """Версия архивов, которые человек скачал сам и приложил к релизу manual-baci. Обычно такого релиза нет."""
+    try:
+        assets = json.loads(gh("release", "view", "manual-baci", "--json", "assets"))["assets"]
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+    return max((m[1] for a in assets if (m := re.fullmatch(r"BACI_HS12_V(\d{6}[a-z]?)\.zip", a["name"]))), default="")
+
+
 def countries() -> dict[int, str]:
     with open(REFS / "countries.csv", encoding="utf-8", newline="") as f:
         return {int(r["code"]): r["iso3"] for r in csv.DictReader(f)}
 
 
-def archive(version: str, hs: str, work: Path) -> Path:
-    path = work / f"{hs}.zip"
-    download(FILE.format(v=version, hs=hs), path)
-    return path
-
-
-def source(zipped: Path | None, parquet: Path | None, hs: str, work: Path) -> str:
-    """SQL, который отдаёт строки t,i,j,k,v,q из архива CEPII или из готового parquet."""
-    if parquet:
-        return f"select t,i,j,k,v,q from read_parquet('{parquet}')"
+def rows_from(url: str, hs: str, work: Path) -> str:
+    """Скачивает архив CEPII и отдаёт SQL, который читает из него строки t,i,j,k,v,q."""
+    zipped = work / f"{hs}.zip"
+    download(url.format(hs=hs), zipped)
     with zipfile.ZipFile(zipped) as z:
         names = [n for n in z.namelist() if re.search(rf"BACI_{hs}_Y\d{{4}}_V\w+\.csv$", n)]
         ensure(len(names) >= 7, f"в архиве BACI {hs} всего {len(names)} годовых файлов")
@@ -66,7 +78,7 @@ def source(zipped: Path | None, parquet: Path | None, hs: str, work: Path) -> st
                 shutil.copyfileobj(s, d, 1 << 22)
     zipped.unlink()
     return (
-        "select t,i,j,k,try_cast(trim(v) as double) v,try_cast(trim(q) as double) q "
+        "select t,i,j,k,try_cast(trim(v) as decimal(18,3)) v,try_cast(trim(q) as decimal(18,3)) q "
         f"from read_csv('{work}/BACI_{hs}_Y*.csv',header=true,"
         "columns={'t':'INTEGER','i':'INTEGER','j':'INTEGER','k':'VARCHAR','v':'VARCHAR','q':'VARCHAR'})"
     )
@@ -77,7 +89,7 @@ def load(con: duckdb.DuckDBPyConnection, src: str) -> None:
     con.execute(
         f"""create table b as
         select (t-{BASE_YEAR})::utinyint t, i::usmallint i, j::usmallint j, k::integer k,
-               (k::integer//10000)::utinyint h, v::decimal(18,3) v, coalesce(q,0)::decimal(18,3) q
+               (k::integer//10000)::utinyint h, v, coalesce(q,0) q
         from ({src}) where v is not null"""
     )
 
@@ -130,14 +142,14 @@ def everyone(con, out: Path, names: dict[int, str], years: list[int], broad: lis
     """Все страны мира: товары по четырём знакам и партнёры по укрупнённым группам. Хватает для RCA, сложности и доли на рынке."""
     con.execute(
         """create or replace temp table c4 as
-        select c, k4, t, sum(x)::double x, sum(m)::double m from (
+        select c, k4, t, sum(x)::decimal(18,3) x, sum(m)::decimal(18,3) m from (
           select i c, (k//100)::usmallint k4, t, v x, 0 m from b union all select j, (k//100)::usmallint, t, 0, v from b
         ) group by all"""
     )
     cases = broad_case(broad)
     con.execute(
         f"""create or replace temp table cp as
-        select c, p, g, t, sum(x)::double x, sum(m)::double m from (
+        select c, p, g, t, sum(x)::decimal(18,3) x, sum(m)::decimal(18,3) m from (
           select i c, j p, {cases} g, t, v x, 0 m from b union all select j, i, {cases}, t, 0, v from b
         ) group by all"""
     )
@@ -198,8 +210,8 @@ def panel(con, out: Path, years: list[int], names: dict[int, str]) -> int:
     con.execute(
         """create or replace temp table goods as
         with s as (select c4.*, c4.x/nullif(p.x,0) sx, c4.m/nullif(p.m,0) sm from c4 join partners p using (c,t))
-        select s.c, s.t, 1e4*sum(sx*sx) hxk, 1e4*sum(sm*sm) hmk,
-               ln(any_value(wt.n)) + sum(case when sx>0 then sx*ln(sx) end) txk,
+        select s.c, s.t, 1e4*sum(sx*sx order by s.k4) hxk, 1e4*sum(sm*sm order by s.k4) hmk,
+               ln(any_value(wt.n)) + sum(case when sx>0 then sx*ln(sx) end order by s.k4) txk,
                count(*) filter(where sx/(wk.w/wt.w)>=1) dxk,
                1-sum(abs(s.x-s.m))/nullif(sum(s.x+s.m),0) glw
         from s join wt using (t) left join wk on wk.k4=s.k4 and wk.t=s.t group by s.c, s.t"""
@@ -210,7 +222,7 @@ def panel(con, out: Path, years: list[int], names: dict[int, str]) -> int:
     con.execute("create or replace temp table eci (c usmallint, t utinyint, eci double)")
     for y in years:
         t = y - BASE_YEAR
-        got = con.execute(f"select c,k4,x from c4 where t={t} and x>0").fetchnumpy()
+        got = con.execute(f"select c,k4,x::double x from c4 where t={t} and x>0 order by c,k4").fetchnumpy()
         cs, ci = np.unique(got["c"], return_inverse=True)
         ks, ki = np.unique(got["k4"], return_inverse=True)
         x = np.zeros((len(cs), len(ks)))
@@ -241,106 +253,158 @@ def panel(con, out: Path, years: list[int], names: dict[int, str]) -> int:
 
 def other_codes(con, src: str, out: Path, focus: dict[int, str]) -> int:
     """Итоги тех же пар стран в BACI на кодах ГС 2017. По ним видно, насколько цифра зависит от версии кодов."""
-    con.execute(f"create or replace temp table alt as select (t-{BASE_YEAR})::utinyint t,i::integer i,j::integer j,sum(v::decimal(18,3)) v from ({src}) group by all")
+    con.execute(f"create or replace temp table alt as select (t-{BASE_YEAR})::utinyint t,i::integer i,j::integer j,sum(v) v from ({src}) group by all")
     for code, iso in focus.items():
         for flow, me, other in (("x", "i", "j"), ("m", "j", "i")):
             put(con, f"select {other}::usmallint p,t,round(v)::integer v from alt where {me}={code} and v>=0.5 order by p,t", out / "f" / iso / flow / "partners-hs17.parquet")
     return 2 * len(focus)
 
 
-def validate(con, years: list[int], old: dict | None, focus: dict[int, str]) -> dict:
+def validate(con, years: list[int], focus: dict[int, str], names: dict[int, str]) -> dict:
     """Сломанную выгрузку отсекаем здесь: сайт останется на прошлой версии."""
-    rows, neg, badk = con.execute("select count(*), count(*) filter(where v<0), count(*) filter(where k<10000) from b").fetchone()
-    ensure(neg == 0, f"в BACI {neg} отрицательных стоимостей")
-    ensure(rows > 100_000_000, f"в BACI всего {rows} строк, обычно больше 100 млн")
-    ensure(years == list(range(years[0], years[-1] + 1)) and years[0] == BASE_YEAR, f"годы идут с пропуском: {years}")
-    totals = {int(y) + BASE_YEAR: v for y, v in con.execute("select t, sum(v)/1e6 from b group by t order by t").fetchall()}
+    rows, negative, own = con.execute("select count(*), count(*) filter(where v<0), count(*) filter(where i=j) from b").fetchone()
+    ensure(rows > FEW_ROWS, f"в BACI всего {money(rows)} строк, обычно больше 100 млн")
+    ensure(negative == 0, f"в BACI {negative} отрицательных стоимостей")
+    # Такое уже бывало в версии 202401, CEPII исправил её версией 202401b
+    ensure(own == 0, f"в BACI {money(own)} строк торговли страны с самой собой")
+    twice = con.execute("select count(*) from (select 1 from b group by t,i,j,k having count(*)>1)").fetchone()[0]
+    ensure(twice == 0, f"в BACI {money(twice)} повторяющихся строк")
+    codes = {r[0] for r in con.execute("select distinct i from b union select distinct j from b").fetchall()}
+    ensure(codes <= set(names), f"в BACI новые коды стран: {sorted(codes - set(names))}. Добавьте их в pipeline/refs/countries.csv")
+    with open(REFS / "hs12_codes.csv", encoding="utf-8", newline="") as f:
+        goods = {int(r["code"]) for r in csv.DictReader(f)}
+    strange = {r[0] for r in con.execute("select distinct k from b").fetchall()} - goods
+    ensure(not strange, f"в BACI товары, которых нет в справочнике: {sorted(strange)[:10]}. Добавьте их в pipeline/refs/hs12_codes.csv")
+    ensure(years == list(range(BASE_YEAR, years[-1] + 1)), f"годы идут с пропуском: {years}")
+    totals = {y + BASE_YEAR: v for y, v in con.execute("select t, sum(v)/1e6 from b group by t order by t").fetchall()}
     for y, v in totals.items():
-        ensure(12_000 < v < 45_000, f"мировая торговля за {y} год {v:.0f} млрд $, такого не бывает")
+        ensure(12_000 < v < 45_000, f"мировая торговля за {y} год {money(v)} млрд $, такого не бывает")
     have = {r[0] for r in con.execute(f"select distinct i from b where t={years[-1] - BASE_YEAR}").fetchall()}
     lost = [iso for c, iso in focus.items() if c not in have]
-    ensure(not lost, f"в последнем году нет экспорта стран: {lost}")
-    if old:
-        ensure(years[-1] >= old["years"][1], "последний год раньше, чем в прошлой версии")
-        for y, v in old["worldBn"].items():
-            if int(y) in totals and int(y) < old["years"][1] - 1:
-                ensure(close(totals[int(y)], v, 0.08), f"итог за {y} год изменился с {v:.0f} до {totals[int(y)]:.0f} млрд $")
+    ensure(not lost, f"в последнем году нет экспорта стран: {', '.join(lost)}")
     return {"rows": rows, "worldBn": {str(y): round(v, 1) for y, v in totals.items()}}
 
 
-def point(tar: Path, tag: str) -> None:
-    """Указатель на готовые куски: по нему публикация находит архив и сверяет его сумму."""
-    with tarfile.open(tar) as t:
-        meta = json.load(t.extractfile("meta.json"))
-    with open(tar, "rb") as f:
-        sha = hashlib.file_digest(f, "sha256").hexdigest()
-    write_json(POINTER, {"version": meta["version"], "tag": tag, "asset": tar.name, "sha256": sha, "bytes": tar.stat().st_size, "built": meta["built"]}, compact=False)
-    update_passport("baci", version=meta["version"], released=meta["released"], checked=today(), period=[str(y) for y in meta["years"]], records=meta["rows"])
+def compare(con, old: Path, fresh: Path, focus: dict[int, str], names: dict[int, str]) -> None:
+    """Новая версия против той, что на сайте. Два последних года старой версии CEPII дополняет, остальные меняются слабо."""
+    was, now = read_json(old / "meta.json"), read_json(fresh / "meta.json")
+    ensure(now["years"][1] >= was["years"][1], f"последний год {now['years'][1]}, на сайте уже есть {was['years'][1]}")
+    settled = [y for y in range(was["years"][0], was["years"][1] - 1)]
+    bad = moved({y: was["worldBn"][str(y)] for y in settled}, {y: now["worldBn"][str(y)] for y in settled}, WORLD_SHIFT)
+    ensure(not bad, f"мировая торговля за {bad} изменилась больше чем на {WORLD_SHIFT:.0%}")
+
+    def sums(folder: Path) -> dict[tuple[int, int, str], float]:
+        table = f"read_parquet('{folder}/w/panel.parquet')"
+        return {(c, t + BASE_YEAR, f): v for c, t, x, m in con.execute(f"select c,t,x,m from {table}").fetchall() for f, v in (("экспорт", x), ("импорт", m))}
+
+    before, after = sums(old), sums(fresh)
+    big = {k: v for k, v in before.items() if k[1] in settled and v >= 1e6}
+    gone = sorted({names[c] for c, y, f in big if (c, y, f) not in after})
+    ensure(not gone, f"пропали страны: {', '.join(gone)}")
+    many = moved(big, after, COUNTRY_SHIFT)
+    shifted = [k for k in many if k[0] in focus]
+    ensure(not shifted, "сильно изменились старые годы: " + "; ".join(f"{names[c]}, {f} {y}: было {before[c, y, f] / 1e6:.1f}, стало {after[c, y, f] / 1e6:.1f} млрд $" for c, y, f in shifted[:6]))
+    ensure(len(many) <= len(big) * 0.01, f"старые годы сильно изменились сразу у многих стран: {len(many)} чисел из {len(big)}")
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--check", action="store_true")
-    ap.add_argument("--point", type=Path)
-    ap.add_argument("--tag")
-    ap.add_argument("--out", type=Path)
-    ap.add_argument("--parquet", type=Path, help="готовая таблица ГС 2012 вместо скачивания")
-    ap.add_argument("--parquet17", type=Path, help="готовая таблица ГС 2017 вместо скачивания")
-    ap.add_argument("--version")
-    ap.add_argument("--memory", default="10GB")
-    a = ap.parse_args()
-
-    if a.point:
-        point(a.point, a.tag)
-        return
-    if a.check:
-        v, have = latest_version(), read_json(POINTER)
-        seen = read_json(DATA / "sources.json", {"sources": {}})["sources"].get("baci", {}).get("released", "")
-        print(v if not have or v > have["version"] or published(FILE.format(v=v, hs="HS12")) > seen else "")
-        return
-
-    version = a.version or latest_version()
-    groups = read_json(DATA / "refs" / "countries.json")
+def build(version: str, url: str, out: Path, old: Path | None, memory: str = "10GB") -> None:
+    """Архивы CEPII -> готовые куски в папке out."""
+    groups = read_json(REFS / "groups.json")
     names = countries()
-    by_iso = {v: k for k, v in names.items()}
-    focus = {by_iso[i]: i for i in groups["focus"]}
-    a.out.parent.mkdir(parents=True, exist_ok=True)
+    focus = {c: iso for c, iso in names.items() if iso in groups["focus"]}
+    url = url.replace("{v}", version)
+    out.parent.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix="baci-", dir=a.out.parent) as tmp:
+    with tempfile.TemporaryDirectory(prefix="baci-", dir=out.parent) as tmp:
         work = Path(tmp)
         con = duckdb.connect(str(work / "b.duckdb"))
-        con.execute(f"set memory_limit='{a.memory}'; set temp_directory='{work}/tmp'")
-        load(con, source(None if a.parquet else archive(version, "HS12", work), a.parquet, "HS12", work))
+        con.execute(f"set memory_limit='{memory}'; set temp_directory='{work}/tmp'")
+        load(con, rows_from(url, "HS12", work))
         for f in work.glob("*.csv"):
             f.unlink()
         years = [r[0] + BASE_YEAR for r in con.execute("select distinct t from b order by 1").fetchall()]
-        unknown = [r[0] for r in con.execute("select distinct i from b union select distinct j from b").fetchall() if r[0] not in names]
-        ensure(not unknown, f"в BACI новые коды стран: {unknown}. Добавьте их в pipeline/refs/countries.csv")
-        facts = validate(con, years, None, focus)
+        facts = validate(con, years, focus, names)
 
         # Режем в соседнюю папку и подменяем в самом конце: недоделанных кусков никто не увидит
         fresh = work / "fresh"
         files = slices(con, fresh, focus, names) + world(con, fresh, years, groups["broad"]) + everyone(con, fresh, names, years, groups["broad"])
         files += panel(con, fresh, years, names)
-        files += other_codes(con, source(None if a.parquet17 else archive(version, "HS17", work), a.parquet17, "HS17", work), fresh, focus)
-        size = sum(f.stat().st_size for f in fresh.rglob("*.parquet"))
+        files += other_codes(con, rows_from(url, "HS17", work), fresh, focus)
         meta = {
             "version": version,
-            "released": published(FILE.format(v=version, hs="HS12")),
+            "released": published(url.format(hs="HS12")),
             "hs": "HS2012",
             "years": [years[0], years[-1]],
             "baseYear": BASE_YEAR,
             "unit": "тыс. долларов США, вес в тоннах",
             "files": files,
-            "bytes": size,
+            "bytes": sum(f.stat().st_size for f in fresh.rglob("*.parquet")),
             "built": today(),
             **facts,
         }
         write_json(fresh / "meta.json", meta)
-        if a.out.exists():
-            os.rename(a.out, work / "old")
-        os.rename(fresh, a.out)
-        print(f"BACI {version}: {facts['rows']:,} строк, {files} файлов, {size / 1e6:.0f} МБ")
+        if old:
+            compare(con, old, fresh, focus, names)
+        if out.exists():
+            os.rename(out, work / "replaced")
+        os.rename(fresh, out)
+        print(f"BACI {version}: {money(meta['rows'])} строк, {files} файлов, {meta['bytes'] / 1e6:.0f} МБ")
+
+
+def last_build(pointer: dict) -> Path | None:
+    """Куски, которые сейчас на сайте: с ними сверяем новую версию."""
+    if not pointer or os.environ.get("ACCEPT") == "true":
+        return None
+    tar, out = BUILD / "old.tar", BUILD / "old"
+    BUILD.mkdir(exist_ok=True)
+    download(f"{RELEASES}/{pointer['tag']}/{pointer['asset']}", tar)
+    with tarfile.open(tar) as t:
+        t.extractall(out, filter="data")
+    tar.unlink()
+    return out
+
+
+def update() -> bool:
+    have = read_json(POINTER, {})
+    current = have.get("version", "")
+    seen = read_json(DATA / "sources.json")["sources"].get("baci", {}).get("released", "")
+    version, url = uploaded_version(), f"{RELEASES}/manual-baci/BACI_{{hs}}_V{{v}}.zip"
+    if version <= current:
+        version, url = latest_version(), FILE
+    # Под тем же номером CEPII тоже перевыкладывает: это видно по дате файла
+    fresh = version > current or (version == current and published(url.format(hs="HS12", v=version)) > seen)
+    if not fresh and os.environ.get("FORCE") != "true":
+        update_passport("baci")
+        print(f"BACI: новее {current} ничего нет")
+        return False
+    build(version, url, BUILD / "baci", last_build(have))
+    meta = read_json(BUILD / "baci" / "meta.json")
+    update_passport("baci", version=version, released=meta["released"], period=[str(y) for y in meta["years"]], records=meta["rows"])
+    return True
+
+
+def point(tar: Path, tag: str) -> None:
+    """Указатель на готовые куски: по нему публикация находит архив и сверяет его контрольную сумму."""
+    with tarfile.open(tar) as t:
+        meta = json.load(t.extractfile("meta.json"))
+    with open(tar, "rb") as f:
+        sha = hashlib.file_digest(f, "sha256").hexdigest()
+    write_json(POINTER, {"version": meta["version"], "tag": tag, "asset": tar.name, "sha256": sha, "bytes": tar.stat().st_size, "built": meta["built"]}, compact=False)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--point", type=Path)
+    ap.add_argument("--tag")
+    ap.add_argument("--zips", type=Path)
+    ap.add_argument("--version")
+    ap.add_argument("--out", type=Path)
+    ap.add_argument("--old", type=Path, help="прошлая сборка для сверки")
+    a = ap.parse_args()
+    if a.point:
+        point(a.point, a.tag)
+    else:
+        build(a.version, f"file://{a.zips.resolve()}/BACI_{{hs}}_V{{v}}.zip", a.out, a.old)
 
 
 if __name__ == "__main__":

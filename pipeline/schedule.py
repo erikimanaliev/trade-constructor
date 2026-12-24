@@ -2,11 +2,15 @@
 
 Расписание живёт в одном месте: в строках cron файла .github/workflows/{источник}.yml. Отсюда же берём дату для сайта,
 чтобы обещанное не расходилось с настоящим.
+
+    python schedule.py dist/data/sources.json   освежить даты перед публикацией, хватает одного голого Python
 """
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
+import sys
 from pathlib import Path
 
 WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
@@ -41,3 +45,17 @@ def next_check(source: str, after: str) -> str:
         day += dt.timedelta(days=1)
         if any(day.day in days and day.month in months for days, months in lines):
             return day.isoformat()
+
+
+def refresh(doc: dict, today: str) -> None:
+    """Между публикациями проверки идут своим чередом, и записанная дата успевает пройти."""
+    yesterday = (dt.date.fromisoformat(today) - dt.timedelta(days=1)).isoformat()
+    for source, passport in doc["sources"].items():
+        passport["next"] = next_check(source, max(passport["checked"], yesterday))
+
+
+if __name__ == "__main__":
+    path = Path(sys.argv[1])
+    sources = json.loads(path.read_text(encoding="utf-8"))
+    refresh(sources, dt.datetime.now(dt.timezone.utc).date().isoformat())
+    path.write_text(json.dumps(sources, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

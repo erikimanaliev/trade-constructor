@@ -1,78 +1,93 @@
 {
  "sources": {
-  "wb": {
-   "released": "2026-12-16",
-   "checked": "2026-12-23",
-   "period": [
-    "1990",
-    "2025"
-   ],
-   "records": 224696
-  },
-  "cbr-rates": {
-   "released": "2026-12-23",
-   "checked": "2026-12-23",
-   "period": [
-    "2012-01",
-    "2026-11"
-   ],
-   "records": 2160
-  },
-  "cbr-settlement": {
-   "released": "2026-12-15",
-   "checked": "2026-12-23",
-   "period": [
-    "2019-01",
-    "2026-10"
-   ],
-   "records": 3948
-  },
-  "cbr-trade": {
-   "released": "2026-12-11",
-   "checked": "2026-12-23",
-   "period": [
-    "2012-01",
-    "2026-10"
-   ],
-   "records": 356
-  },
-  "gravity": {
-   "version": "202211",
-   "released": "2022-11-01",
-   "checked": "2026-12-23",
-   "period": [
-    "2021",
-    "2021"
-   ],
-   "records": 50400
-  },
-  "comtrade": {
-   "released": "2026-12-21",
-   "checked": "2026-12-23",
-   "period": [
-    "2021-01",
-    "2026-10"
-   ],
-   "records": 77102
-  },
-  "brent": {
-   "released": "2026-12-15",
-   "checked": "2026-12-23",
-   "period": [
-    "1990-01",
-    "2026-11"
-   ],
-   "records": 443
-  },
   "baci": {
    "version": "202601",
    "released": "2026-01-22",
    "checked": "2026-12-24",
+   "next": "2027-01-23",
    "period": [
     "2012",
     "2024"
    ],
-   "records": 142112452
+   "records": 142112452,
+   "enabled": true
+  },
+  "wb": {
+   "released": "2026-12-16",
+   "checked": "2026-12-24",
+   "next": "2027-01-29",
+   "period": [
+    "1990",
+    "2025"
+   ],
+   "records": 224696,
+   "enabled": true
+  },
+  "comtrade": {
+   "released": "2026-12-21",
+   "checked": "2026-12-24",
+   "next": "2027-01-03",
+   "period": [
+    "2021-01",
+    "2026-10"
+   ],
+   "records": 77102,
+   "enabled": true
+  },
+  "cbr-rates": {
+   "released": "2026-11-30",
+   "checked": "2026-12-24",
+   "next": "2027-01-02",
+   "period": [
+    "2012-01",
+    "2026-11"
+   ],
+   "records": 2252,
+   "enabled": true
+  },
+  "cbr-settlement": {
+   "released": "2026-12-15",
+   "checked": "2026-12-24",
+   "next": "2027-01-23",
+   "period": [
+    "2019-01",
+    "2026-10"
+   ],
+   "records": 3878,
+   "enabled": true
+  },
+  "cbr-trade": {
+   "released": "2026-12-11",
+   "checked": "2026-12-24",
+   "next": "2027-01-23",
+   "period": [
+    "2012-01",
+    "2026-10"
+   ],
+   "records": 356,
+   "enabled": true
+  },
+  "gravity": {
+   "version": "202211",
+   "checked": "2026-12-24",
+   "next": "2027-01-20",
+   "period": [
+    "2021",
+    "2021"
+   ],
+   "records": 50400,
+   "enabled": true
+  },
+  "brent": {
+   "released": "2026-12-15",
+   "checked": "2026-12-24",
+   "next": "2027-01-10",
+   "period": [
+    "1990-01",
+    "2026-11"
+   ],
+   "records": 443,
+   "enabled": true
   }
  }
 }

@@ -8,7 +8,9 @@
 
     python gravity.py                       скачать архив и собрать data/gravity/pairs.parquet
     python gravity.py --parquet g.parquet   из уже распакованной таблицы (для разработки)
-    python gravity.py --check               вышла ли новая версия
+
+По расписанию смотрим только, не вышла ли новая версия (update). Разбор рассчитан на 202211, поэтому новую
+версию сначала смотрит человек, сама она на сайт не попадает.
 """
 from __future__ import annotations
 
@@ -20,15 +22,24 @@ from pathlib import Path
 
 import duckdb
 
-from common import DATA, REFS, SourceError, ensure, fetch, read_json, today, update_passport, write_json
+from common import DATA, REFS, SourceError, download, ensure, fetch, update_passport, write_json
 
 PAGE = "https://www.cepii.fr/CEPII/en/bdd_modele/bdd_modele_item.asp?id=8"
 FILE = "https://www.cepii.fr/DATA_DOWNLOAD/gravity/data/Gravity_csv_V{v}.zip"
+VERSION = "202211"
 YEAR = 2021
 FIRST = 2012
 # В наборе CEPII членство в ВТО кончается 2021 годом. Позже вступили двое, даты с сайта ВТО:
 # https://www.wto.org/english/thewto_e/whatis_e/tif_e/org6_e.htm
 WTO_LATER = {"COM": 2024, "TLS": 2024}
+
+
+def update() -> bool:
+    latest = latest_version()
+    ensure(latest <= VERSION, f"у CEPII вышла новая версия набора: {latest}. Сайт собран на {VERSION}, скрипт pipeline/gravity.py нужно проверить под новую")
+    update_passport("gravity")
+    print(f"Gravity: новее {VERSION} ничего нет")
+    return False
 
 
 def latest_version() -> str:
@@ -67,15 +78,8 @@ def members(con) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--check", action="store_true")
     ap.add_argument("--parquet", type=Path)
-    ap.add_argument("--version", default="202211")
     a = ap.parse_args()
-    if a.check:
-        v = latest_version()
-        have = read_json(DATA / "sources.json", {"sources": {}})["sources"].get("gravity", {}).get("version", "")
-        print(v if v > have else "")
-        return
 
     con = duckdb.connect()
     with tempfile.TemporaryDirectory() as tmp:
@@ -83,7 +87,7 @@ def main() -> None:
             src = f"read_parquet('{a.parquet}')"
         else:
             z = Path(tmp) / "g.zip"
-            z.write_bytes(fetch(FILE.format(v=a.version), timeout=600))
+            download(FILE.format(v=VERSION), z)
             with zipfile.ZipFile(z) as f:
                 name = next(n for n in f.namelist() if re.fullmatch(r"(.*/)?Gravity_V\w+\.csv", n))
                 f.extract(name, tmp)
@@ -135,9 +139,8 @@ def main() -> None:
         blocs = members(con)
         con.execute(f"copy p to '{out}' (format parquet, compression zstd, compression_level 12)")
         write_json(DATA / "gravity" / "members.json", blocs)
-        update_passport("gravity", version=a.version, released="2022-11-01", checked=today(), period=[str(YEAR), str(YEAR)], records=n)
+        update_passport("gravity", version=VERSION, period=[str(YEAR), str(YEAR)], records=n)
         print(f"Gravity: {n} пар, {countries} стран, {out.stat().st_size/1e6:.2f} МБ; ВТО {len(blocs['wto'])}, ЕС {len(blocs['eu'])}; соглашений {deals[0]} и {deals[1]}, религия {deals[2]}, право {deals[3]}")
-        print(con.execute("select * from p where i=643 and j in (156,398,112,417,276,842,804)").df().to_string())
 
 
 if __name__ == "__main__":
