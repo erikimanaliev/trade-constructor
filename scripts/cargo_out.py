@@ -1,27 +1,33 @@
-# Готовит картинки контейнера для сайта из того, что отрендерил cargo.py.
-# Запуск из корня репозитория, где лежат рендеры side.png, side-s.png, door.png, door-s.png:
-#   python scripts/cargo.py <ширина> <сэмплы> side.png --cam=side          (и то же для door)
-#   python scripts/cargo.py <ширина> <сэмплы> side-s.png --cam=side --shadow
-#   python scripts/cargo_out.py <папка с рендерами>
-# Обрезает края, сжимает в webp и записывает границы контейнера (--x0, --x1, --y1) в poster.css.
+# Готовит картинки контейнера для главной из рендеров cargo.py. Запуск из корня репозитория:
+#   python scripts/cargo.py <ширина> <сэмплы> <папка>/door.png --cam=door
+#   python scripts/cargo.py <ширина> <сэмплы> <папка>/door-s.png --cam=door --shadow
+#   python scripts/cargo_out.py <папка>
+# Чистит края, сжимает в webp и печатает границы контейнера внутри картинки: их надо вписать
+# в .cargo (src/styles/poster.css) как --x0, --x1, --y0, --y1.
 import sys
+import numpy as np
 from PIL import Image
-import numpy as np, os, re
-R=sys.argv[1]+'/'; d='src/assets/'
-css='src/styles/poster.css'; s=open(css).read()
-for v,k,w,st in (('side','S',1900,.34),('door','D',1200,.6)):
-    b=Image.open(R+v+'.png'); a=np.array(b)[...,3]; h,wd=a.shape
-    rows=np.where((a>200).sum(1)>wd*.05)[0]; y1=rows.max()+1
-    base=np.where(a[y1-int(h*.02)]>200)[0]; x0,x1=base.min(),base.max()+1
-    ar=np.array(b); xs=np.where((a>200).sum(0)>h*.05)[0]; m=6
-    ar[:, :max(0,xs.min()-m),3]=0; ar[:, xs.max()+m:,3]=0; b=Image.fromarray(ar,'RGBA')
-    b.resize((w,int(w*.62)),Image.LANCZOS).save(d+f'cargo-{v}.webp',quality=80,method=6)
-    S=Image.open(R+v+'-s.png'); A=np.array(S.getchannel('A')).astype(float); H,W=A.shape; y,x=np.mgrid[0:H,0:W]
-    t=np.clip(np.minimum.reduce([x/(W*.16),(W-1-x)/(W*.16),y/(H*.2),(H-1-y)/(H*.14)]),0,1); t=t*t*(3-2*t)
-    if v=='side': # ниже дна тени нет: там буквы, а не пол
-        t=t*np.clip((y1/h*H+2-y)/26,0,1)**1.5
-    z=np.zeros((H,W,4),np.uint8); z[...,:3]=(30,32,46); z[...,3]=A*t*st
-    Image.fromarray(z,'RGBA').save(d+f'cargo-{v}-shadow.webp',quality=60,method=6)
-    for n,val in (('X0',x0/wd),('X1',x1/wd),('Y1',y1/h)): s=re.sub(r"(data-view='%s'\] \{[^}]*?--%s: )[\d.]+"%(v,n.lower()),r'\g<1>%.4f'%val,s,count=1); print(k+n,round(val,4))
-open(css,'w').write(s)
-print({f:os.path.getsize(d+f)//1024 for f in os.listdir(d)})
+
+src, dst = sys.argv[1] + '/', 'src/assets/'
+box = np.array(Image.open(src + 'door.png').convert('RGBA'))
+a = box[..., 3]
+h, w = a.shape
+cols = np.where((a > 200).sum(0) > h * 0.05)[0]
+box[:, : max(0, cols.min() - 6), 3] = 0
+box[:, cols.max() + 6 :, 3] = 0
+Image.fromarray(box, 'RGBA').resize((1200, int(1200 * 0.62)), Image.LANCZOS).save(dst + 'cargo.webp', quality=80, method=6)
+
+rows = np.where((a > 200).sum(1) > w * 0.05)[0]
+y0, y1 = rows.min(), rows.max() + 1
+base = np.where(a[y1 - int(h * 0.02)] > 200)[0]
+print(f'--x0: {base.min() / w:.4f}; --x1: {(base.max() + 1) / w:.4f}; --y0: {y0 / h:.4f}; --y1: {y1 / h:.4f};')
+
+# Тень растворяется к краям картинки, чтобы не было видно её границы
+s = np.array(Image.open(src + 'door-s.png').getchannel('A')).astype(float)
+sh, sw = s.shape
+y, x = np.mgrid[0:sh, 0:sw]
+t = np.clip(np.minimum.reduce([x / (sw * 0.16), (sw - 1 - x) / (sw * 0.16), y / (sh * 0.2), (sh - 1 - y) / (sh * 0.14)]), 0, 1)
+out = np.zeros((sh, sw, 4), np.uint8)
+out[..., :3] = (30, 32, 46)
+out[..., 3] = s * t * t * (3 - 2 * t) * 0.6
+Image.fromarray(out, 'RGBA').save(dst + 'cargo-shadow.webp', quality=60, method=6)
