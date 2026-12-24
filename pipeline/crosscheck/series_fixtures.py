@@ -328,7 +328,8 @@ def ardl_block():
     ):
         y, X = S[y0], np.column_stack([S[c] for c in xs])
         for case in (1, 2, 3, 4, 5):
-            m = sm_ardl.ARDL(y, p, X, {i: v for i, v in enumerate(q)}, trend[case], fixed=fixed)
+            # Без hold_back statsmodels 0.15 считает nobs по лагам y: при q > p правдоподобие и критерии выходят на лишний месяц
+            m = sm_ardl.ARDL(y, p, X, {i: v for i, v in enumerate(q)}, trend[case], fixed=fixed, hold_back=max(p, *q))
             r = m.fit()
             u = sm_ardl.UECM.from_ardl(m).fit()
             # bounds_test statsmodels 0.15 не передаёт fixed, поэтому F считаем по оценке UECM сами
