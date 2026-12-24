@@ -26,6 +26,8 @@ export interface FitInput {
   /** iv: какие переменные эндогенны и чем их заменяют */
   endog?: string[];
   z?: Column[];
+  /** ppml: предсказания похожей модели, с них расчёт сходится быстрее */
+  start?: Float64Array;
 }
 
 export interface FitOut {

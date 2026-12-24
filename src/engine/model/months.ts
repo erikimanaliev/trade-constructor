@@ -4,14 +4,14 @@ import { NotAvailable, type Store } from '../data/store';
 import type { SourceId } from '../outcome';
 import type { FeKey, ModelSpec } from '../recipe';
 import type { Frame } from './frame';
-import { variable } from './vars';
+import { oneMonth, variable } from './vars';
 
 const SPECIAL = new Set(['season', 'trend', 'event']);
 
 /** Месячные ряды на общем отрезке. Месяцы внутри отрезка не выкидываем: пропуск виден как пропуск. */
 export async function loadMonths(store: Store, spec: ModelSpec, need: Set<string>, back: number, progress?: (s: string) => void): Promise<Frame> {
   progress?.('Загружаю месячные ряды');
-  const ids = [...need].filter((v) => !SPECIAL.has(v) && !v.startsWith('season'));
+  const ids = [...need].filter((v) => !SPECIAL.has(v) && !v.startsWith('season') && !oneMonth(v));
   const got = new Map(
     await Promise.all(
       ids.map(async (v) => {
@@ -39,6 +39,8 @@ export async function loadMonths(store: Store, spec: ModelSpec, need: Set<string
     if (v === 'trend') return Float64Array.from(time, (t) => t - first + 1);
     if (v === 'event') return Float64Array.from(time, (t) => (spec.event && t >= step ? 1 : 0));
     if (v.startsWith('season.')) return Float64Array.from(time, (t) => (t % 12 === Number(v.slice(7)) - 1 ? 1 : 0));
+    const only = oneMonth(v);
+    if (only) return Float64Array.from(time, (t) => (t === monthIndex(only) ? 1 : 0));
     const s = got.get(v);
     if (!s) throw new Error(`Ряд ${v} не загружен`);
     return Float64Array.from(time, (t) => s.v[t - s.from] ?? NaN);

@@ -3,7 +3,7 @@ import { capital, fmt } from '@/engine/format';
 import { FE_NAME, METHOD, SE_NAME } from '@/engine/model/estimate';
 import { low, sameTerm, termLabel } from '@/engine/model/terms';
 import type { DataKind, Variable } from '@/engine/model/types';
-import { variable, VARS } from '@/engine/model/vars';
+import { oneMonth, variable, VARS } from '@/engine/model/vars';
 import type { FeKey, Method, ModelColumn, ModelSpec, Recipe, Sample, SeKind, Term, View } from '@/engine/recipe';
 import { BROADS, productLabel } from '@/engine/refs';
 import { PRESET } from '@/presets';
@@ -342,7 +342,7 @@ function TermRow({
   const v = variable(data, t.v);
   const [swap, setSwap] = useState(false);
   const step = data === 'series' ? 'месяц' : 'год';
-  const time = !v.fixed && (many || data !== 'pairs') && !['season', 'trend', 'event'].includes(t.v);
+  const time = !v.fixed && (many || data !== 'pairs') && !['season', 'trend', 'event'].includes(t.v) && !oneMonth(t.v);
   const list = VARS[data].filter((x) => (outcome ? x.outcome : x.id !== 'v' || data !== 'pairs'));
   const clean = (o: Term): Term => Object.fromEntries(Object.entries(o).filter(([, x]) => x)) as unknown as Term;
   return (
@@ -356,7 +356,7 @@ function TermRow({
             items={list.map(entry)}
             onPick={(id) => {
               const n = variable(data, id);
-              onChange(n.log && method !== 'ppml' ? { v: id, ln: true } : { v: id });
+              onChange(id === 'month' ? { v: MONTH } : n.log && method !== 'ppml' ? { v: id, ln: true } : { v: id });
               setSwap(false);
               close();
             }}
@@ -364,6 +364,9 @@ function TermRow({
         ) : (
           <div className="term">
             <p className="hint">{v.what}</p>
+            {oneMonth(t.v) && (
+              <input className="field" type="month" min="2012-01" pattern="\d{4}-\d{2}" placeholder="2022-03" aria-label="Месяц, который учитываем отдельно" defaultValue={oneMonth(t.v)} onChange={(e) => oneMonth(`month.${e.target.value}`) && onChange({ v: `month.${e.target.value}` })} />
+            )}
             {list.length > 1 && (
               <button type="button" className="btn btn-soft btn-small" onClick={() => setSwap(true)}>
                 Заменить переменную
@@ -408,7 +411,7 @@ function TermRow({
 function AddTerm({ data, used, y, onAdd }: { data: DataKind; used: Term[]; y: Term; onAdd(t: Term): void }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const start = (id: string): Term => (variable(data, id).log ? { v: id, ln: true } : { v: id });
+  const start = (id: string): Term => (id === 'month' ? { v: MONTH } : variable(data, id).log ? { v: id, ln: true } : { v: id });
   return (
     <>
       <button ref={ref} type="button" className="add" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -431,6 +434,8 @@ function AddTerm({ data, used, y, onAdd }: { data: DataKind; used: Term[]; y: Te
   );
 }
 
+/** С этого месяца начинает выбор, когда добавляют «Отдельный месяц» */
+const MONTH = 'month.2022-03';
 const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 
 /** Событие: когда началось и кого коснулось. */

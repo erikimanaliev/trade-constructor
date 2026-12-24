@@ -2,7 +2,7 @@ import { fmt, money, NBSP, plural } from '../format';
 import type { Method, Term } from '../recipe';
 import { low, termLabel } from './terms';
 import type { DataKind } from './types';
-import { variable } from './vars';
+import { oneMonth, variable } from './vars';
 
 /** Коэффициенты словами. Каждая фраза собирается из вида переменных слева и справа. */
 
@@ -67,6 +67,7 @@ export interface Estimate {
 
 export function sayCoef(c: SayContext, t: Term, e: Estimate, squared?: { linear: boolean; turn?: string }): string {
   if (!Number.isFinite(e.beta) || !Number.isFinite(e.p)) return '';
+  if (oneMonth(t.v)) return `${variable(c.data, t.v).label} учтён отдельно и на остальные коэффициенты не влияет.`;
   if (e.p >= 0.1) return `Связь не видна: коэффициент нельзя отличить от нуля (${pText(e.p)}).`;
   const weak = e.p >= 0.05 ? ' Значимо только на уровне 10 %.' : '';
   if (squared?.linear) return `Читается вместе с квадратом этой же переменной.${weak}`;

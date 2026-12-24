@@ -235,7 +235,7 @@ function ppml(input: FitInput, s: Sample): FitOut {
   const n = y.length;
   const mean = y.reduce((t, v) => t + v, 0) / n;
   if (!(mean > 0)) throw new Error('PPML: зависимая переменная всюду равна нулю');
-  let mu = fe.length ? start(y, fe) : y.map((v) => (v + mean) / 2);
+  let mu = input.start ? Float64Array.from(s.used, (r) => input.start![r]) : fe.length ? start(y, fe) : y.map((v) => (v + mean) / 2);
   let eta = mu.map(Math.log);
   const absorber = fe.length ? new Absorber(fe, n) : undefined;
   let columns = s.X;

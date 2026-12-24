@@ -1,4 +1,5 @@
 import { SERIES as SERIES_INFO } from '../data/series';
+import { capital, NBSP, period } from '../format';
 import type { DataKind, Variable } from './types';
 
 /**
@@ -143,6 +144,7 @@ const SERIES: Variable[] = [
   }),
   { id: 'season', code: 'season', label: 'Сезонность', group: TIME, what: 'Одиннадцать переменных по месяцам: убирают обычные для времени года подъёмы и спады.', source: 'cbr', dummy: true },
   { id: 'trend', code: 'trend', label: 'Время', group: TIME, what: 'Номер месяца: линейный тренд.', source: 'cbr', step: 'на 1 месяц' },
+  { id: 'month', code: 'month', label: 'Отдельный месяц', group: TIME, what: 'Единица только в одном выбранном месяце. Так необычный месяц не влияет на остальные коэффициенты.', source: 'cbr', dummy: true },
   { id: 'event', code: 'event', label: 'Событие', group: TIME, what: 'Единица начиная с месяца события: сдвиг уровня.', source: 'cbr', dummy: true, when: 'После события' },
 ];
 
@@ -154,7 +156,12 @@ const BY_ID: Record<DataKind, Map<string, Variable>> = {
   series: new Map(SERIES.map((v) => [v.id, v])),
 };
 
+/** «month.2022-03»: единица только в марте 2022 года */
+export const oneMonth = (id: string): string | undefined => /^month\.(\d{4}-\d{2})$/.exec(id)?.[1];
+
 export function variable(data: DataKind, id: string): Variable {
+  const month = data === 'series' ? oneMonth(id) : undefined;
+  if (month) return { ...BY_ID.series.get('month')!, id, code: `m${month.replace('-', '_')}`, label: `${capital(period(month, true))}${NBSP}года`, sym: ['D', period(month)] };
   const v = BY_ID[data].get(id);
   if (!v) throw new Error(`В наборе нет переменной ${id}`);
   return v;

@@ -6,20 +6,23 @@ import type { ModelColumn, ModelSpec, Term } from '../recipe';
 import { codeFor } from './code';
 import { codeOf, spread } from './design';
 import { estimate, METHOD, toColumn, type Fitted } from './estimate';
-import { eventStudy } from './event';
+import { eventStudy, type EventStudy } from './event';
 import { values, type Frame } from './frame';
-import { potential, scatter } from './gravity';
+import { potential, scatter, shortfall } from './gravity';
 import { describe } from './method';
 import { loadMonths } from './months';
 import { modelNotes } from './notes';
 import { loadPairs } from './pairs';
 import { loadPanel } from './panel';
+import { hinge, hingeNote, main, sayHinge, type Hinge } from './robust';
+import { pText } from './say';
 import { low, parts, reach, termLabel } from './terms';
 
 export { VARS, variable } from './vars';
 export { termCode, termLabel } from './terms';
 
 type Progress = (text: string) => void;
+type Held = { col: number; m: Fitted; h: Hinge };
 
 const every = (c: ModelColumn): Term[] => [c.y, ...c.x, ...(c.instruments ?? [])];
 
@@ -43,7 +46,7 @@ export async function runModel(store: Store, spec: ModelSpec, progress?: Progres
   }
   const cols = fits.map((m) => toColumn(f, m, names));
   progress?.('Проверяю модель');
-  const main = fits[fits.length - 1];
+  const last = fits[fits.length - 1];
   const tests: TestResult[] = [];
   const paths: ModelResult['paths'] = [];
   const withEvent = [...fits].reverse().find((m) => m.col.x.some((t) => t.v === 'event' && !t.by));
@@ -52,19 +55,28 @@ export async function runModel(store: Store, spec: ModelSpec, progress?: Progres
     paths.push(study.path);
     if (study.test) tests.push(study.test);
   }
-  const notes: Note[] = modelNotes(f, spec, fits, { vif: [] });
+  const held: Held[] = [];
+  for (const [k, m] of fits.entries()) {
+    if (f.kind === 'pairs' && m !== last) continue;
+    for (const x of main(f, m, cols[k])) {
+      const h = hinge(f, m, x);
+      if (h) held.push({ col: k, m, h });
+    }
+  }
+  const alone = hingeNote(f, held, fits.length);
+  const notes: Note[] = [...(alone ? [alone] : []), ...modelNotes(f, spec, fits, { vif: [] })];
   const model: ModelResult = {
     cols,
     tests,
-    fit: scatter(f, main),
-    gaps: potential(f, spec, main),
+    fit: scatter(f, last),
+    gaps: potential(f, spec, last),
     ...(paths.length ? { paths } : {}),
     code: codeFor(f, spec, fits),
     data: dataTable(f, fits),
   };
   return {
     title: title(f, spec),
-    say: headline(cols, fits, f),
+    say: [...shortfall(f, spec, model.gaps), ...headline(cols, fits, f, held, study)],
     notes,
     steps: stepInfo(f, spec, fits),
     sources: f.sources,
@@ -83,26 +95,15 @@ function title(f: Frame, spec: ModelSpec): string {
   return `${termLabel(f.kind, spec.cols[0].y)}: ${f.kind === 'panel' ? 'модель по странам' : 'модель по месяцам'}, ${span(f)}`;
 }
 
-/** Самое важное из последнего столбца: событие, расстояние, союзы, а для остальных данных первые переменные. */
-const FIRST = ['event', 'dist', 'distw', 'eaeu', 'fta', 'cis', 'exussr'];
-
-function headline(cols: FitColumn[], fits: Fitted[], f: Frame): string[] {
+/** Самое важное из последнего столбца, и сразу рядом то, что этот вывод ослабляет. */
+function headline(cols: FitColumn[], fits: Fitted[], f: Frame, held: Held[], study?: EventStudy | null): string[] {
   const m = fits[fits.length - 1];
   const c = cols[cols.length - 1];
-  const rank = (name: string) => {
-    const t = m.d.terms.get(name);
-    if (!t || t.by) return 99;
-    const k = FIRST.indexOf(t.v);
-    return f.kind === 'pairs' ? (k < 0 ? 50 : k) : t.v === 'event' ? 0 : 10;
-  };
-  const pick = c.coefs
-    .filter((x) => x.say && !x.say.startsWith('Читается вместе'))
-    .map((x, k) => ({ x, k }))
-    .sort((a, b) => rank(a.x.name) - rank(b.x.name) || a.k - b.k)
-    .slice(0, 2)
-    .map(({ x }) => (x.say!.startsWith('Связь не видна') ? `«${x.label}»: ${low(x.say!)}` : x.say!));
-  if (cols.length > 1 && pick.length) pick.push(`Это по последнему столбцу (${c.method}${m.fe.length ? ' с эффектами' : ''}).`);
-  return pick;
+  const out = main(f, m, c).map((x) => (x.say!.startsWith('Связь не видна') ? `«${x.label}»: ${low(x.say!)}` : x.say!));
+  for (const { m: of, h } of held) if (of === m && h.breaks) out.push(sayHinge(f, m, h));
+  if (study?.test && !study.test.ok) out.push(`Расхождения были ещё до события (${pText(study.test.p!)}), поэтому весь рост событию приписывать нельзя.`);
+  if (cols.length > 1 && out.length) out.push(`Это по последнему столбцу (${c.method}${m.fe.length ? ' с эффектами' : ''}).`);
+  return out;
 }
 
 function stepInfo(f: Frame, spec: ModelSpec, fits: Fitted[]): Outcome['steps'] {
@@ -111,7 +112,9 @@ function stepInfo(f: Frame, spec: ModelSpec, fits: Fitted[]): Outcome['steps'] {
   const what = f.kind === 'pairs' ? 'пара стран за год' : f.kind === 'panel' ? 'страна за год' : 'месяц';
   const lost = [...f.lost, ...[...fits].sort((a, b) => a.out.n - b.out.n)[0].d.lost];
   const gone: StepInfo = {
-    text: lost.length ? `Не вошло: ${lost.slice(0, 3).map((l) => `${fmt(l.n, 0)} (${l.why})`).join(', ')}` : 'Все строки вошли в расчёт',
+    text: lost.length
+      ? `Не вошло: ${lost.slice(0, 3).map((l) => `${fmt(l.n, 0)} (${l.why})`).join(', ')}${lost.length > 3 ? ` и ещё ${fmt(lost.slice(3).reduce((s, l) => s + l.n, 0), 0)}` : ''}`
+      : 'Все строки вошли в расчёт',
   };
   const lo = Math.min(...n);
   const hi = Math.max(...n);

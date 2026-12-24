@@ -1,6 +1,7 @@
 import type { ColumnsResult, ModelResult } from '../outcome';
 import type { ModelSpec } from '../recipe';
-import { expandCountries, FOCUS } from '../refs';
+import { and, money } from '../format';
+import { BY_ISO, countryLabel, expandCountries, FOCUS } from '../refs';
 import { USD } from '../unit';
 import type { Fitted } from './estimate';
 import type { Frame } from './frame';
@@ -55,7 +56,7 @@ export function potential(f: Frame, spec: ModelSpec, m: Fitted): ColumnsResult |
   }
   if (!list.length) return undefined;
   list.sort((a, b) => Math.abs(b.fact - b.model) - Math.abs(a.fact - a.model));
-  const top = list.slice(0, ROWS).sort((a, b) => b.fact - b.model - (a.fact - a.model));
+  const top = list.slice(0, ROWS).sort((a, b) => a.fact - a.model - (b.fact - b.model));
   return {
     rows: top.map((x) => ({ id: `${iso[0](x.r)}-${iso[1](x.r)}`, label: f.label(x.r).replace(/, \d{4}$/, ''), country: iso[0](x.r), item: iso[1](x.r) })),
     cols: [
@@ -68,4 +69,16 @@ export function potential(f: Frame, spec: ModelSpec, m: Fitted): ColumnsResult |
     scatter: { x: 'model', y: 'fact' },
     sort: 'gap',
   };
+}
+
+/** Когда спрашивают про одну страну, сразу называем пары, где до модели не хватает больше всего. */
+export function shortfall(f: Frame, spec: ModelSpec, t: ColumnsResult | undefined): string[] {
+  const me = spec.focus?.length === 1 ? spec.focus[0] : undefined;
+  if (!t || !me || !BY_ISO.has(me)) return [];
+  const low = t.rows.flatMap((r, i) => {
+    const gap = t.y[i * t.cols.length + 2];
+    return gap < 0 && t.y[i * t.cols.length + 3] < 0.9 ? [`${r.country === me ? `экспорту ${countryLabel(r.item!, 'to')}` : `импорту из ${countryLabel(r.country!, 'g')}`} (${money(-gap, 'usd')})`] : [];
+  });
+  if (!low.length) return [`${countryLabel(me)}: ни с одним крупным партнёром торговля не ниже модели.`];
+  return [`Больше всего до уровня модели в ${f.span[1]} году не хватало ${and(low.slice(0, 3))}.`];
 }

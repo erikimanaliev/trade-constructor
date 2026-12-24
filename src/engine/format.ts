@@ -79,6 +79,9 @@ export function date(iso: string): string {
   return d ? `${d}${NBSP}${MONTHS_GEN[m - 1]} ${y}` : period(iso, true);
 }
 
+/** «2022-03» -> «марта 2022 года» */
+export const monthGen = (label: string) => `${MONTHS_GEN[Number(label.slice(5)) - 1]}${NBSP}${label.slice(0, 4)}${NBSP}года`;
+
 export const capital = (s: string) => s.slice(0, 1).toUpperCase() + s.slice(1);
 
 /** «а, б и в» */
