@@ -7,6 +7,7 @@ import { calm } from '@/ui/hooks';
 import { Icon } from '@/ui/icons';
 import { gsap, SplitText, useGSAP } from '@/ui/motion';
 import { crane, words } from './posterScene';
+import { drawRig, PIVOT, slings } from './ropes';
 
 /** Первый экран: фраза, одна красная кнопка и контейнер, который стоит сам по себе. */
 export function Poster() {
@@ -23,13 +24,45 @@ export function Poster() {
       const text = words(split.lines, get('.poster-text > p'), get('.poster-act')).eventCallback('onComplete', () => split.revert());
 
       // На компьютере груз приходит из-за верхнего края окна, на телефоне из светлой дымки под кнопкой
-      const stage = get('.cargo-in').getBoundingClientRect();
-      const lift = phone ? stage.height * 0.68 : Math.max(360, stage.top + scrollY + stage.height * 0.82);
+      const place = get('.cargo-in') as HTMLElement;
+      const stage = place.getBoundingClientRect();
+      const unit = stage.width / 1500;
+      const above = (stage.top + scrollY) / unit;
+      const lift = phone ? 930 * 0.68 : Math.max(580, above + 930 * 0.82);
       const box = get('.cargo-box') as HTMLImageElement;
-      const load = crane({ rig: get('.cargo-rig'), box, shadow: get('.cargo-shadow'), ropes: get('.cargo-ropes g') }, lift).pause(0);
+      box.style.transformOrigin = `${PIVOT.x / 15}% ${PIVOT.y / 9.3}%`;
+
+      // Холст для тросов живёт только пока идёт сцена
+      const canvas = document.createElement('canvas');
+      const top = phone ? 0 : -Math.max(0, above);
+      const dpr = Math.min(2, devicePixelRatio || 1);
+      canvas.className = 'cargo-ropes';
+      canvas.width = Math.round(stage.width * dpr);
+      canvas.height = Math.round((400 - top) * unit * dpr);
+      canvas.style.cssText = `top:${top * unit}px;width:${stage.width}px;height:${canvas.height / dpr}px`;
+      place.append(canvas);
+      const c = canvas.getContext('2d')!;
+      // Крюк виден под шапкой сайта, но не ложится на контейнер
+      const sim = slings(lift, phone ? -260 : Math.max(-330, Math.min(-90, 64 / unit + 60 - above)));
+
+      const load = crane(get('.cargo-shadow'), lift, (p, t) => {
+        box.style.transform = `translate3d(0,${p.y * unit}px,0) rotate(${p.tilt}rad) translateY(${(1 - p.press) * (738 - PIVOT.y) * unit}px) scaleY(${p.press})`;
+        sim.to(t);
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.clearRect(0, 0, canvas.width, canvas.height);
+        c.scale(unit * dpr, unit * dpr);
+        c.translate(0, -top);
+        drawRig(c, sim, lift, top);
+      }).pause(0);
+      const done = () => {
+        canvas.remove();
+        box.style.transform = '';
+      };
+      load.eventCallback('onComplete', done);
+      box.style.transform = `translate3d(0,${-lift * unit}px,0)`;
 
       const still = import.meta.env.VITE_DRAFT && new URLSearchParams(location.search).get('t');
-      if (still) (text.pause(+still), load.pause(+still));
+      if (still) (text.pause(+still), load.pause(+still, false));
       else {
         const go = contextSafe!(() => void load.play());
         box.decode().then(go, go);
@@ -37,6 +70,7 @@ export function Poster() {
 
       // При прокрутке контейнер спокойно уезжает и уступает место графику
       gsap.to(get('.cargo'), { xPercent: phone ? 24 : 42, yPercent: 8, ease: 'power1.in', scrollTrigger: { trigger: el, start: 'top top', end: 'bottom 12%', scrub: 0.8 } });
+      return done;
     },
     { scope: root },
   );
@@ -59,16 +93,7 @@ export function Poster() {
       <div className="cargo" aria-hidden="true">
         <div className="cargo-in">
           <img className="cargo-shadow" src={shadow} alt="" width={1500} height={930} />
-          <div className="cargo-rig">
-            <img className="cargo-box" src={cargo} alt="" width={1500} height={930} fetchPriority="high" />
-            {/* Тросы к четырём верхним углам; без анимации их не видно */}
-            <svg className="cargo-ropes" viewBox="0 0 1500 930">
-              <g>
-                <path d="M745-330V-2400M745-330 277 263M745-330 447 322M745-330 1027 191M745-330 1232 235" />
-                <circle cx="745" cy="-330" r="13" />
-              </g>
-            </svg>
-          </div>
+          <img className="cargo-box" src={cargo} alt="" width={1500} height={930} fetchPriority="high" />
         </div>
       </div>
     </section>

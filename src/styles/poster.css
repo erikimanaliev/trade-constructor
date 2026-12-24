@@ -50,34 +50,12 @@
   inset: 0;
   transform-origin: 50% 68%;
 }
-/* Груз качается вокруг крюка, проседает к земле */
-.cargo-rig {
-  position: relative;
-  transform-origin: 49.7% -35.5%;
-}
 .cargo-box {
-  transform-origin: 50% 79.4%;
+  position: relative;
 }
 .cargo-ropes {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  fill: none;
-  stroke: color-mix(in srgb, var(--ink) 80%, var(--paper));
-  stroke-width: 1.5px;
-}
-.cargo-ropes path {
-  vector-effect: non-scaling-stroke;
-}
-.cargo-ropes circle {
-  fill: var(--ink);
-  stroke: none;
-}
-/* Пока сцена не началась и без анимации тросов нет */
-.cargo-ropes g {
-  opacity: 0;
+  left: 0;
 }
 /* Строки выходят из-под маски: снизу запас на хвосты «р» и «у» */
 .poster .ln-mask {
