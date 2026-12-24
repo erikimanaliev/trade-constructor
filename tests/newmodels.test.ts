@@ -42,15 +42,19 @@ describe('настройки сами остаются выполнимыми', 
 
 describe.skipIf(!existsSync('.baci'))('на настоящих данных', () => {
   const run = (m: ModelSpec) => runModel(diskStore(), m);
-  test('инерция экспорта: оценка между границами, слова не обещают лишнего', async () => {
+  test('инерция открытости: оценка между границами, слова не обещают лишнего', async () => {
     const o = await run(spec('openness-inertia'));
-    const b = o.model!.cols.map((c) => c.coefs[0].beta);
-    for (const v of b.slice(2)) {
-      expect(v).toBeGreaterThan(b[1]);
-      expect(v).toBeLessThan(b[0]);
-    }
-    expect(o.model!.tests.map((t) => t.id)).toEqual(expect.arrayContaining(['ar1', 'ar2', 'hansen', 'extra']));
-    expect(o.notes.map((n) => n.title)).toContain('Ответ зависит от числа прошлых лет');
+    const [ols, within, , system] = o.model!.cols.map((c) => c.coefs[0].beta);
+    expect(system).toBeGreaterThan(within);
+    expect(system).toBeLessThan(ols);
+    // Шаблон показывает метод там, где его условия выполнены: если данные изменятся и это перестанет быть так, нужен другой шаблон
+    const p = Object.fromEntries(o.model!.tests.map((t) => [t.id, t.p!]));
+    expect(p.ar1).toBeLessThan(0.05);
+    for (const id of ['ar2', 'hansen', 'extra']) expect(p[id]).toBeGreaterThan(0.1);
+    expect(o.notes.map((n) => n.title)).toContain('Оценка у края ожидаемых границ');
+    // Числа повторены в Python (pydynpd), R (plm) и отдельной программой по формулам Рудмана
+    expect(system).toBeCloseTo(0.963289, 5);
+    expect(o.model!.cols[3].coefs[0].se).toBeCloseTo(0.063424, 5);
     if (o.model!.cols[3].coefs[0].ci[1] >= 1) expect(o.say.join()).toContain('Точность мала');
   }, 60_000);
   test('инструментов больше, чем стран: есть предупреждение', async () => {

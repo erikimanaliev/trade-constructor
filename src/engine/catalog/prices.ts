@@ -135,19 +135,30 @@ export const PRICE_INDICATORS: Indicator[] = [
     group: 'prices',
     name: 'Условия торговли',
     short: 'Дорожает ли экспорт быстрее импорта',
-    aka: ['terms of trade', 'net barter terms of trade', 'ценовые условия торговли', 'NBTT'],
+    aka: ['terms of trade', 'net barter terms of trade', 'ценовые условия торговли', 'NBTT', 'income terms of trade', 'покупательная способность экспорта', 'purchasing power of exports', 'gross barter terms of trade', 'валовые условия торговли'],
     what: 'Индекс цен экспорта, делённый на индекс цен импорта. Больше 100: за тот же вывоз страна может купить больше, чем в первый год.',
     when: 'Классическая переменная в работах о сырьевых странах, курсе и росте.',
     limits: [UNIT_VALUES, COVER, 'У Всемирного банка и ЮНКТАД свои индексы условий торговли: они строятся иначе, поэтому числа могут отличаться.'],
-    refs: ['xpi2009', 'silver2009'],
+    refs: ['xpi2009', 'silver2009', 'unctadtot'],
     formula: eq(id('ToT'), row(frac(v('P', 'x'), v('P', 'm')), times, num('100'))),
-    where: [['P_x, P_m', 'индексы цен Фишера для экспорта и импорта']],
-    controls: [ONE_SHEET('Страны', 11), YEARS, PARTNERS, PRODUCTS, CUT],
-    defaults: { countries: ['RUS', 'KAZ', 'UZB', 'CHN'], years: ALL, cut: 5 },
+    where: [['P_x, P_m', 'индексы цен Фишера для экспорта и импорта'], ['покупательная способность', 'индекс стоимости экспорта, делённый на P_m'], ['валовые условия', 'индекс объёма импорта, делённый на индекс объёма экспорта']],
+    controls: [ONE_SHEET('Страны', 11), YEARS, PARTNERS, PRODUCTS, CUT, { k: 'variant', step: 'calc', label: 'Какой индекс', options: [{ id: 'price', label: 'ценовые', what: 'Цены экспорта к ценам импорта' }, { id: 'income', label: 'покупательная способность экспорта', what: 'Сколько импорта можно купить на всю выручку от экспорта: её индекс делится на цены импорта' }, { id: 'gross', label: 'валовые', what: 'Физический объём импорта к физическому объёму экспорта' }] }],
+    defaults: { countries: ['RUS', 'KAZ', 'UZB', 'CHN'], years: ALL, cut: 5, variant: 'price' },
     chart: 'line',
     sources: ['baci'],
-    title: (p) => `Условия торговли ${whose(p)}: ${p.years[0]} год равен 100`,
-    sheet: (p) => ({ countries: p.countries, years: p.years, blocks: [...pq(p, 'x', 'X', 'Q'), ...pq(p, 'm', 'M', 'N')], expr: `ФИШЕР(X; Q; ${cutOf(p)})/ФИШЕР(M; N; ${cutOf(p)})*100`, unit: { k: 'index' } }),
+    title: (p) => `${p.variant === 'income' ? 'Покупательная способность экспорта' : p.variant === 'gross' ? 'Валовые условия торговли' : 'Условия торговли'} ${whose(p)}: ${p.years[0]} год равен 100`,
+    sheet: (p) => {
+      const [px, pm] = [`ФИШЕР(X; Q; ${cutOf(p)})`, `ФИШЕР(M; N; ${cutOf(p)})`];
+      const all = (name: string, flow: 'x' | 'm') => trade(name, { flow, ...mates(p), ...goods(p) });
+      const [sold, bought] = [`ИНДЕКС(V; ${p.years[0]})`, `ИНДЕКС(W; ${p.years[0]})`];
+      return {
+        countries: p.countries,
+        years: p.years,
+        blocks: [...(p.variant === 'income' ? [] : pq(p, 'x', 'X', 'Q')), ...pq(p, 'm', 'M', 'N'), ...(p.variant === 'income' || p.variant === 'gross' ? [all('V', 'x')] : []), ...(p.variant === 'gross' ? [all('W', 'm')] : [])],
+        expr: p.variant === 'income' ? `${sold}/${pm}*100` : p.variant === 'gross' ? `(${bought}/${pm})/(${sold}/${px})*100` : `${px}/${pm}*100`,
+        unit: { k: 'index' },
+      };
+    },
   },
   {
     id: 'price-gap',

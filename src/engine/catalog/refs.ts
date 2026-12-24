@@ -81,6 +81,25 @@ const LIST: Ref[] = [
   document('wits', 'World Bank', 2024, 'Trade Indicators', 'World Integrated Trade Solution (WITS), Online Help', { url: 'https://wits.worldbank.org/wits/wits/witshelp/Content/Utilities/e1.trade_indicators.htm' }),
   document('practical2012', 'WTO and UNCTAD', 2012, 'A Practical Guide to Trade Policy Analysis', 'Geneva: World Trade Organization, Chapter 1', { url: 'https://unctad.org/system/files/official-document/gds2012d2_ch1_en.pdf' }),
 
+  // ---------- Простые отношения, колебания и сдвиги ----------
+  article('constantinescu2020', ['Constantinescu C.', 'Mattoo A.', 'Ruta M.'], 2020, 'The Global Trade Slowdown: Cyclical or Structural?', 'The World Bank Economic Review', '34', '1', '121–142', { doi: '10.1093/wber/lhx027' }),
+  article('cariolle2015', ['Cariolle J.', 'Goujon M.'], 2015, 'Measuring Macroeconomic Instability: A Critical Survey Illustrated with Exports Series', 'Journal of Economic Surveys', '29', '1', '1–26', { doi: '10.1111/joes.12036' }),
+  article('belova2024', ['Белова Т.Н.'], 2024, 'Индексный метод оценки структурных сдвигов в экономике: вопросы теории и практики', 'Статистика и экономика', '21', '1', '4–14', { doi: '10.21686/2500-3925-2024-1-4-14' }),
+  article('edwards2002', ['Edwards L.', 'Schoer V.'], 2002, 'Measures of Competitiveness: A Dynamic Approach to South Africa’s Trade Performance in the 1990s', 'South African Journal of Economics', '70', '6', '1008–1046', { doi: '10.1111/j.1813-6982.2002.tb00055.x' }),
+  book('hirschman1945', ['Hirschman A.O.'], 1945, 'National Power and the Structure of Foreign Trade', 'Berkeley', 'University of California Press'),
+  document('itcmap2014', 'International Trade Centre', 2014, 'Trade Map User Guide', 'Geneva: ITC Market Analysis and Research, December 2014. Equation 3', { url: 'https://www.trademap.org/Docs/TradeMap-embedded_malawi-UserGuide-EN.pdf' }),
+  document('witsoutcomes', 'World Bank', 2024, 'Trade Outcomes Indicators', 'World Integrated Trade Solution (WITS), Online Help', { url: 'https://wits.worldbank.org/WITS/WITS/TradeIndicatorsHelp/TradeOutcomes_Help.htm' }),
+  article('carrere2005', ['Carrère C.', 'Schiff M.'], 2005, 'On the Geography of Trade: Distance is Alive and Well', 'Revue économique', '56', '6', '1249–1274', { url: 'https://econpapers.repec.org/RePEc:cai:recosp:reco_566_1249' }),
+  article('novy2013', ['Novy D.'], 2013, 'Gravity Redux: Measuring International Trade Costs with Panel Data', 'Economic Inquiry', '51', '1', '101–121', { doi: '10.1111/j.1465-7295.2011.00439.x' }),
+  document('unctadtot', 'UNCTAD', 2022, 'Fact sheet #4: Trade indicators', 'UNCTAD Handbook of Statistics 2022', { url: 'https://unctad.org/system/files/official-document/tdstat47_FS04_en.pdf' }),
+  document('wdi', 'World Bank', 2026, 'World Development Indicators', 'Washington, DC: World Bank', { url: 'https://databank.worldbank.org/source/world-development-indicators' }),
+
+  // ---------- Группировки товаров ----------
+  article('lall2000', ['Lall S.'], 2000, 'The Technological Structure and Performance of Developing Country Manufactured Exports, 1985–98', 'Oxford Development Studies', '28', '3', '337–369', { doi: '10.1080/713688318' }),
+  document('unctadlall', 'UNCTAD', 2024, 'Classification of SITC Rev. 3 products by technological categories (Lall)', 'UNCTADstat, Classifications', { url: 'https://unctadstat.unctad.org/EN/Classifications/DimSitcRev3Products_Ldc_Hierarchy.pdf' }),
+  document('commodity2025', 'UNCTAD', 2025, 'The State of Commodity Dependence 2025', 'UNCTAD/DITC/COM/2025/3, Geneva', { url: 'https://unctad.org/publication/state-commodity-dependence-2025' }),
+  document('bec2002', 'United Nations Statistics Division', 2002, 'Classification by Broad Economic Categories, Rev. 4', 'Statistical Papers, Series M, No. 53, Rev. 4, New York', { url: 'https://unstats.un.org/unsd/publication/SeriesM/SeriesM_53rev4c.pdf' }),
+
   // ---------- Внутриотраслевая торговля ----------
   book('grubel1975', ['Grubel H.G.', 'Lloyd P.J.'], 1975, 'Intra-Industry Trade: The Theory and Measurement of International Trade in Differentiated Products', 'London', 'Macmillan'),
   article('brulhart1994', ['Brülhart M.'], 1994, 'Marginal intra-industry trade: Measurement and relevance for the pattern of industrial adjustment', 'Weltwirtschaftliches Archiv', '130', '3', '600–613', { doi: '10.1007/BF02707615' }),
