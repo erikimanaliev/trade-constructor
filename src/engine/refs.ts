@@ -43,7 +43,7 @@ export const BROADS: Broad[] = (countriesJson.broad as RawBroad[]).map((b) => ({
 }));
 
 export const CHAPTERS = (productsJson.chapters as [string, string, string][]).map(([code, name, broad]) => ({ code, name, broad }));
-export const HEADINGS = (productsJson.headings as [string, string][]).map(([code, name]) => ({ code, name }));
+export const HEADINGS = (productsJson.headings as [string, string, string][]).map(([code, name, six]) => ({ code, name, six: (six.match(/../g) ?? []).map((x) => code + x) }));
 const CHAPTER_NAME = new Map(CHAPTERS.map((c) => [c.code, c.name]));
 const HEADING_NAME = new Map(HEADINGS.map((h) => [h.code, h.name]));
 

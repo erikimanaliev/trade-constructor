@@ -86,7 +86,8 @@ def build() -> None:
         DATA / "refs" / "products.json",
         {
             "chapters": [[c["code"], c["name"], broad(int(c["code"]))] for c in chapters],
-            "headings": [[h, short[h]] for h in heads],
+            # третьим идут последние две цифры всех кодов позиции подряд: по ним считают, сколько в справочнике товаров
+            "headings": [[h, short[h], "".join(sorted(c[4:] for c in codes if c[:4] == h))] for h in heads],
         },
     )
     for ch in chapters:

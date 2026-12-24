@@ -1,11 +1,11 @@
 import { margins as marginsOf, theil, type ByProduct, type Margins } from '../../calc/margins';
 import { width, yearAxis, type Grid } from '../../data/grid';
-import type { Store } from '../../data/store';
 import { loadGrid } from '../../data/trade';
 import { loadWorldProducts } from '../../data/world';
 import { and, count, fmt } from '../../format';
 import { eq, frac, id, num, op, paren, row, sub, sum } from '../../formula';
 import type { TableResult } from '../../outcome';
+import { countLines } from '../../products';
 import type { Params } from '../../recipe';
 import { countryLabel, expandCountries } from '../../refs';
 import type { Indicator } from '../types';
@@ -167,13 +167,6 @@ export const marginsIndicator: Indicator = {
   },
 };
 
-async function countLines(store: Store, level: 4 | 6): Promise<number> {
-  const { k } = await store.parquet('baci/w/products.parquet');
-  const seen = new Set<number>();
-  for (let r = 0; r < k.length; r++) seen.add(level === 6 ? k[r] : Math.floor(k[r] / 100));
-  return seen.size;
-}
-
 const PARTS = [
   { id: 'ext', name: 'ширина' },
   { id: 'int', name: 'глубина' },
@@ -238,7 +231,8 @@ export const theilParts: Indicator = {
     const { level, notes } = levelFor({ ...p, partner: 'world' }, chosen);
     const [from, to] = p.years;
     const size = to - from + 1;
-    const [n, ...own] = await Promise.all([countLines(store, level), ...chosen.map((iso) => loadGrid(store, { reporter: iso, flow: 'x', years: p.years, by: 'product', level }))]);
+    const n = countLines(level);
+    const own = await Promise.all(chosen.map((iso) => loadGrid(store, { reporter: iso, flow: 'x', years: p.years, by: 'product', level })));
     const list = chosen.map((iso, i) => ({ iso, t: theil(byProduct(own[i]), n, size) }));
     const rows =
       (p.variant ?? 'parts') === 'parts'

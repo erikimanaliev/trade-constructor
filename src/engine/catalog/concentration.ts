@@ -1,6 +1,7 @@
 import { eq, frac, id, num, op, row, sub, sum, sup } from '../formula';
 import type { Params, Sheet } from '../recipe';
 import { ALL, about, BY, COUNTRIES, flowOf, FLOWS, goods, LEVEL, minus, PRODUCTS, r, times, total, trade, v, who, YEARS } from './build';
+import { countLines, type Level } from '../products';
 import type { Indicator } from './types';
 
 const block = (p: Params) => trade('A', { flow: p.flow, by: p.by ?? 'partner', level: p.level ?? 4, ...goods(p) });
@@ -9,6 +10,9 @@ const what = (p: Params) => (p.by === 'product' ? 'по товарам' : p.flow
 const title = (name: string) => (p: Params) => `${name} ${flowOf(p).g} ${what(p)}: ${who(p)}${about(p)}`;
 const controls: Indicator['controls'] = [COUNTRIES('Страны', 12), FLOWS(), BY('Концентрация чего', 'partner', 'product'), LEVEL(), YEARS, PRODUCTS];
 const defaults: Params = { countries: ['RUS', 'KAZ', 'BLR', 'UZB', 'KGZ', 'ARM'], years: ALL, flow: 'm', by: 'partner', level: 4 };
+/** Для товаров n общее у всех стран: сколько позиций в справочнике. Иначе страна с коротким списком товаров выглядит разнообразнее, чем она есть. */
+const lines = (p: Params) => (p.by === 'product' ? `; ${countLines((p.level ?? 4) as Level, p.products, p.exceptProducts)}` : '');
+const NUMBER: [string, string] = ['n', 'для товаров: сколько позиций в справочнике, вместе с теми, которых нет в торговле; для партнёров: сколько партнёров, с которыми торговля есть'];
 const S: [string, string] = ['s_k', 'доля партнёра или товара k: от 0 до 1'];
 const GAP = 'Партнёры, о торговле с которыми не отчиталась ни одна сторона, в расчёт не входят. Для России и Беларуси с 2022 года это значит, что настоящая концентрация немного другая.';
 
@@ -64,13 +68,13 @@ export const CONCENTRATION_INDICATORS: Indicator[] = [
     limits: ['Величина зависит от числа строк, поэтому сравнивайте расчёты на одном уровне подробности.', GAP],
     refs: ['theil1967', 'cadot2011'],
     formula: eq(id('T'), row(frac(num('1'), id('n')), total('k', frac(v('x', 'k'), id('μ')), op('·'), op('ln'), frac(v('x', 'k'), id('μ'))))),
-    where: [['x_k', 'торговля с партнёром или товаром k'], ['μ', 'среднее по всем строкам'], ['n', 'число строк, где торговля есть']],
+    where: [['x_k', 'торговля с партнёром или товаром k'], ['μ', 'среднее по всем строкам'], NUMBER],
     controls,
     defaults: { ...defaults, flow: 'x', by: 'product' },
     chart: 'line',
     sources: ['baci'],
     title: title('Индекс Тейла'),
-    sheet: sheet(() => 'ТЕЙЛ(A)', { k: 'num', digits: 2 }),
+    sheet: sheet((p) => `ТЕЙЛ(A${lines(p)})`, { k: 'num', digits: 2 }),
   },
   {
     id: 'gini',
@@ -83,13 +87,13 @@ export const CONCENTRATION_INDICATORS: Indicator[] = [
     limits: ['Для экспорта по подробным товарам почти всегда выше 0,9, поэтому различия стран видны плохо.', GAP],
     refs: ['cadot2011'],
     formula: eq(id('G'), row(frac(row(num('2'), total('k', row(id('k'), op('·'), v('s', 'k')))), id('n')), minus, frac(row(id('n'), op('+'), num('1')), id('n')))),
-    where: [['s_k', 'доли по возрастанию'], ['n', 'число строк']],
+    where: [['s_k', 'доли по возрастанию'], NUMBER],
     controls,
     defaults: { ...defaults, flow: 'x', by: 'product' },
     chart: 'line',
     sources: ['baci'],
     title: title('Коэффициент Джини'),
-    sheet: sheet(() => 'ДЖИНИ(A)', { k: 'num', digits: 3 }),
+    sheet: sheet((p) => `ДЖИНИ(A${lines(p)})`, { k: 'num', digits: 3 }),
   },
   {
     id: 'entropy',

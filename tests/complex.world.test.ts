@@ -161,7 +161,7 @@ describe('ширина и глубина', () => {
     const run = async (variant: string) => (await theilParts.compute!(worldStore(rows), { ...theilParts.defaults, countries: ['CHN'], years: [2013, 2014], variant })).table!;
     const [parts, total] = [await run('parts'), await run('total')];
     expect(parts.rows.map((r) => r.id)).toEqual(['ext', 'int']);
-    expect([...parts.y]).toEqual([Math.log(2), 0, 0, 0]);
-    expect([...total.y]).toEqual([Math.log(2), 0]);
+    expect([...parts.y]).toEqual([Math.log(5199), Math.log(5199 / 2), 0, 0]);
+    expect([...total.y]).toEqual([Math.log(5199), Math.log(5199 / 2)]);
   });
 });

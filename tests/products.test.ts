@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { makeProductFilter, parentsOf } from '@/engine/products';
+import { countLines, makeProductFilter, parentsOf } from '@/engine/products';
 
 describe('фильтр товаров', () => {
   test('без выбора пропускает всё и не требует разбивки по товарам', () => {
@@ -38,5 +38,16 @@ describe('фильтр товаров', () => {
     expect(parentsOf(40610, 2)).toBe('04');
     expect(parentsOf(40610, 4)).toBe('0406');
     expect(parentsOf(40610, 6)).toBe('040610');
+  });
+});
+
+describe('сколько товаров в справочнике', () => {
+  test('столько же, сколько в BACI HS2012: 5199, 1224 и 96', () => {
+    expect([countLines(6), countLines(4), countLines(2)]).toEqual([5199, 1224, 96]);
+  });
+  test('выбор и исключение товаров учитываются', () => {
+    expect(countLines(4, ['01'])).toBe(6);
+    expect(countLines(4, ['01'], ['0101'])).toBe(5);
+    expect(countLines(6, ['100119'])).toBe(1);
   });
 });
