@@ -1,3 +1,4 @@
+import { en } from '@/i18n/t';
 import { eq, frac, id, num, op, row, sub, sum, sup } from '../formula';
 import type { Params, Sheet } from '../recipe';
 import { ALL, about, BY, COUNTRIES, flowOf, FLOWS, goods, LEVEL, minus, PRODUCTS, r, times, total, trade, v, who, YEARS } from './build';
@@ -7,7 +8,7 @@ import type { Indicator } from './types';
 const block = (p: Params) => trade('A', { flow: p.flow, by: p.by ?? 'partner', level: p.level ?? 4, ...goods(p) });
 const sheet = (expr: (p: Params) => string, unit?: Sheet['unit']) => (p: Params): Sheet => ({ countries: p.countries, years: p.years, blocks: [block(p)], expr: expr(p), unit });
 const what = (p: Params) => (p.by === 'product' ? 'по товарам' : p.flow === 'm' ? 'по поставщикам' : p.flow === 'x' ? 'по покупателям' : 'по партнёрам');
-const title = (name: string) => (p: Params) => `${name} ${flowOf(p).g} ${what(p)}: ${who(p)}${about(p)}`;
+const title = (name: string) => (p: Params) => `${name} ${en() ? 'of ' : ''}${flowOf(p).g} ${what(p)}: ${who(p)}${about(p)}`;
 const controls: Indicator['controls'] = [COUNTRIES('Страны', 12), FLOWS(), BY('Концентрация чего', 'partner', 'product'), LEVEL(), YEARS, PRODUCTS];
 const defaults: Params = { countries: ['RUS', 'KAZ', 'BLR', 'UZB', 'KGZ', 'ARM'], years: ALL, flow: 'm', by: 'partner', level: 4 };
 /** Для товаров n общее у всех стран: сколько позиций в справочнике. Иначе страна с коротким списком товаров выглядит разнообразнее, чем она есть. */

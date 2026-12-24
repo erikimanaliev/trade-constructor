@@ -1,4 +1,7 @@
 import { useRef, useState } from 'react';
+import { change } from '@/i18n/load';
+import { lang } from '@/i18n/t';
+import { russianHash } from '@/pages/build/address';
 import { AUTHOR, REPO, SITE } from '@/config';
 import { Icon, Logo } from './icons';
 import { Panel } from './Panel';
@@ -10,6 +13,19 @@ const LINKS: { page: Page; href: string; label: string }[] = [
   { page: 'check', href: '#/check', label: 'Сверка' },
   { page: 'about', href: '#/about', label: 'О проекте' },
 ];
+
+/** Две кнопки, а не список: языков два. Расчёт остаётся в адресе, поэтому после смены языка открывается он же. */
+function Langs() {
+  return (
+    <span className="langs" role="group" aria-label="Язык сайта">
+      {(['ru', 'en'] as const).map((l) => (
+        <button key={l} type="button" lang={l} aria-pressed={lang() === l} onClick={() => lang() !== l && change(l, l === 'ru' ? russianHash(location.hash) : undefined)}>
+          {l.toUpperCase()}
+        </button>
+      ))}
+    </span>
+  );
+}
 
 export function Header({ page }: { page: Page }) {
   const menu = useRef<HTMLButtonElement>(null);
@@ -28,8 +44,9 @@ export function Header({ page }: { page: Page }) {
             </a>
           ))}
         </nav>
-        {page !== 'k' && (
-          <a className="btn btn-main btn-small head-go" href="#/k">
+        <Langs />
+        {page !== 'k' && page !== 'start' && (
+          <a className="btn btn-line btn-small head-go" href="#/k">
             Открыть конструктор
           </a>
         )}

@@ -15,6 +15,7 @@ import { ResultChart } from '@/ui/ResultChart';
 import { Segmented } from '@/ui/Segmented';
 import { ColumnsTable, ResultTable } from '@/ui/Table';
 import { choose, KINDS, kindOf, kindsOf, mirrorMarks, mirrorYears, reporters } from '@/ui/view';
+import { BigNumber } from './BigNumber';
 import { FitChecks, FitGaps, FitTable } from './FitTable';
 import { wishOf } from './wish';
 
@@ -100,6 +101,7 @@ export function Result({ recipe, live, at, onAt, onView, onBack, more }: Props) 
     <div className="result" data-busy={busy || undefined} aria-busy={busy}>
       <header className="result-head">
         <h1>{out.title}</h1>
+        {out.table && !m && <BigNumber t={out.table} at={point} />}
         {out.say.length > 0 && (
           <div className="say">
             {out.say.map((s) => (

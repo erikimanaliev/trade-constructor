@@ -1,12 +1,13 @@
 import { createRef, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import cyrillic from '@fontsource-variable/golos-text/files/golos-text-cyrillic-wght-normal.woff2?url';
-import latin from '@fontsource-variable/golos-text/files/golos-text-latin-wght-normal.woff2?url';
+import cyrillic from '@fontsource-variable/inter/files/inter-cyrillic-opsz-normal.woff2?url';
+import latin from '@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2?url';
 import { date as day } from '@/engine/format';
 import type { Outcome } from '@/engine/outcome';
 import type { Recipe } from '@/engine/recipe';
 import { sourceLines, type ExportMeta } from '@/export/sources';
+import { BLUE, INK, PAPER } from '@/ui/charts/palette';
 import { textWidth } from '@/ui/hooks';
 import { ResultChart } from '@/ui/ResultChart';
 import { kindOf } from '@/ui/view';
@@ -35,7 +36,7 @@ const face = () =>
       [c, 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116'],
       [l, 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215'],
     ]
-      .map(([data, range]) => `@font-face{font-family:'Golos Text Variable';font-weight:400 900;src:url(data:font/woff2;base64,${data}) format('woff2');unicode-range:${range}}`)
+      .map(([data, range]) => `@font-face{font-family:'Inter Variable';font-weight:400 900;src:url(data:font/woff2;base64,${data}) format('woff2');unicode-range:${range}}`)
       .join(''),
   ));
 
@@ -85,13 +86,13 @@ export async function picture(recipe: Recipe, out: Outcome, meta: ExportMeta): P
     const foot = wrap(`Источник: ${lines.join('; ')}. Расчёт: ${meta.site.replace(/^https?:\/\//, '').replace(/\/$/, '')}, ${day(meta.date)}`, W - PAD * 2, 14);
     let y = PAD + 22;
     const parts: string[] = [];
-    title.forEach((t) => (parts.push(`<text x="${PAD}" y="${y}" font-size="24" font-weight="600" fill="#1a1a1a">${esc(t)}</text>`), (y += 31)));
+    title.forEach((t) => (parts.push(`<text x="${PAD}" y="${y}" font-size="24" font-weight="600" fill="${BLUE}">${esc(t)}</text>`), (y += 31)));
     y += 2;
     let x = PAD;
     for (const l of legend) {
       const w = textWidth(l.text, 14) + 42;
       if (x + w > W - PAD && x > PAD) (x = PAD), (y += 22);
-      parts.push(`<rect x="${x}" y="${y - 9}" width="11" height="11" rx="3" fill="${l.color}"/><text x="${x + 18}" y="${y}" font-size="14" fill="#4a4a4a">${esc(l.text)}</text>`);
+      parts.push(`<rect x="${x}" y="${y - 9}" width="11" height="11" fill="${l.color}"/><text x="${x + 18}" y="${y}" font-size="14" fill="${INK}">${esc(l.text)}</text>`);
       x += w;
     }
     if (legend.length) y += 14;
@@ -100,11 +101,12 @@ export async function picture(recipe: Recipe, out: Outcome, meta: ExportMeta): P
     chart.setAttribute('y', String(y));
     chart.setAttribute('overflow', 'visible');
     chart.querySelectorAll('[style]').forEach((e) => e.removeAttribute('style'));
-    parts.push(new XMLSerializer().serializeToString(chart));
+    // На сайте обводки подписей цвета бумаги, а картинка для статьи белая
+    parts.push(new XMLSerializer().serializeToString(chart).replaceAll(PAPER, '#ffffff'));
     y += ch + 34;
-    foot.forEach((t) => (parts.push(`<text x="${PAD}" y="${y}" font-size="14" fill="#696969">${esc(t)}</text>`), (y += 20)));
+    foot.forEach((t) => (parts.push(`<text x="${PAD}" y="${y}" font-size="14" fill="${INK}">${esc(t)}</text>`), (y += 20)));
     const H = Math.ceil(y + PAD - 18);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="'Golos Text Variable','Golos Text',Arial,sans-serif"><style>${await face()}text{font-variant-numeric:tabular-nums}</style><rect width="${W}" height="${H}" fill="#fff"/>${parts.join('')}</svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="'Inter Variable',Inter,Arial,sans-serif"><style>${await face()}text{font-variant-numeric:tabular-nums}</style><rect width="${W}" height="${H}" fill="#fff"/>${parts.join('')}</svg>`;
     return { svg, width: W, height: H, png: () => raster(svg, W, H) };
   } finally {
     root.unmount();

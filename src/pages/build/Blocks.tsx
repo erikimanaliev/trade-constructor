@@ -1,3 +1,4 @@
+import { told } from '@/i18n/data';
 import { useRef, useState, type ReactNode } from 'react';
 import type { MacroInfo } from '@/engine/data/macro';
 import { SERIES } from '@/engine/data/series';
@@ -220,7 +221,7 @@ export function BlockCard({ b, macro, open, onOpen, onChange, onRemove, check, f
               now={b.code}
               label="Показатели Всемирного банка"
               hint="Например: ВВП, инфляция, пошлина"
-              items={Object.entries(macro ?? {}).map(([id, i]) => ({ id, label: i.name, what: `${i.unit}, ${i.from}–${i.to}`, group: i.group, more: id }))}
+              items={Object.entries(macro ?? {}).map(([id, i]) => ({ id, label: i.name, what: `${told(i.unit)}, ${i.from}–${i.to}`, group: i.group, more: id }))}
               onPick={(code) => (set({ code }), close())}
             />
           )}

@@ -15,8 +15,9 @@ html {
 body {
   margin: 0;
   background: var(--paper);
-  color: var(--ink);
-  font: 400 var(--t-16) / 1.5 var(--font);
+  color: var(--ink-2);
+  font: 450 var(--t-16) / 1.5 var(--font);
+  font-optical-sizing: auto;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -52,7 +53,8 @@ h1,
 h2,
 h3,
 h4 {
-  font-weight: 500;
+  color: var(--ink);
+  font-weight: 730;
   text-wrap: balance;
 }
 p {
@@ -60,13 +62,14 @@ p {
 }
 h2 {
   font-size: var(--t-h2);
-  line-height: 1.12;
-  letter-spacing: -0.022em;
+  line-height: 1.1;
+  letter-spacing: normal;
+  font-weight: 730;
 }
 h3 {
   font-size: var(--t-20);
-  line-height: 1.25;
-  letter-spacing: -0.012em;
+  line-height: 1.2;
+  letter-spacing: -0.005em;
 }
 small {
   font-size: var(--t-14);
@@ -191,5 +194,22 @@ math mtext {
   *::before,
   *::after {
     scroll-behavior: auto !important;
+  }
+}
+
+/* Раскрывающиеся блоки растут до своей высоты, а не прыгают. Где браузер не умеет, открываются сразу */
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    interpolate-size: allow-keywords;
+  }
+  details::details-content {
+    height: 0;
+    overflow: clip;
+    transition:
+      height 320ms var(--ease-out),
+      content-visibility 320ms allow-discrete;
+  }
+  details[open]::details-content {
+    height: auto;
   }
 }

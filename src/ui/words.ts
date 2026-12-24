@@ -1,3 +1,4 @@
+import { en } from '@/i18n/t';
 import { and, count, fmt, plural } from '@/engine/format';
 import { BY_ISO, GROUPS, productLabel } from '@/engine/refs';
 import type { Flow } from '@/engine/data/trade';
@@ -6,9 +7,9 @@ import type { Flow } from '@/engine/data/trade';
 export type Form = 'n' | 'g';
 
 export const FLOWS: Record<Flow, { n: string; g: string; p: string; what: string }> = {
-  x: { n: 'экспорт', g: 'экспорта', p: 'экспорте', what: 'Что страна продала за границу' },
-  m: { n: 'импорт', g: 'импорта', p: 'импорте', what: 'Что страна купила за границей' },
-  turnover: { n: 'товарооборот', g: 'товарооборота', p: 'товарообороте', what: 'Экспорт и импорт вместе' },
+  x: { n: 'экспорт', g: 'экспорта', p: en() ? 'exports of' : 'экспорте', what: 'Что страна продала за границу' },
+  m: { n: 'импорт', g: 'импорта', p: en() ? 'imports of' : 'импорте', what: 'Что страна купила за границей' },
+  turnover: { n: 'товарооборот', g: 'товарооборота', p: en() ? 'turnover of' : 'товарообороте', what: 'Экспорт и импорт вместе' },
   balance: { n: 'сальдо', g: 'сальдо', p: 'сальдо', what: 'Экспорт минус импорт' },
 };
 
@@ -49,12 +50,20 @@ export function countriesWord(tokens: string[], form: Form = 'n', empty = form =
 
 /** «всем товарам», «группе „Машины“», «всем товарам, кроме топлива»: после предлога «по». */
 export function productsWord(only: string[] = [], except: string[] = []): string {
+  if (en()) return productsEn(only, except);
   if (!only.length && !except.length) return 'всем товарам';
   if (!only.length) return except.length === 1 ? `всем товарам, кроме «${short(except[0])}»` : `всем товарам, кроме ${except.length} ${plural(except.length, 'группы', 'групп', 'групп')}`;
   const tail = except.length ? ' с исключениями' : '';
   if (only.length === 1) return `${kindOf(only[0])} «${short(only[0])}»${tail}`;
   const codes = only.every((t) => !t.startsWith('b:'));
   return `${only.length} ${codes ? plural(only.length, 'товару', 'товарам', 'товарам') : plural(only.length, 'группе', 'группам', 'группам')} товаров`.replace(/(товару|товарам) товаров$/, '$1') + tail;
+}
+
+/** По-английски слова стоят после «for», склонений нет. */
+function productsEn(only: string[], except: string[]): string {
+  const one = (t: string) => `“${short(t)}”`;
+  if (!only.length) return except.length ? `all products except ${except.length === 1 ? one(except[0]) : `${except.length} groups`}` : 'all products';
+  return `${only.length === 1 ? one(only[0]) : `${only.length} ${only.every((t) => !t.startsWith('b:')) ? 'products' : 'product groups'}`}${except.length ? ' with exceptions' : ''}`;
 }
 
 const short = (t: string) => {

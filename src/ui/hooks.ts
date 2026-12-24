@@ -58,7 +58,7 @@ export function textWidth(text: string, size = 13, weight = 400): number {
   if (old !== undefined) return old;
   ctx ??= document.createElement('canvas').getContext('2d');
   if (!ctx) return text.length * size * 0.56;
-  ctx.font = `${weight} ${size}px 'Golos Text Variable', Arial, sans-serif`;
+  ctx.font = `${weight} ${size}px 'Inter Variable', Arial, sans-serif`;
   const w = ctx.measureText(text).width;
   if (document.fonts.status === 'loaded') cache.set(key, w);
   return w;

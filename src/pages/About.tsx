@@ -1,12 +1,13 @@
 import { AUTHOR, EMAIL, REPO, SITE } from '@/config';
 import { INDICATORS } from '@/engine/catalog';
+import { Title } from '@/ui/motion';
 
 const mail = `mailto:${EMAIL}?subject=${encodeURIComponent('Расчёт по внешней торговле')}&body=${encodeURIComponent('Здравствуйте!\n\nМне нужен такой расчёт: \n\nСсылка на похожий расчёт в конструкторе, если есть: \n')}`;
 
 export function About() {
   return (
     <main className="wrap page">
-      <h1>О проекте</h1>
+      <Title>О проекте</Title>
       <div className="prose">
         <p className="lead">Конструктор помогает посчитать показатель или модель внешней торговли без кода и сразу видеть, из каких чисел получился ответ. Он бесплатный и сделан в первую очередь для студентов и исследователей.</p>
         <h2>Автор</h2>

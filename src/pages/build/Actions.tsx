@@ -103,7 +103,7 @@ function Save({ recipe, out }: { recipe: Recipe; out: Outcome | null }) {
   const list = out?.model ? [...FILES, ...CODE.filter((x) => out.model!.code[x.id as 'py'])] : FILES;
   return (
     <>
-      <button ref={ref} type="button" className="btn btn-main" disabled={!out} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button ref={ref} type="button" className="btn btn-go" disabled={!out} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="download" />
         Скачать
       </button>

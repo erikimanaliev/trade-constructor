@@ -5,6 +5,7 @@ import type { Explained } from './lang/explain';
 import type { Outcome } from './outcome';
 import type { Recipe } from './recipe';
 import type { Answer, Ask, Picture, Reply } from './session';
+import { lang } from '@/i18n/t';
 
 export interface Client extends Engine {
   file(r: Recipe, kind: FileKind, meta: ExportMeta, chart?: Picture, progress?: (t: string) => void): Promise<FileOut>;
@@ -24,7 +25,7 @@ export function connect(base: string): Client {
 
   const start = () => {
     try {
-      const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+      const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: lang() });
       w.onmessage = ({ data }: MessageEvent<Reply>) => {
         const x = waiting.get(data.id);
         if (!x) return;

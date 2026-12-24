@@ -1,3 +1,4 @@
+import { fmt } from '../format';
 import { NotAvailable, type Store } from '../data/store';
 import { readMeta } from '../data/trade';
 import type { FeKey, ModelSpec } from '../recipe';
@@ -87,7 +88,7 @@ export async function loadPanel(store: Store, spec: ModelSpec, need: Set<string>
   };
   const cache = new Map<string, Float64Array>();
   const lost: Lost[] = [];
-  if (all > C) lost.push({ why: `в стране меньше ${String(s.minPop).replace('.', ',')} млн жителей или нет данных о населении`, n: (all - C) * (last - first + 1) });
+  if (all > C) lost.push({ why: `в стране меньше ${fmt(s.minPop, 3)} млн жителей или нет данных о населении`, n: (all - C) * (last - first + 1) });
   return {
     kind: 'panel',
     n,

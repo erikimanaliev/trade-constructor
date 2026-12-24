@@ -1,5 +1,6 @@
 import countriesJson from '../../data/refs/countries.json';
 import productsJson from '../../data/refs/products.json';
+import { en, nameOf } from '@/i18n/t';
 
 /** Справочники: страны, их группы, товары. Лежат в сборке, потому что нужны всегда и весят мало. */
 export interface Country {
@@ -28,22 +29,30 @@ export interface Broad {
   chapters: number[];
 }
 
-export const COUNTRIES = (countriesJson.countries as Country[]).slice().sort((a, b) => a.n.localeCompare(b.n, 'ru'));
+const THE = new Set('USA GBR NLD ARE PHL BHS GMB MDV COM SYC SLB CAF DOM MHL COD CYM VGB COK FLK TCA MNP ATF IOT CCK'.split(' '));
+/** По-английски падежей нет: одно имя, перед ним предлог. */
+const inEnglish = (c: Country): Country => {
+  const n = nameOf(`c:${c.i}`, c.e);
+  const g = THE.has(c.i) ? `the ${n}` : n;
+  return { ...c, n, g, w: `with ${g}` };
+};
+
+export const COUNTRIES = (en() ? (countriesJson.countries as Country[]).map(inEnglish) : (countriesJson.countries as Country[])).slice().sort((a, b) => a.n.localeCompare(b.n, 'ru'));
 export const BY_ISO = new Map(COUNTRIES.map((c) => [c.i, c]));
 export const BY_CODE = new Map(COUNTRIES.map((c) => [c.c, c]));
-export const GROUPS = countriesJson.groups as CountryGroup[];
+export const GROUPS = (countriesJson.groups as CountryGroup[]).map((g) => (en() ? { ...g, name: nameOf(`g:${g.id}`, g.name), gen: nameOf(`gg:${g.id}`, nameOf(`g:${g.id}`, g.gen)), note: g.note && nameOf(`gn:${g.id}`, g.note) } : g));
 /** Страны, чья торговля лежит на сайте целиком */
 export const FOCUS = countriesJson.focus as string[];
 
 type RawBroad = { id: string; name: string; from?: number; to?: number; chapters?: number[] };
 export const BROADS: Broad[] = (countriesJson.broad as RawBroad[]).map((b) => ({
   id: b.id,
-  name: b.name,
+  name: nameOf(`b:${b.id}`, b.name),
   chapters: b.chapters ?? Array.from({ length: b.to! - b.from! + 1 }, (_, n) => b.from! + n),
 }));
 
-export const CHAPTERS = (productsJson.chapters as [string, string, string][]).map(([code, name, broad]) => ({ code, name, broad }));
-export const HEADINGS = (productsJson.headings as [string, string, string][]).map(([code, name, six]) => ({ code, name, six: (six.match(/../g) ?? []).map((x) => code + x) }));
+export const CHAPTERS = (productsJson.chapters as [string, string, string][]).map(([code, name, broad]) => ({ code, name: nameOf(code, name), broad }));
+export const HEADINGS = (productsJson.headings as [string, string, string][]).map(([code, name, six]) => ({ code, name: nameOf(code, name), six: (six.match(/../g) ?? []).map((x) => code + x) }));
 const CHAPTER_NAME = new Map(CHAPTERS.map((c) => [c.code, c.name]));
 const HEADING_NAME = new Map(HEADINGS.map((h) => [h.code, h.name]));
 
@@ -91,6 +100,7 @@ export function countryLabel(token: string, form: Form = 'n'): string {
   const g = groupOf(token);
   if (g) return { n: g.name, g: g.gen, w: `со странами ${g.gen}`, to: `в страны ${g.gen}` }[form];
   const c = BY_ISO.get(token);
+  if (c && form === 'to' && en()) return `to ${c.g}`;
   if (c && form === 'to') return `${ON.has(c.i) ? 'на' : /^(Вьетнам|Ф[рл])/.test(c.n) ? 'во' : 'в'} ${accusative(c)}`;
   return WHOLE[token]?.[form] ?? c?.[form as 'n'] ?? token;
 }

@@ -1,3 +1,4 @@
+import { en } from '@/i18n/t';
 import { count, fmt, period } from '@/engine/format';
 import type { ModelResult, Outcome } from '@/engine/outcome';
 import type { Recipe } from '@/engine/recipe';
@@ -44,10 +45,10 @@ const HEAD_BESIDE: Style = { ...HEAD_W, h: 'left', indent: 1 };
 
 /** «28 607» и «0,658» в статистике модели это числа, их и пишем числами. Остальное остаётся текстом. */
 function stat(v: string, s: Style): Cell {
-  const m = /^(−?)(\d[\d\s]*)(?:,(\d+))?$/.exec(v);
+  const m = (en() ? /^(−?)(\d[\d,]*)(?:\.(\d+))?$/ : /^(−?)(\d[\d\s]*)(?:,(\d+))?$/).exec(v);
   if (!m) return { v, s };
   const d = m[3]?.length ?? 0;
-  return { v: Number(`${m[1] ? '-' : ''}${m[2].replace(/\s/g, '')}.${m[3] ?? 0}`), s: { ...s, num: `#,##0${d ? `.${'0'.repeat(d)}` : ''}` } };
+  return { v: Number(`${m[1] ? '-' : ''}${m[2].replace(/[\s,]/g, '')}.${m[3] ?? 0}`), s: { ...s, num: `#,##0${d ? `.${'0'.repeat(d)}` : ''}` } };
 }
 
 function tableSheet(o: Outcome, m: ModelResult, used: Set<string>): Sheet {

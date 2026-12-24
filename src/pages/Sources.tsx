@@ -3,6 +3,7 @@ import type { SourceId } from '@/engine/outcome';
 import { CARDS } from '@/export/sources';
 import { useSources, type SourceInfo } from '@/ui/data';
 import { Icon } from '@/ui/icons';
+import { Title } from '@/ui/motion';
 import { records } from '@/ui/words';
 
 const SETS: { id: SourceId; parts: { key: string; name?: string }[]; when: string }[] = [
@@ -28,7 +29,7 @@ export function Sources() {
   const sources = useSources();
   return (
     <main className="wrap page">
-      <h1>Данные</h1>
+      <Title>Данные</Title>
       <p className="lead">Все числа взяты из открытых официальных наборов. Сайт хранит у себя сжатую копию, поэтому расчёт идёт в вашем браузере и не зависит от того, работает ли сейчас источник.</p>
       <div className="sets-list">
         {SETS.map((x) => {

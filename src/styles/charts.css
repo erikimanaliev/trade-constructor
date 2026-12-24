@@ -1,6 +1,5 @@
 .chart {
   position: relative;
-  border-radius: 8px;
 }
 .chart:focus-visible {
   outline-offset: 8px;
@@ -11,7 +10,7 @@
   touch-action: pan-y;
 }
 .chart-wait {
-  border-radius: 14px;
+  border-radius: 0;
   background: var(--fog);
 }
 .chart-note {
@@ -45,12 +44,10 @@
   flex: none;
   width: 14px;
   height: 3px;
-  border-radius: 2px;
 }
 .key-box {
   width: 11px;
   height: 11px;
-  border-radius: 3px;
 }
 .tip {
   position: absolute;
@@ -58,18 +55,17 @@
   min-width: 150px;
   max-width: 300px;
   padding: 10px 13px;
-  border-radius: 13px;
+  border-radius: 0;
   background: var(--paper);
   box-shadow:
-    0 0 0 1px rgb(26 26 26 / 0.07),
-    0 10px 30px -8px rgb(26 26 26 / 0.24);
+    0 0 0 1.5px var(--ink);
   font-size: var(--t-14);
   line-height: 1.35;
   pointer-events: none;
 }
 .tip-head {
   margin-bottom: 4px;
-  font-weight: 500;
+  font: 500 var(--t-13) / 1.4 var(--font);
 }
 .tip-row {
   display: flex;
@@ -82,7 +78,7 @@
   align-self: center;
 }
 .tip-row b {
-  font-weight: 500;
+  font-weight: 730;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
@@ -111,13 +107,13 @@
   margin-bottom: 12px;
 }
 .period .round {
-  background: var(--fog);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
   color: var(--accent);
 }
 .period-now {
   min-width: 4.4em;
   font-size: var(--t-20);
-  font-weight: 500;
+  font-weight: 730;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
@@ -135,7 +131,6 @@
   width: 100%;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  border-radius: 4px;
 }
 .table {
   width: 100%;
@@ -163,11 +158,12 @@
 }
 .table tbody th {
   height: 40px;
-  font-weight: 400;
+  color: var(--ink);
+  font-weight: 600;
 }
 .table thead th {
   height: 38px;
-  font-weight: 500;
+  font: 500 var(--t-13) / 1.4 var(--font);
   color: var(--ink-3);
   font-size: var(--t-14);
 }
@@ -193,14 +189,14 @@
   min-width: 100%;
   min-height: 38px;
   padding: 0 14px 0 12px;
-  border-radius: 9px;
+  border-radius: 19px;
   text-align: right;
   font-variant-numeric: tabular-nums;
   transition: background-color 120ms ease;
 }
 .table td[data-on] > button {
   background: var(--accent);
-  color: #fff;
+  color: var(--paper);
 }
 .table-cols td,
 .table td .none {

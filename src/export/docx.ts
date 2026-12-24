@@ -1,3 +1,4 @@
+import { docLang, en } from '@/i18n/t';
 import { toOmml, type F } from '@/engine/formula';
 import type { Grid, Part, Span } from './article';
 import { ACCENT, themeXml } from './theme';
@@ -196,7 +197,7 @@ const FLAT = '<w:ind w:firstLine="0"/>';
 const ROMAN = '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"/>';
 
 const STYLES =
-  `${HEAD}<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr>${ROMAN}${size(24)}<w:lang w:val="ru-RU" w:eastAsia="ru-RU" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults>` +
+  `${HEAD}<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr>${ROMAN}${size(24)}<w:lang w:val="${docLang()}" w:eastAsia="${docLang()}" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults>` +
   `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr>${space(0, 0, 360)}<w:ind w:firstLine="709"/><w:jc w:val="both"/></w:pPr></w:style>` +
   `<w:style w:type="character" w:default="1" w:styleId="DefaultFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/></w:style>` +
   `<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="85" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="85" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>` +
@@ -229,4 +230,4 @@ function numbering(lists: number): string {
 const SETTINGS =
   `${HEAD}<w:settings ${NS}><w:zoom w:percent="100"/><w:defaultTabStop w:val="709"/><w:characterSpacingControl w:val="doNotCompress"/><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>` +
   '<m:mathPr><m:mathFont m:val="Cambria Math"/><m:brkBin m:val="before"/><m:brkBinSub m:val="--"/><m:smallFrac m:val="0"/><m:dispDef/><m:lMargin m:val="0"/><m:rMargin m:val="0"/><m:defJc m:val="centerGroup"/><m:wrapIndent m:val="1440"/><m:intLim m:val="subSup"/><m:naryLim m:val="undOvr"/></m:mathPr>' +
-  '<w:themeFontLang w:val="ru-RU"/><w:decimalSymbol w:val=","/><w:listSeparator w:val=";"/></w:settings>';
+  `<w:themeFontLang w:val="${docLang()}"/><w:decimalSymbol w:val="${en() ? '.' : ','}"/><w:listSeparator w:val="${en() ? ',' : ';'}"/></w:settings>`;

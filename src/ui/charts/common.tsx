@@ -4,7 +4,7 @@ import { fmt, period } from '@/engine/format';
 import type { Axis } from '@/engine/data/grid';
 import type { Unit } from '@/engine/unit';
 import { textWidth } from '../hooks';
-import { FACE, INK3 } from './palette';
+import { AXIS, FACE, GRID, INK3 } from './palette';
 
 export interface Series {
   id: string;
@@ -117,7 +117,7 @@ export function YAxis({ ticks, y, x0, x1, d, base }: { ticks: number[]; y(v: num
     <g>
       {ticks.map((t) => (
         <g key={t}>
-          <line x1={x0} x2={x1} y1={Math.round(y(t)) + 0.5} y2={Math.round(y(t)) + 0.5} stroke={t === base ? '#c8c8c8' : '#e5e5e5'} strokeWidth={1} />
+          <line x1={x0} x2={x1} y1={Math.round(y(t)) + 0.5} y2={Math.round(y(t)) + 0.5} stroke={t === base ? AXIS : GRID} strokeWidth={1} />
           <text x={x0 - 10} y={y(t)} dy="0.34em" textAnchor="end" fill={INK3} style={{ fontVariantNumeric: 'tabular-nums' }}>
             {tickText(t, d)}
           </text>
