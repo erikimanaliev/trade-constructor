@@ -36,7 +36,7 @@ export function value(v: number, u: Unit): string {
 }
 
 /** Точка в конце предложения, даже если оно кончается на «п. п.» */
-export const end = (s: string) => (s.endsWith('.') ? s : `${en() ? capital(s) : s}.`);
+export const end = (s: string) => (s.endsWith('.') ? s : `${en() ? capital(s).trimEnd() : s}.`);
 
 const signed = (s: string) => (s.startsWith('−') ? s : `+${s}`);
 

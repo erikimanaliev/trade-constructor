@@ -36,6 +36,8 @@ const typo = (s: string) =>
       .replace(/\u00a0%/g, '%')
       .replace(/\bof (of|to|from) /g, '$1 ')
       .replace(/: of /g, ' of ')
+      .replace(/\btrade (?=[A-Z][A-Za-z ]{2,30} with )/g, 'trade of ')
+      .replace(/\b((?:19|20)\d\d) year\b(?![-\w])/g, '$1')
       .replace(/([\d,.]+)\u00a0\$(?![\w$])/g, '$$$1')
       .replace(/\u00a0(?=[ ,.;:)]|$)/g, '')
       .replace(/ {2,}(?=\S)/g, ' ')

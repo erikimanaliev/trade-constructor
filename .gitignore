@@ -8,3 +8,4 @@ __pycache__/
 /build/
 .DS_Store
 public/previews*.json
+src/i18n/todo.json
