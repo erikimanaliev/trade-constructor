@@ -24,20 +24,24 @@ export const CONCENTRATION_INDICATORS: Indicator[] = [
     group: 'concentration',
     name: 'Индекс концентрации (HHI)',
     short: 'Держится ли торговля на немногих партнёрах или товарах',
-    aka: ['Херфиндаль', 'Хиршман', 'Герфиндаль', 'Herfindahl-Hirschman index', 'ИХХ', 'концентрация поставщиков', 'диверсификация'],
+    aka: ['Херфиндаль', 'Хиршман', 'Герфиндаль', 'Herfindahl-Hirschman index', 'ИХХ', 'концентрация поставщиков', 'диверсификация', 'индекс концентрации ЮНКТАД', 'export concentration index', 'product concentration index'],
     what: 'Сумма квадратов долей. 10 000 значит, что партнёр один. Чем меньше число, тем равномернее распределена торговля.',
     when: 'Стандартный способ измерить зависимость от немногих поставщиков или покупателей. Обратная величина (эффективное число) показывает, скольким равным партнёрам соответствует такая концентрация.',
     limits: ['Пороги 1 000 и 1 800 придуманы для слияний компаний на рынке США. Для торговли стран это только ориентир.', 'Индекс не различает, кто именно главный партнёр: замена одного крупного на другого его не меняет.', GAP],
     refs: ['hirschman1964', 'merger2023', 'dojhhi', 'unctadconc'],
     formula: eq(id('HHI'), row(num('10 000'), times, total('k', sup(v('s', 'k'), num('2'))))),
     where: [S],
-    controls: [...controls, { k: 'variant', step: 'calc', label: 'Вид индекса', options: [{ id: 'hhi', label: 'обычный', what: 'От 0 до 10 000' }, { id: 'norm', label: 'нормированный', what: 'Без влияния числа партнёров: 0, если все равны' }, { id: 'eff', label: 'эффективное число', what: 'Скольким равным партнёрам соответствует: 10 000 / HHI' }] }],
+    controls: [...controls, { k: 'variant', step: 'calc', label: 'Вид индекса', options: [{ id: 'hhi', label: 'обычный', what: 'От 0 до 10 000' }, { id: 'norm', label: 'нормированный', what: 'Без влияния числа партнёров: 0, если все равны' }, { id: 'eff', label: 'эффективное число', what: 'Скольким равным партнёрам соответствует: 10 000 / HHI' }, { id: 'unctad', label: 'как у ЮНКТАД', what: 'От 0 до 1: корень из суммы квадратов долей, нормированный на число строк' }] }],
     defaults: { ...defaults, variant: 'hhi' },
-    bands: [{ from: 0, to: 1000, label: 'низкая' }, { from: 1000, to: 1800, label: 'умеренная' }, { from: 1800, to: 10000, label: 'высокая' }],
+    bandsFor: (p) => (p.variant === 'eff' || p.variant === 'unctad' ? undefined : [{ from: 0, to: 1000, label: 'низкая' }, { from: 1000, to: 1800, label: 'умеренная' }, { from: 1800, to: 10000, label: 'высокая' }]),
     chart: 'line',
     sources: ['baci'],
-    title: (p) => title(p.variant === 'eff' ? 'Эффективное число участников' : p.variant === 'norm' ? 'Нормированный HHI' : 'Концентрация (HHI)')(p),
-    sheet: (p) => sheet(() => (p.variant === 'norm' ? 'HHIН(A)' : p.variant === 'eff' ? '10000/HHI(A)' : 'HHI(A)'), p.variant === 'eff' ? { k: 'num', digits: 1 } : { k: 'hhi' })(p),
+    title: (p) => title(p.variant === 'eff' ? 'Эффективное число участников' : p.variant === 'norm' ? 'Нормированный HHI' : p.variant === 'unctad' ? 'Индекс концентрации ЮНКТАД' : 'Концентрация (HHI)')(p),
+    sheet: (p) => {
+      if (p.variant !== 'unctad') return sheet(() => (p.variant === 'norm' ? 'HHIН(A)' : p.variant === 'eff' ? '10000/HHI(A)' : 'HHI(A)'), p.variant === 'eff' ? { k: 'num', digits: 1 } : { k: 'hhi' })(p);
+      const n = p.by === 'product' ? countLines((p.level ?? 4) as Level, p.products, p.exceptProducts) : 'СЧЁТ(A)';
+      return sheet(() => `(КОРЕНЬ(HHI(A)/10000) - КОРЕНЬ(1/${n}))/(1 - КОРЕНЬ(1/${n}))`, { k: 'num', digits: 3 })(p);
+    },
   },
   {
     id: 'cr',

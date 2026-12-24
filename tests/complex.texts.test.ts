@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { BASIC_INDICATORS } from '@/engine/catalog/basic';
+import { CLASS_INDICATORS } from '@/engine/catalog/classes';
 import { COMPLEX_INDICATORS } from '@/engine/catalog/complex';
+import { LINK_INDICATORS } from '@/engine/catalog/links';
 import { REFS } from '@/engine/catalog/refs';
 import type { Indicator } from '@/engine/catalog/types';
 import { expandCountries } from '@/engine/refs';
+
+const LIST = [...COMPLEX_INDICATORS, ...BASIC_INDICATORS, ...CLASS_INDICATORS, ...LINK_INDICATORS];
 
 /** Всё, что показатель говорит о себе до расчёта. */
 const said = (i: Indicator) => [
@@ -11,11 +16,11 @@ const said = (i: Indicator) => [
 ];
 
 it('номера показателей не повторяются', () => {
-  const ids = COMPLEX_INDICATORS.map((i) => i.id);
+  const ids = LIST.map((i) => i.id);
   expect(new Set(ids).size).toBe(ids.length);
 });
 
-describe.each(COMPLEX_INDICATORS.map((i) => [i.id, i] as const))('%s', (_, ind) => {
+describe.each(LIST.map((i) => [i.id, i] as const))('%s', (_, ind) => {
   it('ссылается только на работы из списка литературы', () => {
     expect(ind.refs.filter((r) => !REFS[r])).toEqual([]);
     expect(ind.refs.length).toBeGreaterThan(0);

@@ -77,6 +77,7 @@ function One({ i }: { i: Indicator }) {
   const group = CATALOG_GROUPS.find((g) => g.id === i.group)!;
   const near = INDICATORS.filter((x) => x.group === i.group && x.id !== i.id);
   const unit = i.sheet?.(i.defaults).unit ?? NUM;
+  const bands = i.bandsFor ? i.bandsFor(i.defaults) : i.bands;
   return (
     <main className="wrap page method-page">
       <a className="back" href="#/m">
@@ -117,11 +118,11 @@ function One({ i }: { i: Indicator }) {
           </ul>
         </>
       )}
-      {i.bands && i.bands.length > 0 && (
+      {bands && bands.length > 0 && (
         <>
           <h2 className="part">Границы</h2>
           <ul className="bullets">
-            {i.bands.map((b) => (
+            {bands.map((b) => (
               <li key={b.label}>{`${b.to > 1e6 ? `больше ${show(b.from, unit)}` : `от ${show(b.from, unit)} до ${show(b.to, unit)}`}: ${b.label}`}</li>
             ))}
           </ul>
