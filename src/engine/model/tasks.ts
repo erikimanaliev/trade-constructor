@@ -185,7 +185,7 @@ function coint(f: Frame, s: Lines): TaskOut {
       statName: `F(${b.df1}, ${m.fit.df})`,
       p: null,
       crit: b.crit.flatMap((c) => [{ level: c.level, value: c.value[0] }, { level: c.level, value: c.value[1] }]),
-      say: `Границы на уровне 5 %: ${fmt(b.crit[1].value[0], 2)} и ${fmt(b.crit[1].value[1], 2)}. ${b.verdict === 'yes' ? 'F выше верхней: связь есть.' : b.verdict === 'no' ? 'F ниже нижней: связи не видно.' : 'F между ними: вывод зависит от того, блуждают ли ряды.'}`,
+      say: `Границы на уровне 5 %: ${fmt(b.crit[1].value[0], 2)} и ${fmt(b.crit[1].value[1], 2)}. ${b.verdict === 'yes' ? 'F выше верхней: связь есть.' : b.verdict === 'no' ? `F ниже нижней: связь не доказана.${b.f > b.crit[2].value[0] ? ` На уровне 10${NBSP}% границы ${fmt(b.crit[2].value[0], 2)} и ${fmt(b.crit[2].value[1], 2)}, F ${b.f > b.crit[2].value[1] ? 'выше верхней: слабый признак связи' : 'между ними: ответа нет'}.` : ''}` : 'F между ними: вывод зависит от того, блуждают ли ряды.'}`,
       ok: b.verdict === 'yes' || null,
     },
   ];
@@ -200,13 +200,13 @@ function coint(f: Frame, s: Lines): TaskOut {
       ? `Долгосрочная связь есть: ${and(s.list.map((l) => q(l.name)))} не расходятся надолго, это видят все три теста.`
       : yes
         ? `Долгосрочная связь под вопросом: её видит ${yes} из трёх тестов.`
-        : `Долгосрочной связи не видно: ${and(s.list.map((l) => q(l.name)))} могут расходиться сколько угодно.`,
+        : `Долгосрочная связь не доказана: ни один из трёх тестов не нашёл её между рядами ${and(s.list.map((l) => q(l.name)))}. Это не значит, что связи точно нет.`,
     ...(yes ? coefs.flatMap((c) => (c.p < 0.1 && c.say ? [c.say] : [])).slice(0, 2) : []),
     ...(yes && back > 0 && back < 1 ? [`За месяц исчезает примерно ${fmt(back * 100, 0)}${NBSP}% отклонения от этой связи.`] : []),
   ];
   const notes: Note[] = [];
   if (steady.length) notes.push({ level: 'warn', title: 'Не все ряды блуждают', text: `${and(steady.map((l) => q(l.name)))}: ряд сам возвращается к среднему. Тесты Энгла-Грейнджера и Йохансена рассчитаны на блуждающие ряды, поэтому смотрите на тест границ: он подходит и для смеси.` });
-  if (!yes && !y.t.d) notes.push({ level: 'warn', title: 'Регрессия уровней будет ложной', text: 'Если ряды блуждают и связи между ними нет, обычная регрессия уровней всё равно покажет высокую значимость. Берите изменения рядов.' });
+  if (!yes && !y.t.d) notes.push({ level: 'warn', title: 'Регрессия уровней может быть ложной', text: 'Долгосрочная связь не доказана. Если её нет, а ряды блуждают, обычная регрессия уровней всё равно покажет высокую значимость. Берите изменения рядов.' });
   const Y = symbol('series', y.t, false);
   const X = xs.map((x) => symbol('series', x.t, false));
   const term = (g: string, k: number, body: F) => row(op('+'), sub(id(g), num(String(k + 1))), body);
@@ -257,7 +257,39 @@ const seasonText = (s: Lines) => (s.season ? ['Сезонность учтена
 
 const STEPS = 12;
 
-function system(s: Lines): TaskOut {
+/**
+ * Держится ли вывод о причинности на одном или двух месяцах. Каждому месяцу по очереди даём свою переменную
+ * и оставляем тот, без которого p-value больше всего, потом так же ищем второй.
+ */
+function lean(s: Lines, from: number, p0: number, test: (pulses: Float64Array[]) => number): { months: number[]; p: number } | null {
+  const n = s.rows.length;
+  const pulse = (at: number) => Float64Array.from({ length: n }, (_, r) => (r === at ? 1 : 0));
+  const months: number[] = [];
+  let p = p0; // первые from месяцев уходят на лаги
+  while (p < 0.1 && months.length < 2) {
+    const held = months.map(pulse);
+    let best = -1;
+    p = -1;
+    for (let r = from; r < n; r++) {
+      if (months.includes(r) || s.fixed.some((c) => c[r] === 1 && c.every((v, i) => i === r || !v))) continue;
+      const now = test([...held, pulse(r)]);
+      if (now > p) [p, best] = [now, r];
+    }
+    if (best < 0) return null;
+    months.push(best);
+  }
+  return p < 0.1 ? null : { months: months.sort((a, b) => a - b), p };
+}
+
+/** «марта и апреля 2022 года» */
+function monthsGen(f: Frame, s: Lines, months: number[]): string {
+  const [a, b] = months.map((r) => monthGen(f.period(s.rows[r])));
+  if (!b) return a;
+  const year = a.slice(a.indexOf(NBSP));
+  return b.endsWith(year) ? `${a.slice(0, a.indexOf(NBSP))} и ${b}` : `${a} и ${b}`;
+}
+
+function system(f: Frame, s: Lines): TaskOut {
   need(s, 6);
   const [y, ...xs] = s.list;
   const series = s.list.map((l) => l.v);
@@ -268,8 +300,16 @@ function system(s: Lines): TaskOut {
   const v = fitVar(series, { p, trend, exog: s.fixed });
   // Приём Тода и Ямамото: для блуждающих рядов добавляем лишний лаг и не проверяем его
   const wide = walks ? fitVar(series, { p: p + 1, trend, exog: s.fixed }) : v;
+  const weak = new Map<string, string>();
   const ask = (to: number, from: number): TestResult => {
     const g = granger(wide, to, [from], p);
+    const pv = walks ? g.pChi2 : g.p;
+    const h = lean(s, wide.p, pv < 0.05 ? pv : 1, (pulses) => {
+      const c = granger(fitVar(series, { p: walks ? p + 1 : p, trend, exog: [...s.fixed, ...pulses] }), to, [from], p);
+      return walks ? c.pChi2 : c.p;
+    });
+    const shaky = h && h.months.length ? `без ${monthsGen(f, s, h.months)} ${pText(h.p)}` : '';
+    if (shaky) weak.set(`${from}_${to}`, shaky);
     const [a, b] = [s.list[from].label, s.list[to].label];
     return {
       id: `gr${from}_${to}`,
@@ -278,7 +318,7 @@ function system(s: Lines): TaskOut {
       stat: walks ? g.chi2 : g.f,
       statName: walks ? `χ²(${g.df1})` : `F(${g.df1}, ${fmt(g.df2, 0)})`,
       p: walks ? g.pChi2 : g.p,
-      say: (walks ? g.pChi2 : g.p) < 0.05 ? 'Помогают: этот ряд меняется раньше.' : 'Не помогают.',
+      say: shaky ? `Вывод ненадёжен: ${shaky}, связь не видна.` : pv < 0.05 ? 'Помогают: этот ряд меняется раньше.' : 'Не помогают.',
       ok: null,
     };
   };
@@ -304,13 +344,19 @@ function system(s: Lines): TaskOut {
       hi: b.map((a, h) => (relative ? up(a + 1.959963984540054 * e[h], y.t) : a + 1.959963984540054 * e[h])),
     };
   });
-  const help = xs.filter((_, k) => there[k].p! < 0.05);
-  const reverse = xs.filter((_, k) => backs[k].p! < 0.05);
+  const help = xs.filter((_, k) => there[k].p! < 0.05 && !weak.has(`${k + 1}_0`));
+  const reverse = xs.filter((_, k) => backs[k].p! < 0.05 && !weak.has(`0_${k + 1}`));
+  const shaken = [...weak].map(([key, why]) => {
+    const [from, to] = key.split('_').map((k) => q(s.list[Number(k)].name));
+    return { from, to, why };
+  });
   const say = [
-    help.length ? `Прошлые значения ${and(help.map((l) => q(l.name)))} помогают предсказать ${q(y.name)}.` : `Ни один из рядов не помогает предсказать ${q(y.name)} по прошлым значениям.`,
+    help.length ? `Прошлые значения ${and(help.map((l) => q(l.name)))} помогают предсказать ${q(y.name)}.` : `Надёжных признаков, что другие ряды помогают предсказать ${q(y.name)}, нет.`,
     ...(reverse.length ? [`${help.length ? 'Есть и обратная связь: прошлые' : 'Видна только обратная связь: прошлые'} значения ${q(y.name)} помогают предсказать ${and(reverse.map((l) => q(l.name)))}.`] : []),
+    ...shaken.map((w) => `Связь «прошлые значения ${w.from.slice(1, -1)} → ${w.to.slice(1, -1)}» не подтверждается: ${w.why}.`),
   ];
   const notes: Note[] = [];
+  if (shaken.length) notes.push({ level: 'warn', title: 'Часть выводов держится на одном или двух месяцах', text: `Посчитали проверку причинности ещё раз, дав самым влиятельным месяцам отдельные переменные, и связь пропала. ${shaken.map((w) => `${w.from} → ${w.to}: ${w.why}`).join('; ')}. В работе такую связь установленной называть нельзя.` });
   if (v.roots[0] >= 1) notes.push({ level: 'warn', title: 'Система не возвращается к равновесию', text: `Наибольший корень ${fmt(v.roots[0], 3)}, а должен быть меньше единицы. Отклики нарастают без предела, верить им нельзя. Возьмите изменения рядов.` });
   if (white.p < 0.05) notes.push({ level: 'warn', title: 'В остатках осталась связь с прошлым', text: `Многомерный тест Льюнга-Бокса: ${pText(white.p)}. Система описывает динамику не полностью, поэтому p-value и интервалы слишком оптимистичны.${s.season ? '' : ' Попробуйте добавить сезонность.'}` });
   notes.push({ level: 'info', title: 'Раньше ещё не значит из-за', text: 'Проверка Грейнджера показывает порядок во времени, а не причину. Оба ряда может двигать третий, которого нет в системе.' });
@@ -333,6 +379,7 @@ function system(s: Lines): TaskOut {
       `Векторная авторегрессия (VAR) с ${count(p, 'лагом', 'лагами', 'лагами')}, число выбрано по критерию Акаике. Наблюдений ${fmt(v.n, 0)}.`,
       walks ? 'Среди рядов есть блуждающие, поэтому причинность проверена приёмом Тода и Ямамото: в систему добавлен ещё один лаг, а проверяются только первые. Статистика имеет распределение хи-квадрат.' : 'Причинность по Грейнджеру: проверка, что все лаги ряда в уравнении другого ряда равны нулю.',
       `Отклики обобщённые (Песаран и Шин): скачок одного ряда на его обычную ошибку прогноза, от порядка рядов ответ не зависит.${cumulative ? ' Ряд взят в изменениях, поэтому отклики накоплены и показывают сдвиг уровня.' : ''} Полоса это 95 % интервал по асимптотическим ошибкам.`,
+      'Каждая значимая причинность проверена на устойчивость: самому влиятельному месяцу, а если связь осталась, то и второму, даём отдельную переменную. Если p-value поднимается до 0,1 и выше, вывод считается ненадёжным.',
       ...seasonText(s),
     ],
     refs: ['granger1969', 'sims1980', 'pesaran1998', ...(walks ? ['toda1995'] : [])],
@@ -410,6 +457,6 @@ export function spurious(f: Frame, spec: ModelSpec, col: ModelSpec['cols'][numbe
 
 export const runCheck = (kind: Check, f: Frame, spec: ModelSpec): { s: Lines; out: TaskOut } => {
   const s = lines(f, spec);
-  return { s, out: kind === 'unitroot' ? unitroot(f, s) : kind === 'coint' ? coint(f, s) : kind === 'var' ? system(s) : breaks(f, s, spec) };
+  return { s, out: kind === 'unitroot' ? unitroot(f, s) : kind === 'coint' ? coint(f, s) : kind === 'var' ? system(f, s) : breaks(f, s, spec) };
 };
 

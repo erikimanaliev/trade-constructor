@@ -21,12 +21,13 @@ const MONTHS = 96; // с января 2015 по декабрь 2022 года
 const SHOCK = 5 * 12 + 2; // март 2020 года
 
 /** Импорт и курс как уровни, у которых заданы месячные изменения логарифмов */
-function months(link: number, shock: boolean): Store {
+function months(link: number, shock: boolean, late = false, lag = 0): Store {
   const a = noise(7);
   const b = noise(11);
   const dx = Array.from({ length: MONTHS }, () => 0.02 * a());
-  const dy = dx.map((x) => link * x + 0.02 * b());
+  const dy = dx.map((_, t) => link * (dx[t - lag] ?? 0) + 0.02 * b());
   if (shock) [dx[SHOCK], dy[SHOCK]] = [0.4, -0.3];
+  if (late) [dx[SHOCK], dy[SHOCK + 1]] = [0.4, -0.3];
   const level = (d: number[], from: number) => d.map(((s) => (v: number) => Math.exp((s += v)))(Math.log(from)));
   const m = level(dy, 20_000);
   const file: Record<string, unknown> = {
@@ -184,7 +185,7 @@ describe('проверки месячных рядов', () => {
     expect(o.model!.tests.map((t) => t.id)).toEqual(expect.arrayContaining(['eg', 'jo0', 'bounds']));
     // коэффициенты связи, которой нет, не показываем
     expect(o.model!.cols).toHaveLength(0);
-    expect(o.notes.map((n) => n.title)).toContain('Регрессия уровней будет ложной');
+    expect(o.notes.map((n) => n.title)).toContain('Регрессия уровней может быть ложной');
     // то же предупреждение получает и обычная регрессия уровней, а регрессия изменений нет
     expect((await run(undefined, flat('cbr.m'), [flat('fx.USD')])).notes.map((n) => n.title)).toContain('Связь может быть ложной');
     expect((await run(undefined, D('cbr.m'), [D('fx.USD')])).notes.map((n) => n.title)).not.toContain('Связь может быть ложной');
@@ -195,6 +196,24 @@ describe('проверки месячных рядов', () => {
     expect(o.model!.tests[0].statName).toMatch(/^χ²/);
     expect(o.model!.paths).toHaveLength(1);
     expect((await run('var', D('cbr.m'), [D('fx.USD')])).model!.tests[0].statName).toMatch(/^F/);
+  });
+
+  test('причинность, которую создали один или два месяца, не выдаётся за вывод', async () => {
+    // скачок курса, а через месяц провал импорта; в остальные месяцы ряды независимы
+    const store = months(0, false, true);
+    const s = spec();
+    const o = await runModel(store, { ...s, task: 'var', cols: [{ ...s.cols[0], y: D('cbr.m'), x: [D('fx.USD')] }] });
+    expect(o.model!.tests[0].p).toBeLessThan(0.001);
+    expect(plain(o.model!.tests[0].say)).toMatch(/Вывод ненадёжен: без (марта|апреля) 2020 года/);
+    expect(plain(o.say.join(' '))).toMatch(/не подтверждается/);
+    expect(o.notes[0].title).toBe('Часть выводов держится на одном или двух месяцах');
+  });
+
+  test('причинность во всех месяцах остаётся выводом', async () => {
+    const s = spec();
+    const o = await runModel(months(-0.8, false, false, 1), { ...s, task: 'var', cols: [{ ...s.cols[0], y: D('cbr.m'), x: [D('fx.USD')] }] });
+    expect(plain(o.say[0])).toMatch(/^Прошлые значения .* помогают предсказать/);
+    expect(o.notes.map((n) => n.title)).not.toContain('Часть выводов держится на одном или двух месяцах');
   });
 
   test('событие в проверках не участвует', async () => {

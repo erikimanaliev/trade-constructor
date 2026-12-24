@@ -1,4 +1,4 @@
-import { monthGen } from '../format';
+import { monthGen, NBSP } from '../format';
 import type { Coef, FitColumn, Note } from '../outcome';
 import { countryLabel } from '../refs';
 import { fit } from '../stats/fit';
@@ -131,7 +131,7 @@ export function sayHinge(f: Frame, m: Fitted, h: Hinge): string {
   const t = m.d.terms.get(h.name)!;
   const start = h.without[0].toUpperCase() + h.without.slice(1);
   if (h.full.p < 0.1 && h.cut.p >= 0.1) return `Вывод держится на ${ONE[f.kind]}: ${h.without} связь не видна (${pText(h.cut.p)}).`;
-  if (h.full.p >= 0.1) return `Вывод неустойчив: ${h.without} связь видна (коэффициент ${sig(h.cut.beta)}, ${pText(h.cut.p)}).`;
+  if (h.full.p >= 0.1) return `Вывод неустойчив: ${h.without} связь видна${h.cut.p >= 0.05 ? `, но только на уровне 10${NBSP}%` : ''} (коэффициент ${sig(h.cut.beta)}, ${pText(h.cut.p)}).`;
   const relative = m.col.method === 'ppml' || !!m.col.y.ln;
   if (relative && variable(f.kind, t.v).dummy) return `${start} ${low(variable(f.kind, m.col.y.v).label)} была бы ${shiftText(h.cut.beta)}.`;
   return `${start} коэффициент ${sig(h.cut.beta)} вместо ${sig(h.full.beta)}.`;
