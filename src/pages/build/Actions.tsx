@@ -29,7 +29,7 @@ const CODE: typeof FILES = [
 export function Actions({ recipe, out, undo, redo, canUndo, canRedo }: { recipe: Recipe; out: Outcome | null; undo(): void; redo(): void; canUndo: boolean; canRedo: boolean }) {
   return (
     <div className="actions">
-      <div className="actions-undo">
+      <div className="actions-undo" hidden={!canUndo && !canRedo}>
         <button type="button" className="round" aria-label="Отменить" title="Отменить" disabled={!canUndo} onClick={undo}>
           <Icon name="undo" />
         </button>

@@ -27,11 +27,14 @@
   --line: #dfe5e2;
   --line-2: #c3cdc8;
 
-  --green: #0b6b4a;
-  --green-2: #095439;
-  --mint: #e4f1ea;
-  --mint-2: #cde4d9;
-  --mint-line: #9cc8b5;
+  --accent: #0b6b4a;
+  --accent-2: #095439;
+  --tint: #e4f1ea;
+  --tint-2: #cde4d9;
+  --tint-line: #9cc8b5;
+
+  /* Минус на графиках */
+  --neg: #d9803f;
 
   --amber: #855600;
   --amber-ink: #6f4800;

@@ -21,7 +21,7 @@ body {
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  caret-color: var(--green);
+  caret-color: var(--accent);
 }
 
 /* Экран не шире телефона: ничего не должно вылезать вбок */
@@ -72,9 +72,9 @@ small {
   font-size: var(--t-14);
 }
 a {
-  color: var(--green);
+  color: var(--accent);
   text-decoration-line: underline;
-  text-decoration-color: var(--mint-line);
+  text-decoration-color: var(--tint-line);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.2em;
   transition: text-decoration-color 160ms ease;
@@ -131,14 +131,14 @@ summary::-webkit-details-marker {
   display: none;
 }
 ::selection {
-  background: var(--mint-2);
+  background: var(--tint-2);
   color: var(--ink);
 }
 :focus {
   outline: none;
 }
 :focus-visible {
-  outline: 2px solid var(--green);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 table {

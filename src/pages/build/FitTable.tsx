@@ -12,9 +12,6 @@ export function FitTable({ m }: { m: ModelResult }) {
   const stats = [...new Set(m.cols.flatMap((c) => c.stats.map((s) => s.label)))];
   return (
     <>
-      {m.cols.some((c) => c.coefs.length > 0) && (
-        <section>
-          <h2 className="part">Таблица модели</h2>
           <div className="table-scroll" tabIndex={0} role="region" aria-label="Таблица модели">
             <table className="table fit">
               <thead>
@@ -67,11 +64,12 @@ export function FitTable({ m }: { m: ModelResult }) {
           </div>
           <p className="chart-note">В скобках стандартная ошибка. Звёздочки: *** p &lt; 0,01, ** p &lt; 0,05, * p &lt; 0,1.</p>
           <Reading m={m} />
-        </section>
-      )}
-      {m.tests.length > 0 && (
-        <section>
-          <h2 className="part">Проверки модели</h2>
+    </>
+  );
+}
+
+export function FitChecks({ m }: { m: ModelResult }) {
+  return (
           <ul className="tests">
             {m.tests.map((t) => (
               <li key={t.id} data-ok={t.ok ?? undefined}>
@@ -87,17 +85,10 @@ export function FitTable({ m }: { m: ModelResult }) {
               </li>
             ))}
           </ul>
-        </section>
-      )}
-      {m.gaps && m.gaps.rows.length > 0 && (
-        <section>
-          <h2 className="part">Факт против модели</h2>
-          <ColumnsTable t={m.gaps} />
-        </section>
-      )}
-    </>
   );
 }
+
+export const FitGaps = ({ m }: { m: ModelResult }) => (m.gaps ? <ColumnsTable t={m.gaps} /> : null);
 
 /** Чтение коэффициентов последнего столбца словами. */
 function Reading({ m }: { m: ModelResult }) {

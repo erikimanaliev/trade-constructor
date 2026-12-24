@@ -72,7 +72,7 @@
   background: var(--fog);
 }
 .menu a[aria-current] {
-  color: var(--green);
+  color: var(--accent);
   font-weight: 500;
 }
 @media (max-width: 859px) {
@@ -250,15 +250,15 @@
 
 /* Готовые расчёты: оглавление вопросов ---------------------------------------- */
 .qs {
-  margin-top: clamp(32px, 5vw, 56px);
+  margin-top: 28px;
 }
-.qs h3 {
-  color: var(--ink-3);
-  font-weight: 400;
-  font-size: var(--t-17);
+.qs .seg {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 .qs ul {
-  margin-top: 6px;
+  margin-top: 14px;
 }
 .q {
   display: grid;
@@ -317,10 +317,10 @@
 .mini > span {
   height: 6px;
   border-radius: 3px;
-  background: var(--green);
+  background: var(--accent);
 }
 .mini > span[data-neg] {
-  background: #d9803f;
+  background: var(--neg);
 }
 @media (max-width: 859px) {
   .q {
@@ -337,25 +337,46 @@
 
 /* Старт: весь каталог словами --------------------------------------------------- */
 .all {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
-  gap: 40px 48px;
-  margin-top: clamp(32px, 5vw, 56px);
+  max-width: 56rem;
+  margin-top: 28px;
+  border-top: 1px solid var(--line);
 }
-.all h3 {
+.all details {
+  border-bottom: 1px solid var(--line);
+}
+.all summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 68px;
+  padding: 10px 0;
+}
+.all summary b {
+  display: block;
   font-size: var(--t-20);
+  font-weight: 500;
+  letter-spacing: -0.012em;
 }
-.all p {
-  margin-top: 2px;
+.all summary small {
   font-size: var(--t-15);
   color: var(--ink-3);
 }
+.all summary .icon {
+  flex: none;
+  color: var(--ink-3);
+}
 .all ul {
-  margin-top: 10px;
+  columns: 2 280px;
+  column-gap: 40px;
+  padding: 2px 0 22px;
+}
+.all li {
+  break-inside: avoid;
 }
 .all li a {
   display: block;
-  padding: 5px 0;
+  padding: 7px 0;
   line-height: 1.35;
   text-decoration-color: transparent;
 }
@@ -583,7 +604,7 @@
 .checks th > .icon {
   float: left;
   margin: 1px 10px 0 0;
-  color: var(--green);
+  color: var(--accent);
 }
 .checks [data-ok='false'] th > .icon {
   color: var(--amber);

@@ -6,16 +6,15 @@ const ICON = { info: 'info', warn: 'warn', stop: 'stop' } as const;
 const RANK = { stop: 0, warn: 1, info: 2 };
 const SAY = { info: 'К сведению', warn: 'Осторожно', stop: 'Вывод делать нельзя' };
 
-/** Предупреждения прямо под графиком. Важные раскрыты, справочные свёрнуты до заголовка. */
+/** Предупреждения прямо под графиком: заголовки видны всегда, текст по нажатию. Запрет на вывод раскрыт сразу. */
 export function Notes({ notes }: { notes: Note[] }) {
   const list = [...notes].sort((a, b) => RANK[a.level] - RANK[b.level]);
   const [flip, setFlip] = useState<Record<string, boolean>>({});
   if (!list.length) return null;
-  const loud = list.filter((n) => n.level !== 'info').length;
   return (
     <ul className="notes">
       {list.map((n, i) => {
-        const open = flip[n.title] ?? (n.level === 'stop' || (n.level === 'warn' && i < 2 && loud <= 3));
+        const open = flip[n.title] ?? (n.level === 'stop');
         return (
           <li key={n.title + i} className="note" data-level={n.level}>
             <button type="button" aria-expanded={open} onClick={() => setFlip({ ...flip, [n.title]: !open })}>

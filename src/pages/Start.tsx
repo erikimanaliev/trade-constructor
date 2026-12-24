@@ -4,22 +4,22 @@ import type { Flow } from '@/engine/data/trade';
 import { date as day, period, plural } from '@/engine/format';
 import type { Recipe } from '@/engine/recipe';
 import { PRESET_GROUPS, PRESETS, type Preset } from '@/presets';
-import { CARDS } from '@/export/sources';
 import type { Point } from '@/ui/charts/common';
 import { CAT } from '@/ui/charts/palette';
 import { Spark } from '@/ui/charts/Spark';
 import { TimeChart } from '@/ui/charts/Time';
-import { useBaci, usePreviews, useReporting, useSources, type Preview, type SourceInfo } from '@/ui/data';
+import { useBaci, usePreviews, useReporting, useSources, type Preview } from '@/ui/data';
 import { useExplain, useOutcome } from '@/ui/engine';
 import { Icon } from '@/ui/icons';
 import { Formula } from '@/ui/Math';
+import { Segmented } from '@/ui/Segmented';
 import { Countries } from '@/ui/pick/Countries';
 import { List } from '@/ui/pick/List';
 import { Products } from '@/ui/pick/Products';
 import { Years } from '@/ui/pick/Years';
 import { mirrorMarks, mirrorYears } from '@/ui/view';
 import { Word } from '@/ui/Word';
-import { countryWord, FLOWS, productsWord, records, yearsWord } from '@/ui/words';
+import { countryWord, FLOWS, productsWord, yearsWord } from '@/ui/words';
 import { addressOf } from './build/address';
 
 export function Start() {
@@ -106,7 +106,7 @@ function Live() {
         </div>
         <aside className="hero-side">
           <div className="hero-say">
-            {(out?.say ?? []).slice(0, 2).map((s) => (
+            {(out?.say ?? []).slice(0, 1).map((s) => (
               <p key={s}>{s}</p>
             ))}
           </div>
@@ -129,24 +129,20 @@ function Live() {
 
 function Questions() {
   const previews = usePreviews();
+  const [group, setGroup] = useState<string>(PRESET_GROUPS[0].id);
   if (!PRESETS.length) return null;
   return (
     <section className="wrap part-big" id="gotovoe">
       <h2>Готовые расчёты</h2>
       <p className="lead">Откройте любой и меняйте в нём что угодно: страну, товар, годы, метод.</p>
-      {PRESET_GROUPS.map((g) => {
-        const list = PRESETS.filter((p) => p.group === g.id);
-        return list.length ? (
-          <div key={g.id} className="qs">
-            <h3>{g.name}</h3>
-            <ul>
-              {list.map((p) => (
-                <Question key={p.id} p={p} v={previews?.[p.id]} />
-              ))}
-            </ul>
-          </div>
-        ) : null;
-      })}
+      <div className="qs">
+        <Segmented label="Тема" value={group} onChange={setGroup} options={PRESET_GROUPS.map((g) => ({ id: g.id, label: g.name }))} />
+        <ul key={group}>
+          {PRESETS.filter((p) => p.group === group).map((p) => (
+            <Question key={p.id} p={p} v={previews?.[p.id]} />
+          ))}
+        </ul>
+      </div>
     </section>
   );
 }
@@ -197,9 +193,14 @@ function Everything() {
       </p>
       <div className="all">
         {CATALOG_GROUPS.map((g) => (
-          <div key={g.id}>
-            <h3>{g.name}</h3>
-            <p>{g.what}</p>
+          <details key={g.id} name="catalog">
+            <summary>
+              <span>
+                <b>{g.name}</b>
+                <small>{g.what}</small>
+              </span>
+              <Icon name="down" size={20} className="turn" />
+            </summary>
             <ul>
               {INDICATORS.filter((i) => i.group === g.id).map((i) => (
                 <li key={i.id}>
@@ -209,56 +210,27 @@ function Everything() {
                 </li>
               ))}
             </ul>
-          </div>
+          </details>
         ))}
       </div>
     </section>
   );
 }
 
+/** Доверие одной фразой: чьи данные, насколько свежие и где таблица целиком. */
 function Origins() {
   const sources = useSources();
-  const rows: [string, string][] = [
-    ['baci', CARDS.baci.name],
-    ['comtrade', CARDS.comtrade.name],
-    ['wb', CARDS.wb.name],
-    ['cbr-trade', CARDS.cbr.name],
-    ['gravity', CARDS.gravity.name],
-    ['brent', CARDS.brent.name],
-  ];
+  const last = Object.values(sources ?? {}).map((s) => s.released).filter(Boolean).sort().at(-1);
   return (
     <section className="wrap part-big">
       <h2>Откуда данные</h2>
       <p className="lead">
-        Каждый набор проверяется в дни, когда источник обычно публикует новое. Если новых данных нет или они выглядят сломанными, сайт остаётся на прежней версии. <a href="#/data">Подробнее</a>
+        CEPII, ООН (Comtrade), Всемирный банк, Банк России и EIA. {last && `Последнее обновление вышло ${day(last)}. `}
+        <a href="#/data">Все источники и версии</a>
       </p>
-      <div className="table-scroll" tabIndex={0} role="region" aria-label="Источники данных">
-        <table className="table origins">
-          <thead>
-            <tr>
-              <th scope="col">Источник</th>
-              <th scope="col">Период</th>
-              <th scope="col">Записей</th>
-              <th scope="col">Выпуск данных</th>
-              <th scope="col">Следующая проверка</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(([id, name]) => {
-              const s: SourceInfo | undefined = sources?.[id];
-              return (
-                <tr key={id}>
-                  <th scope="row">{name}</th>
-                  <td>{s ? [...new Set(s.period.map((p) => period(p)))].join('–') : ''}</td>
-                  <td>{s ? records(s.records).replace(/ запис\S+$/, '').replace(/\u00a0запис\S+$/, '') : ''}</td>
-                  <td>{s ? (s.released ? day(s.released) : `версия ${s.version}`) : ''}</td>
-                  <td>{s?.next ? day(s.next) : ''}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <p className="lead">
+        Расчёты сверены с исходными файлами и чужими публикациями. <a href="#/check">Таблица сверки</a>
+      </p>
       <p className="start-end">
         <a className="btn btn-main" href="#/k">
           Открыть конструктор

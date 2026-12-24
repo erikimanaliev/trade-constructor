@@ -28,9 +28,11 @@ export function goodsText(only: string[] = [], except: string[] = []): string {
 
 const NAMES: Partial<Record<Control['k'], string>> = { flow: 'Поток', level: 'Подробность товаров', years: 'Годы', partners: 'Партнёры', products: 'Товары' };
 
+export const controlName = (c: Control) => ('label' in c ? c.label : c.k === 'years' && c.single ? 'Год' : NAMES[c.k]!);
+
 /** Одна настройка показателя. Какие из них показать, решает каталог. */
 export function ControlRow({ c, ind, p, set, range, mirror }: { c: Control; ind: Indicator; p: Params; set(patch: Partial<Params>, tag?: string): void; range: [number, number]; mirror: number[] }) {
-  const label = 'label' in c ? c.label : c.k === 'years' && c.single ? 'Год' : NAMES[c.k]!;
+  const label = controlName(c);
   switch (c.k) {
     case 'countries':
       return (

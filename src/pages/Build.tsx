@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Indicator } from '@/engine/catalog/types';
+import type { Control, Indicator } from '@/engine/catalog/types';
 import { capital } from '@/engine/format';
 import type { Params, Recipe, View } from '@/engine/recipe';
 import { PRESET } from '@/presets';
@@ -14,12 +14,12 @@ import { mirrorYears, reporters } from '@/ui/view';
 import { Actions } from './build/Actions';
 import { ofIndicator } from './build/address';
 import { Chooser } from './build/Chooser';
-import { ControlRow } from './build/Controls';
+import { ControlRow, controlName } from './build/Controls';
 import { FormulaSteps } from './build/FormulaSteps';
 import { useRecipe } from './build/history';
 import { ModelSteps } from './build/ModelSteps';
 import { Result } from './build/Result';
-import { ChartStep, Step } from './build/Steps';
+import { ChartRows, More, Trail } from './build/Steps';
 
 const MODES = [
   { id: 'indicator', label: 'Показатель' },
@@ -103,7 +103,6 @@ export function Build({ rest }: { rest: string }) {
           {preset && (
             <div className="from">
               <p>{preset.question}</p>
-              <small>{preset.lead}</small>
             </div>
           )}
           {recipe.mode === 'indicator' && <IndicatorSteps recipe={recipe} change={change} live={live} onView={onView} />}
@@ -144,6 +143,9 @@ export function Build({ rest }: { rest: string }) {
   );
 }
 
+/** Что, где, с кем и когда: это меняют почти всегда. Остальное лежит в «Ещё настройки». */
+const MAIN = new Set<Control['k']>(['countries', 'partner', 'dest', 'region', 'flow', 'products', 'years']);
+
 type IndicatorRecipe = Extract<Recipe, { mode: 'indicator' }>;
 
 function IndicatorSteps({ recipe, change, live, onView }: { recipe: IndicatorRecipe; change: ReturnType<typeof useRecipe>['change']; live: ReturnType<typeof useOutcome>; onView(v: Partial<View>, tag?: string): void }) {
@@ -166,22 +168,19 @@ function IndicatorSteps({ recipe, change, live, onView }: { recipe: IndicatorRec
     const products = to.controls.some((x) => x.k === 'products') && p.products?.length ? { products: p.products } : {};
     change({ ...next, p: same ? { ...next.p, countries, ...products } : next.p });
   };
-  const rows = (step: 'data' | 'filter' | 'calc') => ind.controls.filter((c) => c.step === step).map((c) => <ControlRow key={c.k} c={c} ind={ind} p={p} set={set} range={range} mirror={mirror} />);
-  const s = live.error ? undefined : live.out?.steps;
-  const calc = rows('calc');
+  const row = (c: Control) => <ControlRow key={c.k} c={c} ind={ind} p={p} set={set} range={range} mirror={mirror} />;
+  const main = ind.controls.filter((c) => MAIN.has(c.k));
+  const rare = ind.controls.filter((c) => !MAIN.has(c.k));
+  const out = live.error ? null : live.out;
   return (
     <>
       <Chooser now={ind} onPick={pick} />
-      <Step n={1} name="Данные" info={s?.data} busy={live.busy}>
-        {rows('data')}
-      </Step>
-      <Step n={2} name="Отбор" info={s?.filter} busy={live.busy}>
-        {rows('filter')}
-      </Step>
-      <Step n={3} name="Расчёт" info={s?.calc} busy={live.busy}>
-        {calc.length > 0 ? calc : undefined}
-      </Step>
-      <ChartStep recipe={recipe} out={live.error ? null : live.out} busy={live.busy} onView={onView} />
+      <div className="sets">{main.map(row)}</div>
+      <More about={[...rare.map((c) => controlName(c).toLowerCase()), 'шкала и строки графика'].join(', ')}>
+        {rare.map(row)}
+        <ChartRows recipe={recipe} out={out} onView={onView} />
+      </More>
+      <Trail out={out} />
       <p className="setup-more">
         {capital(ind.when)} <a href={`#/m/${ind.id}`}>Подробнее о методе</a>
       </p>

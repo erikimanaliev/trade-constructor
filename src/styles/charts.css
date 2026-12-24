@@ -112,7 +112,7 @@
 }
 .period .round {
   background: var(--fog);
-  color: var(--green);
+  color: var(--accent);
 }
 .period-now {
   min-width: 4.4em;
@@ -199,7 +199,7 @@
   transition: background-color 120ms ease;
 }
 .table td[data-on] > button {
-  background: var(--green);
+  background: var(--accent);
   color: #fff;
 }
 .table-cols td,
@@ -214,12 +214,12 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .table td:not([data-on]) > button:hover {
-    background: var(--mint);
+    background: var(--tint);
   }
   .table thead button:hover .icon {
     opacity: 0.6;
   }
   .table tbody tr:hover th:first-child {
-    color: var(--green-2);
+    color: var(--accent-2);
   }
 }

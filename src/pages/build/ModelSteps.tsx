@@ -22,7 +22,7 @@ import { Setting } from '@/ui/Setting';
 import { countriesWord, yearsWord } from '@/ui/words';
 import { Title } from './FormulaSteps';
 import type { useRecipe } from './history';
-import { ChartStep, Step } from './Steps';
+import { ChartStep, Step, Trail } from './Steps';
 
 type ModelRecipe = Extract<Recipe, { mode: 'model' }>;
 type Event = NonNullable<ModelSpec['event']>;
@@ -143,7 +143,6 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
     set({ cols: model.cols.map((c, i) => (i === k ? next : c)), ...(uses && !model.event ? { event: EVENTS[data] } : {}) }, tag);
   };
   const names = model.event ? { event: model.event.label } : undefined;
-  const s = live.error ? undefined : live.out?.steps;
   const usesEvent = model.cols.some((c) => c.x.some((t) => t.v === 'event' || t.by?.v === 'event'));
   const many = model.sample.years[1] > model.sample.years[0];
   const check = data === 'series' ? checkOf(model.task) : null;
@@ -157,7 +156,7 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
   };
   return (
     <>
-      <Step n={1} name="Данные" info={s?.data} busy={live.busy}>
+      <Step name="Данные">
         <Setting label="Набор" value={KINDS.find((x) => x.id === data)!.label}>
           {(close) => (
             <List<DataKind>
@@ -178,40 +177,40 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
           {() => <Years value={model.sample.years} range={range} onChange={(years) => sample({ years }, 'years')} />}
         </Setting>
       </Step>
-      <Step n={2} name="Отбор" info={s?.filter} busy={live.busy}>
-        {data === 'pairs' && (
-          <>
-            <Setting label="Экспортёры" value={big(countriesWord(model.sample.from ?? [], 'n', 'все'))}>
-              {(close) => <Countries max={60} empty="Все страны мира" value={model.sample.from ?? []} onChange={(from) => sample({ from: from.length ? from : undefined })} onDone={close} />}
+      {data !== 'series' && (
+        <Step name="Отбор">
+          {data === 'pairs' && (
+            <>
+              <Setting label="Экспортёры" value={big(countriesWord(model.sample.from ?? [], 'n', 'все'))}>
+                {(close) => <Countries max={60} empty="Все страны мира" value={model.sample.from ?? []} onChange={(from) => sample({ from: from.length ? from : undefined })} onDone={close} />}
+              </Setting>
+              <Setting label="Импортёры" value={big(countriesWord(model.sample.to ?? [], 'n', 'все'))}>
+                {(close) => <Countries max={60} empty="Все страны мира" value={model.sample.to ?? []} onChange={(to) => sample({ to: to.length ? to : undefined })} onDone={close} />}
+              </Setting>
+              <Setting label="Товары" value={model.sample.goods?.length ? `${productLabel(model.sample.goods[0])}${model.sample.goods.length > 1 ? ` и ещё ${model.sample.goods.length - 1}` : ''}` : 'Все'}>
+                {() => (
+                  <Many
+                    label="Группы товаров"
+                    all="Все товары"
+                    value={model.sample.goods ?? []}
+                    options={BROADS.map((b) => ({ id: `b:${b.id}`, label: b.name }))}
+                    onChange={(goods) => sample({ goods: goods.length ? goods : undefined })}
+                  />
+                )}
+              </Setting>
+            </>
+          )}
+          {data === 'panel' && (
+            <Setting label="Страны" value={big(countriesWord(model.sample.countries ?? [], 'n', 'все'))}>
+              {(close) => <Countries max={120} empty="Все страны мира" value={model.sample.countries ?? []} onChange={(countries) => sample({ countries: countries.length ? countries : undefined })} onDone={close} />}
             </Setting>
-            <Setting label="Импортёры" value={big(countriesWord(model.sample.to ?? [], 'n', 'все'))}>
-              {(close) => <Countries max={60} empty="Все страны мира" value={model.sample.to ?? []} onChange={(to) => sample({ to: to.length ? to : undefined })} onDone={close} />}
-            </Setting>
-            <Setting label="Товары" value={model.sample.goods?.length ? `${productLabel(model.sample.goods[0])}${model.sample.goods.length > 1 ? ` и ещё ${model.sample.goods.length - 1}` : ''}` : 'Все'}>
-              {() => (
-                <Many
-                  label="Группы товаров"
-                  all="Все товары"
-                  value={model.sample.goods ?? []}
-                  options={BROADS.map((b) => ({ id: `b:${b.id}`, label: b.name }))}
-                  onChange={(goods) => sample({ goods: goods.length ? goods : undefined })}
-                />
-              )}
-            </Setting>
-          </>
-        )}
-        {data === 'panel' && (
-          <Setting label="Страны" value={big(countriesWord(model.sample.countries ?? [], 'n', 'все'))}>
-            {(close) => <Countries max={120} empty="Все страны мира" value={model.sample.countries ?? []} onChange={(countries) => sample({ countries: countries.length ? countries : undefined })} onDone={close} />}
-          </Setting>
-        )}
-        {data !== 'series' && (
+          )}
           <Setting label="Размер стран" value={model.sample.minPop ? `От ${fmt(model.sample.minPop, 1)} млн жителей` : 'Любой'}>
             {() => <NumberPick label="Не меньше стольких миллионов жителей" value={model.sample.minPop ?? 0} min={0} max={50} hint="Карликовые страны часто искажают модель: у них мало товаров и много пропусков. Обычно берут от 1 млн." onChange={(v) => sample({ minPop: v || undefined }, 'pop')} />}
           </Setting>
-        )}
-      </Step>
-      <Step n={3} name="Модель" info={s?.calc} busy={live.busy}>
+        </Step>
+      )}
+      <Step name="Модель">
         {data === 'series' && (
           <Setting label="Что делаем" value={TASKS.find((t) => t.id === (check ?? 'reg'))!.label} width={420}>
             {(close) => <List<Task> label="Что делаем с рядами" value={check ?? 'reg'} options={TASKS} onPick={(id) => (setTask(id), close())} />}
@@ -328,7 +327,7 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
           </button>
         )}
       </Step>
-      <ChartStep recipe={recipe} out={live.error ? null : live.out} busy={live.busy} onView={onView}>
+      <ChartStep recipe={recipe} out={live.error ? null : live.out} onView={onView}>
         {data === 'pairs' && (
           <Setting label="Факт против модели" value={big(countriesWord(model.focus ?? [], 'n', 'СНГ и Китай'))}>
             {(close) => <Countries max={20} empty="СНГ и Китай" value={model.focus ?? []} onChange={(focus) => set({ focus: focus.length ? focus : undefined })} onDone={close} />}
@@ -336,6 +335,7 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
         )}
         <Title recipe={recipe} change={change} />
       </ChartStep>
+      <Trail out={live.error ? null : live.out} />
       {!check && <p className="setup-more">Каждый столбец таблицы это отдельная модель на тех же данных. Меняйте в них по одному условию и смотрите, держится ли вывод.</p>}
     </>
   );

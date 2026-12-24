@@ -1,43 +1,83 @@
 import type { ReactNode } from 'react';
-import type { ChartKind, Recipe, View } from '@/engine/recipe';
-import type { Outcome, StepInfo } from '@/engine/outcome';
-import { Spark } from '@/ui/charts/Spark';
+import type { Recipe, View } from '@/engine/recipe';
+import type { Outcome } from '@/engine/outcome';
+import { Icon } from '@/ui/icons';
 import { List } from '@/ui/pick/List';
 import { NumberPick } from '@/ui/pick/Number';
 import { Setting } from '@/ui/Setting';
-import { KINDS, kindOf, kindsOf, topOf } from '@/ui/view';
+import { kindOf, topOf } from '@/ui/view';
 import { Rows } from './Rows';
 import { wishOf } from './wish';
 
-/** Шаг конструктора: настройки и под ними то, что после него получилось. */
-export function Step({ n, name, info, busy, children }: { n: number; name: string; info?: StepInfo; busy?: boolean; children?: ReactNode }) {
+/** Шаг конструктора: название и настройки. Что получилось после каждого шага, собрано в Trail. */
+export function Step({ name, children }: { name: string; children?: ReactNode }) {
   return (
-    <section className="step" aria-label={`Шаг ${n}: ${name}`}>
-      <h2 className="step-name">
-        <span aria-hidden="true">{n}</span>
-        {name}
-      </h2>
+    <section className="step" aria-label={`Шаг: ${name}`}>
+      <h2 className="step-name">{name}</h2>
       {children && <div className="sets">{children}</div>}
-      {info?.text && (
-        <div className="step-out" data-busy={busy || undefined}>
-          <p>{info.text}</p>
-          {info.spark && info.spark.length > 2 && <Spark lines={[info.spark]} w={88} h={34} fill />}
-        </div>
-      )}
     </section>
   );
 }
 
-/** Последний шаг одинаков для всех режимов: вид графика и то, какие строки на нём видны. */
-export function ChartStep({ recipe, out, busy, onView, n = 4, children }: { recipe: Recipe; out: Outcome | null; busy: boolean; onView(v: Partial<View>, tag?: string): void; n?: number; children?: ReactNode }) {
+/** Редкие настройки: свёрнуты, но в подписи видно, что внутри и что выбрано. */
+export function More({ about, children }: { about: string; children: ReactNode }) {
+  return (
+    <details className="more">
+      <summary>
+        <span>
+          <b>Ещё настройки</b>
+          <small>{about}</small>
+        </span>
+        <Icon name="down" size={18} className="turn" />
+      </summary>
+      <div className="sets">{children}</div>
+    </details>
+  );
+}
+
+/** Что стало с данными на каждом шаге: сколько записей сложили, что не вошло, что вышло. */
+export function Trail({ out }: { out: Outcome | null }) {
+  const s = out?.steps;
+  const rows = s ? ([['Данные', s.data], ['Отбор', s.filter], ['Расчёт', s.calc], ['График', s.view]] as const).filter(([, i]) => i?.text) : [];
+  if (!rows.length) return null;
+  return (
+    <details className="trail">
+      <summary>
+        Что вошло в расчёт
+        <Icon name="down" size={18} className="turn" />
+      </summary>
+      <dl>
+        {rows.map(([name, i]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{i.text}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}
+
+interface ChartProps {
+  recipe: Recipe;
+  out: Outcome | null;
+  onView(v: Partial<View>, tag?: string): void;
+}
+
+/** Последний шаг формулы и модели. */
+export function ChartStep({ children, ...p }: ChartProps & { children?: ReactNode }) {
+  return (
+    <Step name="График">
+      <ChartRows {...p} />
+      {children}
+    </Step>
+  );
+}
+
+/** Какие строки видны на графике и в какой шкале. Вид графика выбирают над самим графиком. */
+export function ChartRows({ recipe, out, onView }: ChartProps) {
   const { view } = recipe;
-  if (!out)
-    return (
-      <Step n={n} name="График">
-        {children}
-      </Step>
-    );
-  const kinds = kindsOf(out).filter((k) => k !== 'table');
+  if (!out) return null;
   const kind = kindOf(out, view, wishOf(recipe));
   const many = out.table && out.table.rows.length > 1;
   const cut = many || (kind === 'bar' && out.columns && out.columns.rows.length > 3);
@@ -45,12 +85,7 @@ export function ChartStep({ recipe, out, busy, onView, n = 4, children }: { reci
   const top = Math.min(total, view.rows?.length ?? topOf(view, kind));
   const canLog = (kind === 'line' && out.table && out.table.y.every((v) => !(v <= 0))) || kind === 'scatter';
   return (
-    <Step n={n} name="График" info={out.steps.view} busy={busy}>
-      {kinds.length > 1 && (
-        <Setting label="Вид" value={KINDS[kind].label}>
-          {(close) => <List<ChartKind> label="Вид графика" value={kind} options={kinds.map((id) => ({ id, label: KINDS[id].label, what: KINDS[id].what, icon: KINDS[id].icon }))} onPick={(chart) => (onView({ chart }), close())} />}
-        </Setting>
-      )}
+    <>
       {cut && (
         <Setting label="На графике" value={view.rows?.length ? `Выбрано вручную: ${view.rows.length}` : top >= total ? `Все строки: ${total}` : `Крупнейшие ${top} из ${total}`} width={400}>
           {() => (out.table ? <Rows out={out} view={view} kind={kind} onView={onView} /> : <NumberPick label="Сколько строк" value={Math.min(total, view.top ?? 15)} min={3} max={Math.min(40, total)} onChange={(v) => onView({ top: v }, 'top')} />)}
@@ -71,7 +106,6 @@ export function ChartStep({ recipe, out, busy, onView, n = 4, children }: { reci
           )}
         </Setting>
       )}
-      {children}
-    </Step>
+    </>
   );
 }

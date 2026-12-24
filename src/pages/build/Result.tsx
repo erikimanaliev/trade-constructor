@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { SITE } from '@/config';
 import type { Outcome, TableResult } from '@/engine/outcome';
 import type { Recipe, View } from '@/engine/recipe';
@@ -15,7 +15,7 @@ import { ResultChart } from '@/ui/ResultChart';
 import { Segmented } from '@/ui/Segmented';
 import { ColumnsTable, ResultTable } from '@/ui/Table';
 import { choose, KINDS, kindOf, kindsOf, mirrorMarks, mirrorYears, reporters } from '@/ui/view';
-import { FitTable } from './FitTable';
+import { FitChecks, FitGaps, FitTable } from './FitTable';
 import { wishOf } from './wish';
 
 interface Props {
@@ -44,6 +44,7 @@ const has = (t: TableResult | undefined, p: Point | null) => !!p && !!t && t.axi
 export function Result({ recipe, live, at, onAt, onView, onBack, more }: Props) {
   const { out, of, busy, progress, error } = live;
   const reporting = useReporting();
+  const [tab, setTab] = useState('');
   const wish = wishOf(recipe);
 
   const marks = useMemo(() => {
@@ -64,6 +65,36 @@ export function Result({ recipe, live, at, onAt, onView, onBack, more }: Props) 
   const preset = recipe.preset ? PRESET.get(recipe.preset) : undefined;
   const explained = of && (of.mode === 'formula' || (of.mode === 'indicator' && !!indicator(of.id)?.sheet));
   const notes = preset?.careful ? [{ level: 'warn' as const, title: 'Чего этот расчёт не доказывает', text: preset.careful }, ...out.notes] : out.notes;
+
+  const m = out.model;
+  const doubts = m?.tests.filter((t) => t.ok === false).length ?? 0;
+  const tabs: { id: string; label: ReactNode; view(): ReactNode }[] = [];
+  if (m?.cols.some((c) => c.coefs.length > 0)) tabs.push({ id: 'fit', label: 'Таблица модели', view: () => <FitTable m={m} /> });
+  if (m?.tests.length) tabs.push({ id: 'tests', label: doubts ? `Проверки, есть замечания: ${doubts}` : 'Проверки', view: () => <FitChecks m={m} /> });
+  if (m?.gaps?.rows.length) tabs.push({ id: 'gaps', label: 'Факт против модели', view: () => <FitGaps m={m} /> });
+  if (explained && row) tabs.push({ id: 'how', label: 'Расчёт', view: () => <Explain recipe={of} at={point} label={row.label} /> });
+  if (out.table || out.columns)
+    tabs.push({
+      id: 'numbers',
+      label: 'Числа',
+      view: () => (
+        <>
+          {out.table && <ResultTable key={out.title} t={out.table} at={point} onAt={explained ? onAt : undefined} />}
+          {out.columns && <ColumnsTable key={out.title} t={out.columns} />}
+        </>
+      ),
+    });
+  tabs.push({
+    id: 'method',
+    label: 'Методика и источники',
+    view: () => (
+      <>
+        <MethodView m={out.method} />
+        <Sources out={out} recipe={of ?? recipe} />
+      </>
+    ),
+  });
+  const now = tabs.find((t) => t.id === tab) ?? tabs[0];
 
   return (
     <div className="result" data-busy={busy || undefined} aria-busy={busy}>
@@ -106,34 +137,12 @@ export function Result({ recipe, live, at, onAt, onView, onBack, more }: Props) 
 
       <Notes notes={notes} />
 
-      {out.model && <FitTable m={out.model} />}
-
-      {explained && of && row && (
-        <section>
-          <h2 className="part">Как получилось это число</h2>
-          <Explain recipe={of} at={point} label={row.label} />
-        </section>
-      )}
-
-      {out.table && (
-        <section>
-          <h2 className="part">Все числа</h2>
-          <ResultTable key={out.title} t={out.table} at={point} onAt={explained ? onAt : undefined} />
-        </section>
-      )}
-      {out.columns && (
-        <section>
-          <h2 className="part">Все числа</h2>
-          <ColumnsTable key={out.title} t={out.columns} />
-        </section>
-      )}
-
-      <section>
-        <h2 className="part">Методика</h2>
-        <MethodView m={out.method} />
+      <section className="deep">
+        <Segmented size="s" label="Подробности расчёта" value={now.id} onChange={setTab} options={tabs.map(({ id, label }) => ({ id, label }))} />
+        <div key={now.id} className="deep-in">
+          {now.view()}
+        </div>
       </section>
-
-      <Sources out={out} recipe={of ?? recipe} />
       {more}
     </div>
   );
@@ -146,7 +155,7 @@ function Sources({ out, recipe }: { out: Outcome; recipe: Recipe }) {
   const lines = sourceLines(out.sources, { sources: sources ?? {}, baci: baci ? { hs: 'HS2012', ...baci } : undefined }, seriesCodes(recipe));
   return (
     <section>
-      <h2 className="part">Источники</h2>
+      <h3 className="part">Источники</h3>
       <ul className="src">
         {lines.map((s, i) => (
           <li key={s.id + i}>

@@ -18,7 +18,7 @@ import { countriesWord, yearsWord } from '@/ui/words';
 import { AddBlock, BlockCard, fresh, type MacroIndex } from './Blocks';
 import { FormulaInput } from './FormulaInput';
 import type { useRecipe } from './history';
-import { ChartStep, Step } from './Steps';
+import { ChartStep, Step, Trail } from './Steps';
 
 type FormulaRecipe = Extract<Recipe, { mode: 'formula' }>;
 
@@ -91,13 +91,12 @@ export function FormulaSteps({ recipe, change, live, onView }: { recipe: Formula
 
   const words = useMemo(() => sheet.blocks.map((b) => ({ id: b.id, what: big(describeBlock(b, undefined, macro ?? undefined)) })), [sheet.blocks, macro]);
   const perCountry = sheet.blocks.some((b) => b.kind !== 'calc' && usesThis(b));
-  const s = live.error ? undefined : live.out?.steps;
   const math = !live.error && live.of?.mode === 'formula' ? live.out?.method.formulas : undefined;
   const bad = live.error;
   return (
     <>
       <Start title={KNOWN.has(recipe.title) ? recipe.title! : 'Своя формула'} onPick={(r) => change(r)} />
-      <Step n={1} name="Данные" info={s?.data} busy={live.busy}>
+      <Step name="Данные">
         {sheet.blocks.map((b) => (
           <BlockCard
             key={b.id}
@@ -121,7 +120,7 @@ export function FormulaSteps({ recipe, change, live, onView }: { recipe: Formula
         ))}
         <AddBlock onAdd={add} />
       </Step>
-      <Step n={2} name="Отбор" info={s?.filter} busy={live.busy}>
+      <Step name="Отбор">
         {perCountry && (
           <Setting label="Для каких стран" value={big(countriesWord(sheet.countries, 'n', 'Не выбраны'))}>
             {(close) => <Countries value={sheet.countries} max={30} unions every onChange={(countries) => set({ countries })} onDone={close} />}
@@ -131,7 +130,7 @@ export function FormulaSteps({ recipe, change, live, onView }: { recipe: Formula
           {() => <Years value={sheet.years} range={range} onChange={(years) => set({ years }, 'years')} />}
         </Setting>
       </Step>
-      <Step n={3} name="Формула" info={s?.calc} busy={live.busy}>
+      <Step name="Формула">
         <div className="fx-box">
           <FormulaInput label="Формула ответа" value={sheet.expr} onChange={(expr) => set({ expr }, 'expr')} check={check} fault={bad && !bad.block && bad.len ? bad : null} blocks={words} />
           {math && (
@@ -144,9 +143,10 @@ export function FormulaSteps({ recipe, change, live, onView }: { recipe: Formula
           {(close) => <List label="Единица ответа" value={unitId(sheet.unit)} options={UNITS} onPick={(id) => (set({ unit: UNITS.find((u) => u.id === id)!.unit }), close())} />}
         </Setting>
       </Step>
-      <ChartStep recipe={recipe} out={live.error ? null : live.out} busy={live.busy} onView={onView}>
+      <ChartStep recipe={recipe} out={live.error ? null : live.out} onView={onView}>
         <Title recipe={recipe} change={change} />
       </ChartStep>
+      <Trail out={live.error ? null : live.out} />
       <p className="setup-more">
         Все функции с описаниями открываются кнопкой «Функции». Аргументы разделяются точкой с запятой, дробная часть пишется через запятую, как в русском Excel.
       </p>
