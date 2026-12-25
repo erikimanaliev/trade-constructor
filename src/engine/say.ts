@@ -219,7 +219,7 @@ function leaders(lines: Line[], last: number, t: TableResult, partial: boolean):
   const whole = (t.dim === 'partner' || t.dim === 'product') && ADDS.has(t.unit.k) && now.length > NAMED && now.every((l) => l.y[last] >= 0) && (t.unit.k !== 'share' || all < 1.001);
   const share = whole && all > 0 ? `, вместе ${t.unit.k === 'share' ? show(sum, t.unit) : `${show(sum / all, { k: 'share' })} суммы${partial ? ' по известным строкам' : ''}`}` : '';
   const names = and(top.map((l) => `${short(l.label)} (${value(l.y[last], t.unit)})`));
-  const out = [end(`${period}${partial ? `${period ? 'среди' : 'Среди'} известных больше` : period ? 'больше' : 'Больше'} всего: ${names}${share}`)];
+  const out = [end(partial ? `${period}${period ? 'среди' : 'Среди'} известных больше всего: ${names}${share}` : `${period}${period ? 'больше' : 'Больше'} всего: ${names}${share}`)];
   if (t.axis.kind !== 'year') return [...out, ...warned(lines)];
 
   const turn = t.axis.labels.indexOf(TURN);
