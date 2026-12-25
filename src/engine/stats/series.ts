@@ -139,3 +139,6 @@ export function wholeLags(v: number, min = 0): number {
   if (!Number.isInteger(v) || v < min) throw new SeriesError('options', `Число лагов должно быть целым и не меньше ${min}.`);
   return v;
 }
+
+/** Внешние столбцы на строках от from. Столбец из нулей (отдельный месяц до начала выборки) ничего не объясняет и расчёту мешает */
+export const alive = (cols: ArrayLike<number>[], from: number): Float64Array[] => cols.map((c) => Float64Array.from(c).slice(from)).filter((c) => c.some((v) => v !== 0));

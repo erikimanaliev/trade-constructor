@@ -4,6 +4,7 @@ import type { ModelColumn, Term } from '../recipe';
 import type { FitOut } from '../stats/api';
 import { fit } from '../stats/fit';
 import { gmm, type GmmOut } from '../stats/gmm';
+import { largestRoot } from '../stats/var';
 import type { Design } from './design';
 import type { Fitted } from './estimate';
 import { values, type Frame } from './frame';
@@ -137,28 +138,11 @@ export function sayPast(x: Coef, rest: { lag: number; beta: number; se: number }
 function sayLags(x: Coef, rest: { lag: number; beta: number; se: number }[]): string {
   const size = Math.max(...rest.map((r) => r.lag));
   const a = [x.beta, ...Array.from({ length: size - 1 }, (_, k) => rest.find((r) => r.lag === k + 2)?.beta ?? 0)];
-  const top = rootSize(a);
+  const top = largestRoot(a);
   const start = `Прошлых лет в модели несколько, поэтому коэффициент ${sig(x.beta)} (${pText(x.p)}) читается вместе с остальными.`;
   return top >= 1
     ? `${start} Наибольший корень уравнения ${sig(top)} не меньше единицы: отклонения со временем не затухают, и модель в таком виде не годится.`
     : `${start} Наибольший корень уравнения ${sig(top)} меньше единицы: по оценке отклонения со временем затухают. Точность этого вывода здесь не проверяется.`;
-}
-
-/** Наибольший по модулю корень: отклонение растёт или убывает во столько раз за год. Считается по росту степеней матрицы */
-function rootSize(a: number[]): number {
-  let past = a.map((_, k) => (k ? 0.37 / k : 1));
-  let log = 0;
-  let sum = 0;
-  const N = 4000;
-  for (let t = 1; t <= N; t++) {
-    past = [a.reduce((s, b, k) => s + b * past[k], 0), ...past.slice(0, -1)];
-    const m = Math.hypot(...past);
-    if (!m) return 0;
-    past = past.map((v) => v / m);
-    log += Math.log(m);
-    if (t === N / 2) sum = log;
-  }
-  return Math.exp((log - sum) / (N / 2));
 }
 
 /** Проверки последнего столбца с GMM */
