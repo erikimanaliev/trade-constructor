@@ -7,6 +7,11 @@ on:
     # Данные публикует сам загрузчик после своего коммита
     paths-ignore: ["**.md", "docs/**", "data/**"]
   workflow_dispatch:
+    inputs:
+      unchecked:
+        description: Опубликовать, даже если расчёты не сошлись (вы разобрались, и сайт прав)
+        type: boolean
+        default: false
   workflow_call:
 
 permissions:
@@ -51,6 +56,15 @@ jobs:
       - run: pip install -q -r pipeline/requirements.txt
       - run: python -m unittest discover tests
         working-directory: pipeline
+
+  # Второй расчёт всех чисел. Если с прошлой удачной проверки расчёты и данные не менялись, занимает несколько секунд
+  numbers:
+    name: Второй расчёт
+    needs: pin
+    uses: ./.github/workflows/verify.yml
+    with:
+      ref: ${{ needs.pin.outputs.sha }}
+      known: true
 
   build:
     name: Собрать
@@ -113,7 +127,8 @@ jobs:
 
   deploy:
     name: Опубликовать
-    needs: [loaders, build]
+    needs: [loaders, build, numbers]
+    if: ${{ !cancelled() && needs.loaders.result == 'success' && needs.build.result == 'success' && (needs.numbers.result == 'success' || inputs.unchecked) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

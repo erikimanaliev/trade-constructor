@@ -24,7 +24,7 @@ BACI, Gravity и MAcMap (CEPII), Всемирный банк, UN Comtrade, Ба�
 
 Страница [«Сверка»](https://erikimanaliev.github.io/trade-constructor/#/check) сравнивает числа сайта с файлами источников, с публикациями WITS, UN Comtrade и Банка России и с отдельным пересчётом на Python и R. Где числа расходятся, там написано почему. Формулы и литература есть у каждого показателя на странице [«Методы»](https://erikimanaliev.github.io/trade-constructor/#/m).
 
-Каждый расчёт проверяется вторым, независимым расчётом из исходных данных: `python verify/run.py`. На GitHub это происходит само, когда меняются расчёты. Подробно: [verify/README.md](verify/README.md).
+Каждый расчёт проверяется вторым, независимым расчётом из исходных данных: `python verify/run.py`. На GitHub это происходит само, и при расхождении сайт не обновляется. Подробно: [verify/README.md](verify/README.md).
 
 ## Как запустить
 

@@ -26,8 +26,8 @@ ENV = os.environ | {"PYTHONUTF8": "1", "PYTHONWARNINGS": "ignore", "OMP_NUM_THRE
 if os.name != "nt":
     ENV["LC_ALL"] = "C.UTF-8"
 NAMES = {
-    "flows": "Показатели: потоки, доли, цены", "complex": "Сложные показатели", "simple": "Простые показатели", "other": "Макроданные, пошлины, услуги, переводы, инвестиции",
-    "formulas": "Своя формула", "models-1": "Модели, первая половина", "models-2": "Модели, вторая половина", "tests-1": "Тесты к моделям, первая половина",
+    "flows": "Показатели: потоки, доли, цены", "complex": "Сложные показатели", "simple-1": "Простые показатели, первая половина", "simple-2": "Простые показатели, вторая половина", "other": "Макроданные, пошлины, услуги, переводы, инвестиции",
+    "formulas": "Своя формула", "laws": "Законы", "models-1": "Модели, первая половина", "models-2": "Модели, вторая половина", "tests-1": "Тесты к моделям, первая половина",
     "tests-2": "Тесты к моделям, вторая половина", "series": "Временные ряды", "methods": "Методы по эталонам других программ", "code-py": "Код Python, который даёт сайт", "code-r": "Код R, который даёт сайт",
 }  # fmt: skip
 # Эти методы сверяются с готовыми ответами R и Python, которые лежат в tests/fixtures
@@ -173,7 +173,7 @@ def main(only: list[str]) -> int:
     print("Спрашиваю ответы у сайта", flush=True)
     site = lambda name, *a: (must, name, npx, "tsx", "verify/site.ts", *a)
     ask = []
-    if any(map(want, ("flows", "complex", "simple", "other", "formulas"))):
+    if any(map(want, ("flows", "complex", "simple-1", "simple-2", "other", "formulas"))):
         ask.append(site("site-indicators", "indicators"))
     if r:
         ask += [site(f"site-models-{n}", "models", f"{n}/2") for n in "12" if want(f"models-{n}") or want(f"tests-{n}")]
@@ -183,7 +183,9 @@ def main(only: list[str]) -> int:
     at_once(ask)
 
     print("Считаю второй раз", flush=True)
-    jobs = [(part, p, PY, "verify/indicators.py", p) for p in ("simple", "flows", "complex", "other") if want(p)]
+    jobs = [(part, p, PY, "verify/indicators.py", p) for p in ("simple-1", "simple-2", "flows", "complex", "other") if want(p)]
+    if want("laws"):
+        jobs.append((part, "laws", npx, "tsx", "verify/laws.ts"))
     if want("formulas"):
         jobs.append((part, "formulas", PY, "verify/formulas.py"))
     if r:
