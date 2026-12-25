@@ -12,6 +12,7 @@ import { Explain } from '@/ui/Explain';
 import { Icon } from '@/ui/icons';
 import { MethodView } from '@/ui/MethodView';
 import { Notes } from '@/ui/Notes';
+import { PeriodPick } from '@/ui/pick/Period';
 import { ResultChart } from '@/ui/ResultChart';
 import { Segmented } from '@/ui/Segmented';
 import { ColumnsTable, ResultTable } from '@/ui/Table';
@@ -67,6 +68,9 @@ export function Result({ recipe, live, at, onAt, onView, onBack, onSwap, swapped
   // Оговорка пресета с моделью говорит о его столбцах: как только модель изменили, она уже о другом расчёте
   const same = !!preset && (recipe.mode === 'model' ? runKey(recipe) === runKey(preset.recipe) : recipe.mode === 'indicator' && preset.recipe.mode === 'indicator' ? recipe.id === preset.recipe.id : recipe.mode === preset.recipe.mode);
   const notes = same && preset.careful ? [{ level: 'warn' as const, title: 'Чего этот расчёт не доказывает', text: preset.careful }, ...out.notes] : out.notes;
+
+  // Столбцы стоят за один период, и его можно выбрать
+  const times = kind === 'bar' && out.table && out.table.axis.labels.length > 1 ? out.table.axis : undefined;
 
   const m = out.model;
   const doubts = m?.tests.filter((t) => t.ok === false).length ?? 0;
@@ -128,27 +132,30 @@ export function Result({ recipe, live, at, onAt, onView, onBack, onSwap, swapped
 
       {kinds.length > 0 && kind !== 'table' && (
         <section className="result-chart" aria-label="График">
-          {kinds.length > 1 && (
+          {(kinds.length > 1 || times) && (
             <div className="kinds">
-              <Segmented
-                size="s"
-                label="Вид графика"
-                value={kind}
-                onChange={(chart) => onView({ chart })}
-                options={kinds.map((k) => ({
-                  id: k,
-                  name: kindName(k, out),
-                  label: (
-                    <>
-                      <Icon name={KINDS[k].icon} size={18} />
-                      <span className="kind-name">{kindName(k, out)}</span>
-                    </>
-                  ),
-                }))}
-              />
+              {kinds.length > 1 && (
+                <Segmented
+                  size="s"
+                  label="Вид графика"
+                  value={kind}
+                  onChange={(chart) => onView({ chart })}
+                  options={kinds.map((k) => ({
+                    id: k,
+                    name: kindName(k, out),
+                    label: (
+                      <>
+                        <Icon name={KINDS[k].icon} size={18} />
+                        <span className="kind-name">{kindName(k, out)}</span>
+                      </>
+                    ),
+                  }))}
+                />
+              )}
+              {times && out.table && <PeriodPick axis={times} at={choose(out.table, recipe.view, kind).at} onChange={(i) => onView({ at: times.labels[i] })} />}
             </div>
           )}
-          <ResultChart out={out} kind={kind} view={recipe.view} onView={onView} marks={marks} at={point} onAt={explained ? onAt : undefined} />
+          <ResultChart out={out} kind={kind} view={recipe.view} marks={marks} at={point} onAt={explained ? onAt : undefined} />
         </section>
       )}
 
