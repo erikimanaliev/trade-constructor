@@ -3,11 +3,12 @@ import { BASIC_INDICATORS } from '@/engine/catalog/basic';
 import { CLASS_INDICATORS } from '@/engine/catalog/classes';
 import { COMPLEX_INDICATORS } from '@/engine/catalog/complex';
 import { LINK_INDICATORS } from '@/engine/catalog/links';
+import { PAYMENT_INDICATORS } from '@/engine/catalog/payments';
 import { REFS } from '@/engine/catalog/refs';
 import type { Indicator } from '@/engine/catalog/types';
 import { expandCountries } from '@/engine/refs';
 
-const LIST = [...COMPLEX_INDICATORS, ...BASIC_INDICATORS, ...CLASS_INDICATORS, ...LINK_INDICATORS];
+const LIST = [...COMPLEX_INDICATORS, ...BASIC_INDICATORS, ...CLASS_INDICATORS, ...LINK_INDICATORS, ...PAYMENT_INDICATORS];
 
 /** Всё, что показатель говорит о себе до расчёта. */
 const said = (i: Indicator) => [

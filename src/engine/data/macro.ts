@@ -27,7 +27,13 @@ export const macroNames = (v: Record<string, MacroInfo>) => (en() ? Object.fromE
 export const readMacroIndex = async (s: Store) => macroNames(await s.json<Record<string, MacroInfo>>('wb/index.json'));
 
 /** Объёмы и число людей складываются по странам, а доли, темпы и индексы нет. */
-const ADDITIVE = new Set(['NY.GDP.MKTP.CD', 'NY.GDP.MKTP.KD', 'SP.POP.TOTL', 'SL.TLF.TOTL.IN', 'TX.VAL.MRCH.CD.WT', 'TM.VAL.MRCH.CD.WT']);
+const ADDITIVE = new Set([
+  'NY.GDP.MKTP.CD', 'NY.GDP.MKTP.KD', 'SP.POP.TOTL', 'SL.TLF.TOTL.IN', 'TX.VAL.MRCH.CD.WT', 'TM.VAL.MRCH.CD.WT',
+  'BX.GSR.NFSV.CD', 'BM.GSR.NFSV.CD', 'BX.GSR.GNFS.CD', 'BX.TRF.PWKR.CD.DT', 'BM.TRF.PWKR.CD.DT', 'BX.KLT.DINV.CD.WD', 'BM.KLT.DINV.CD.WD',
+]);
+
+/** Чистые прямые инвестиции: за год могли вывести больше, чем вложили, тогда число меньше нуля. */
+export const NET_FDI = { in: 'BX.KLT.DINV.CD.WD', out: 'BM.KLT.DINV.CD.WD' } as const;
 
 /** Доллары переводятся в тысячи, как вся торговля: тогда долю торговли в ВВП можно считать простым делением. */
 export function macroUnit(i: MacroInfo): { unit: Unit; div: number } {

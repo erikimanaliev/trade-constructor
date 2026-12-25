@@ -5,7 +5,7 @@ import type { Band, ColumnsResult, Note, RefId, SourceId, StepInfo, TableResult 
 import type { ChartKind, Params, Sheet } from '../recipe';
 import type { SheetRun } from '../sheetrun';
 
-export type CatalogGroup = 'flows' | 'structure' | 'special' | 'concentration' | 'similarity' | 'intra' | 'prices' | 'tariffs' | 'complexity' | 'mirror' | 'money';
+export type CatalogGroup = 'flows' | 'structure' | 'special' | 'concentration' | 'similarity' | 'intra' | 'prices' | 'tariffs' | 'complexity' | 'mirror' | 'services' | 'remittances' | 'fdi' | 'money';
 
 /** Какие настройки показывать. step говорит, к какому шагу конструктора относится настройка. */
 export type Control =
