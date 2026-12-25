@@ -92,6 +92,14 @@ class Parse(unittest.TestCase):
                      row("WLD", "World", 2020, 9), row("", "Taiwan, China", 2020, 3)], {"KAZ", "TWN"}, {"Taiwan, China": "TWN"})
         self.assertEqual(got, {"KAZ": {2020: 1.123457}, "TWN": {2020: 3}})
 
+    def test_negative_and_zero(self):
+        """Чистые инвестиции бывают меньше нуля, а ноль это число. Пропуск не становится нулём."""
+        def row(year, value):
+            return {"countryiso3code": "RUS", "country": {"value": "Russian Federation"}, "date": str(year), "value": value}
+
+        got = parse([row(2020, 0), row(2021, None), row(2022, -39800000000.5)], {"RUS"}, {})
+        self.assertEqual(got, {"RUS": {2020: 0, 2022: -39800000000}})
+
     def test_broken_tariffs(self):
         rows = {"MDA": {2012: 4.5, 2013: 8.8, 2019: 7}, "USA": {2018: 1.6, 2019: 13.8, 2020: 1.5}, "TKM": {2019: 3}}
         self.assertEqual(drop_broken("TM.TAX.MRCH.WM.AR.ZS", rows), {"MDA": {2012: 4.5}, "USA": {2018: 1.6, 2020: 1.5}})

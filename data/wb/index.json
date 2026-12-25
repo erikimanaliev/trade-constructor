@@ -81,6 +81,42 @@
   "to": 2025,
   "countries": 201
  },
+ "BX.KLT.DINV.CD.WD": {
+  "name": "Прямые инвестиции, чистый приток",
+  "unit": "долл. США",
+  "group": "Экономика",
+  "from": 1990,
+  "to": 2025,
+  "countries": 203,
+  "money": true
+ },
+ "BM.KLT.DINV.CD.WD": {
+  "name": "Прямые инвестиции, чистый отток",
+  "unit": "долл. США",
+  "group": "Экономика",
+  "from": 1990,
+  "to": 2025,
+  "countries": 193,
+  "money": true
+ },
+ "BX.TRF.PWKR.CD.DT": {
+  "name": "Денежные переводы, получено",
+  "unit": "долл. США",
+  "group": "Экономика",
+  "from": 1990,
+  "to": 2025,
+  "countries": 195,
+  "money": true
+ },
+ "BM.TRF.PWKR.CD.DT": {
+  "name": "Денежные переводы, отправлено",
+  "unit": "долл. США",
+  "group": "Экономика",
+  "from": 1990,
+  "to": 2025,
+  "countries": 197,
+  "money": true
+ },
  "SP.POP.TOTL": {
   "name": "Население",
   "unit": "чел.",
@@ -137,6 +173,33 @@
   "from": 1990,
   "to": 2025,
   "countries": 205,
+  "money": true
+ },
+ "BX.GSR.NFSV.CD": {
+  "name": "Экспорт услуг",
+  "unit": "долл. США",
+  "group": "Торговля",
+  "from": 1990,
+  "to": 2025,
+  "countries": 198,
+  "money": true
+ },
+ "BM.GSR.NFSV.CD": {
+  "name": "Импорт услуг",
+  "unit": "долл. США",
+  "group": "Торговля",
+  "from": 1990,
+  "to": 2025,
+  "countries": 198,
+  "money": true
+ },
+ "BX.GSR.GNFS.CD": {
+  "name": "Экспорт товаров и услуг, платёжный баланс",
+  "unit": "долл. США",
+  "group": "Торговля",
+  "from": 1990,
+  "to": 2025,
+  "countries": 198,
   "money": true
  },
  "NE.EXP.GNFS.ZS": {

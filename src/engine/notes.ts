@@ -1,5 +1,5 @@
 import { width, type Gap, type Grid, type Val } from './data/grid';
-import { readMacroIndex } from './data/macro';
+import { NET_FDI, readMacroIndex } from './data/macro';
 import type { Store } from './data/store';
 import { absentNote, oldCodes, silentYears, type Reporting } from './data/reporting';
 import { readMeta, readReporting, type OneFlow } from './data/trade';
@@ -39,7 +39,7 @@ interface Input {
   nodes: Node[];
 }
 
-const NOTES: ((x: Input) => Note[] | Promise<Note[]>)[] = [vanished, revisions, empty, missing, mirrored, inOldCodes, holes, incomplete, versions, smallBase, reexport, macroHoles, few, mixedPrices, unitPrices, halfWeighed, weightCover, priceCover, unions, sides, lastIsPreliminary];
+const NOTES: ((x: Input) => Note[] | Promise<Note[]>)[] = [vanished, revisions, empty, missing, mirrored, inOldCodes, holes, incomplete, versions, smallBase, reexport, macroHoles, belowZero, few, mixedPrices, unitPrices, halfWeighed, weightCover, priceCover, unions, sides, lastIsPreliminary];
 
 export async function sheetNotes(store: Store, sheet: Sheet, run: SheetRun): Promise<Note[]> {
   const [meta, reporting] = await Promise.all([readMeta(store), readReporting(store)]);
@@ -275,6 +275,27 @@ async function macroHoles(x: Input): Promise<Note[]> {
     if (list.length) parts.push(`${name}: ${list.slice(0, 5).join(', ')}${more(list.length - 5, 'страна', 'страны', 'стран')}`);
   }
   return parts.length ? [info('Каких чисел нет у Всемирного банка', `${parts.join('. ')}.`), ...out] : out;
+}
+
+/** Чистые прямые инвестиции бывают меньше нуля: объясняем, что это значит, и предупреждаем о темпах роста через ноль. */
+function belowZero(x: Input): Note[] {
+  const out: Note[] = [];
+  const blocks = x.run.blocks.filter((b) => b.kind === 'macro' && (b.code === NET_FDI.in || b.code === NET_FDI.out) && x.run.runs[0]?.env[b.id.toUpperCase()]);
+  for (const b of blocks) {
+    if (b.kind !== 'macro') continue;
+    const list = (b.who === 'this' ? x.run.runs : x.run.runs.slice(0, 1)).flatMap((r) => {
+      const v = r.env[b.id.toUpperCase()];
+      const minus = v.axis.labels.flatMap((l, t) => (v.y[t] < 0 ? [Number(l)] : []));
+      return minus.length ? [`${b.who === 'this' ? r.label : countryLabel(b.who)} (${spans(minus)})`] : [];
+    });
+    if (!list.length) continue;
+    const where = `${list.slice(0, 5).join(', ')}${more(list.length - 5, 'страна', 'страны', 'стран')}`;
+    out.push(b.code === NET_FDI.in ? info('Минус в притоке инвестиций это не ошибка', `Он значит, что за год инвесторы вывели из страны больше, чем вложили: ${where}.`) : info('Минус в оттоке инвестиций это не ошибка', `Он значит, что за год компании вернули в страну больше, чем вложили за рубежом: ${where}.`));
+  }
+  if (!blocks.length) return out;
+  const hit = x.run.runs.filter((r) => calls(x, ['РОСТ', 'CAGR', 'ИНДЕКС']).some((n) => r.memo.get(n.args[0])?.y.some((v) => v <= 0))).map((r) => r.label).filter(Boolean);
+  if (hit.length) out.push(warn('Темп роста через ноль ничего не значит', `В ряду есть ноль или минус: ${and(hit.slice(0, 5))}${more(hit.length - 5, 'страна', 'страны', 'стран')}. От такой базы процент не считается, и в ответе пропуск, а переход из плюса в минус выглядит как падение больше чем на 100${NBSP}%. Смотрите суммы в долларах или их разность.`));
+  return out;
 }
 
 // ---------- Что можно и чего нельзя вывести ----------
