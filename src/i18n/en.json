@@ -5152,10 +5152,10 @@
  "Чистый приток прямых инвестиций в процентах от ВВП. Ниже нуля: за год инвесторы вывели больше, чем вложили.": "Net inflow of direct investment as a percentage of GDP. Below zero: investors withdrew more than they invested during the year.",
  "Когда нужно сравнить страны разного размера. Частая переменная в моделях роста.": "When you need to compare countries of different size. A common variable in growth models.",
  "В небольшой экономике одна сделка даёт скачок на несколько процентов ВВП.": "In a small economy a single deal can cause a jump of several percent of GDP.",
- "Минус в притоке инвестиций это не ошибка": "A negative investment inflow is not an error",
+ "Минус в притоке инвестиций": "Negative investment inflow",
  "Он значит, что за год инвесторы вывели из страны больше, чем вложили: {0}.": "It means that investors withdrew more from the country than they invested during the year: {0}.",
- "Минус в оттоке инвестиций это не ошибка": "A negative investment outflow is not an error",
+ "Минус в оттоке инвестиций": "Negative investment outflow",
  "Он значит, что за год компании вернули в страну больше, чем вложили за рубежом: {0}.": "It means that companies brought back more to the country than they invested abroad during the year: {0}.",
- "Темп роста через ноль ничего не значит": "A growth rate through zero means nothing",
+ "Темп роста через ноль": "Growth rate through zero",
  "В ряду есть ноль или минус: {0}{1}. От такой базы процент не считается, и в ответе пропуск, а переход из плюса в минус выглядит как падение больше чем на 100{2}%. Смотрите суммы в долларах или их разность.": "The series has a zero or a negative value: {0}{1}. A percentage cannot be calculated from such a base, so the result has a gap, and a move from plus to minus looks like a fall of more than 100{2}%. Look at the dollar amounts or their difference."
 }

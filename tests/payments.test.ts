@@ -124,7 +124,7 @@ describe('инвестиции меньше нуля', () => {
     const o = await own('РОСТ(A)', 'BX.KLT.DINV.CD.WD', ['RUS', 'KAZ']);
     expect(y(o).slice(0, 4).map((v) => (Number.isNaN(v) ? NaN : Math.round(v)))).toEqual([NaN, -60, -150, NaN]);
     expect(y(o).slice(4).map((v) => (Number.isNaN(v) ? NaN : Math.round(v)))).toEqual([NaN, NaN, 50, -50]);
-    expect(o.notes.some((n) => n.title === 'Темп роста через ноль ничего не значит' && n.text.includes('Россия и Казахстан'))).toBe(true);
+    expect(o.notes.some((n) => n.title === 'Темп роста через ноль' && n.text.includes('Россия и Казахстан'))).toBe(true);
     expect(y(await own('CAGR(A; 2012; 2015)', 'BX.KLT.DINV.CD.WD', ['RUS'])).every(Number.isNaN)).toBe(true);
   });
   test('у остальных рядов этого предупреждения нет', async () => {
