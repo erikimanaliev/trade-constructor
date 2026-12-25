@@ -9,3 +9,4 @@ __pycache__/
 .DS_Store
 public/previews*.json
 src/i18n/todo.json
+/.verify/
