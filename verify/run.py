@@ -27,7 +27,7 @@ if os.name != "nt":
     ENV["LC_ALL"] = "C.UTF-8"
 NAMES = {
     "flows": "Показатели: потоки, доли, цены", "complex": "Сложные показатели", "simple-1": "Простые показатели, первая половина", "simple-2": "Простые показатели, вторая половина", "other": "Макроданные, пошлины, услуги, переводы, инвестиции",
-    "formulas": "Своя формула", "laws": "Законы", "models-1": "Модели, первая половина", "models-2": "Модели, вторая половина", "tests-1": "Тесты к моделям, первая половина",
+    "formulas": "Своя формула", "laws": "Законы", "published": "Чужие публикации", "models-1": "Модели, первая половина", "models-2": "Модели, вторая половина", "tests-1": "Тесты к моделям, первая половина",
     "tests-2": "Тесты к моделям, вторая половина", "series": "Временные ряды", "methods": "Методы по эталонам других программ", "code-py": "Код Python, который даёт сайт", "code-r": "Код R, который даёт сайт",
 }  # fmt: skip
 # Эти методы сверяются с готовыми ответами R и Python, которые лежат в tests/fixtures
@@ -186,6 +186,8 @@ def main(only: list[str]) -> int:
     jobs = [(part, p, PY, "verify/indicators.py", p) for p in ("simple-1", "simple-2", "flows", "complex", "other") if want(p)]
     if want("laws"):
         jobs.append((part, "laws", npx, "tsx", "verify/laws.ts"))
+    if want("published"):
+        jobs.append((part, "published", npx, "tsx", "verify/published.ts"))
     if want("formulas"):
         jobs.append((part, "formulas", PY, "verify/formulas.py"))
     if r:

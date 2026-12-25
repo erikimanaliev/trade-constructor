@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import { diskStore } from '../scripts/node-store';
 import { INDICATOR } from '../src/engine/catalog';
 import type { Columns, Store } from '../src/engine/data/store';
+import { loadGrid } from '../src/engine/data/trade';
 import { runRecipe } from '../src/engine/run';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -84,6 +85,22 @@ await law('Торговля по партнёрам и по товарам ск�
         const t = await ask('trade', { countries: one(c), years, flow, ...cut });
         for (const y of Y) same(`${c} ${flow} ${JSON.stringify(cut)} ${y}`, t.sum(y), all[y]);
       }
+    }
+});
+
+await law('Союз одной строкой равен сумме стран, а без партнёра остаётся остальное', async (same) => {
+  const members = { 'u:eaeu': ['ARM', 'BLR', 'KAZ', 'KGZ', 'RUS'], 'u:brics': ['BRA', 'RUS', 'IND', 'CHN', 'ZAF', 'EGY', 'ETH', 'IRN', 'ARE', 'IDN'] };
+  for (const c of ['DEU', 'KAZ', 'CHN'])
+    for (const flow of ['x', 'm'] as const) {
+      const each = await ask('trade', { countries: one(c), years, flow, by: 'partner' });
+      // Казахстан назван отдельно, Россия есть в обоих союзах: ни одна поставка не должна попасть в две строки
+      const t = await ask('trade', { countries: one(c), years, flow, by: 'partner', partners: ['KAZ', 'u:brics', 'u:eaeu'] });
+      const small = members['u:eaeu'].filter((x) => x !== 'KAZ');
+      const parts: [string, string[]][] = [['KAZ', ['KAZ']], ['u:eaeu', small], ['u:brics', members['u:brics'].filter((x) => !small.includes(x))]];
+      for (const [row, who] of parts) if (row !== c) for (const y of Y) same(`${c} ${flow} ${row} ${y}`, t.row(row)[y] ?? 0, who.reduce((sum, x) => sum + (each.row(x)[y] || 0), 0));
+      const grid = (without?: [string, string][]) => loadGrid(store, { reporter: c, flow, years: [2012, 2024], by: 'total', without });
+      const [all, rest] = await Promise.all([grid(), grid([[c, 'USA'], ['JPN', c], ['USA', 'JPN']])]);
+      for (const [n, y] of Y.entries()) same(`${c} ${flow} без США и Японии ${y}`, rest.y[n], all.y[n] - each.row('USA')[y] - each.row('JPN')[y]);
     }
 });
 
