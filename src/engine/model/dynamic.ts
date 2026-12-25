@@ -4,11 +4,12 @@ import type { ModelColumn, Term } from '../recipe';
 import type { FitOut } from '../stats/api';
 import { fit } from '../stats/fit';
 import { gmm, type GmmOut } from '../stats/gmm';
+import { largestRoot } from '../stats/var';
 import type { Design } from './design';
 import type { Fitted } from './estimate';
 import { values, type Frame } from './frame';
 import { pText, sig } from './say';
-import { sameTerm, termCode } from './terms';
+import { reach, sameTerm, termCode } from './terms';
 
 /** Динамическая панель: прошлое значение показателя справа, постоянные отличия стран убраны, инструменты взяты из прошлого. */
 export interface Dynamic {
@@ -25,9 +26,21 @@ export interface Dynamic {
 }
 
 export const DEPTH = 4;
+/** С какого года данные нужны самому столбцу: первый год выборки минус его собственные лаги */
+export const since = (f: Frame, col: ModelColumn): number => f.span[0] - Math.max(...[col.y, ...col.x].map(reach));
+/** Набор без более ранних лет: их загружают ради лагов соседнего столбца, и инструментов у этого столбца они прибавлять не должны */
+function trimmed(f: Frame, col: ModelColumn): Frame {
+  const from = since(f, col);
+  const seen = new Map<string, Float64Array>();
+  const raw = (v: string) => {
+    if (!seen.has(v)) seen.set(v, f.raw(v).map((a, r) => (f.time[r] < from ? NaN : a)));
+    return seen.get(v)!;
+  };
+  return { ...f, raw };
+}
 /** Все годы, где известен y: из них берутся инструменты, поэтому они нужны и в выгруженной таблице */
 export const known = (f: Frame, col: ModelColumn): Int32Array => {
-  const y = values(f, col.y);
+  const y = values(trimmed(f, col), col.y);
   return Int32Array.from([...y.keys()].filter((r) => Number.isFinite(y[r])));
 };
 export const pastOf = (y: Term): Term => ({ ...y, lag: 1 });
@@ -35,7 +48,8 @@ export const pastOf = (y: Term): Term => ({ ...y, lag: 1 });
 export function dynamic(f: Frame, d: Design, col: ModelColumn): Dynamic {
   const past = termCode(f.kind, pastOf(col.y));
   const list = d.x.map((c) => ({ name: c.name, t: d.terms.get(c.name)! }));
-  const wide = (t: Term) => values(f, t);
+  const own0 = trimmed(f, col);
+  const wide = (t: Term) => values(own0, t);
   const y = wide(col.y);
   const use = new Uint8Array(f.n);
   for (const r of d.rows) use[r] = 1;
@@ -107,15 +121,28 @@ export function gmmStats({ fit: g }: Dynamic): FitColumn['stats'] {
 }
 
 /** Прошлое значение словами: сколько отклонения остаётся через год и за сколько лет оно уменьшается вдвое. */
-export function sayPast(x: Coef): string {
+export function sayPast(x: Coef, rest: { lag: number; beta: number; se: number }[] = []): string {
   const b = x.beta;
+  if (rest.length) return sayLags(x, rest);
   if (x.p >= 0.1) return `Связь с прошлым годом не доказана: коэффициент нельзя отличить от нуля (${pText(x.p)}).`;
   if (b >= 1) return `Коэффициент ${sig(b)} не меньше единицы: отклонения со временем не затухают, и модель в таком виде не годится.`;
+  if (b <= -1) return `Коэффициент ${sig(b)} не больше минус единицы: отклонения каждый год меняют знак и со временем растут, модель в таком виде не годится.`;
   if (b <= 0) return `После роста обычно идёт снижение: коэффициент при прошлом годе ${sig(b)}.`;
   const stays = `За год сохраняется примерно ${fmt(b * 100, 0)}${NBSP}% прошлого отклонения (95${NBSP}%: от ${fmt(x.ci[0] * 100, 0)} до ${fmt(x.ci[1] * 100, 0)}${NBSP}%).`;
   if (x.ci[1] >= 1) return `${stays} Точность мала: нельзя исключить, что отклонения не исчезают совсем.`;
   const half = Math.log(0.5) / Math.log(b);
   return `${stays} Половина его исчезает примерно за ${half < 1 ? 'год или быстрее' : `${fmt(half, 1)} года`}.`;
+}
+
+/** Несколько прошлых лет: затухает отклонение или нет, решает наибольший корень всего уравнения, а не один коэффициент */
+function sayLags(x: Coef, rest: { lag: number; beta: number; se: number }[]): string {
+  const size = Math.max(...rest.map((r) => r.lag));
+  const a = [x.beta, ...Array.from({ length: size - 1 }, (_, k) => rest.find((r) => r.lag === k + 2)?.beta ?? 0)];
+  const top = largestRoot(a);
+  const start = `Прошлых лет в модели несколько, поэтому коэффициент ${sig(x.beta)} (${pText(x.p)}) читается вместе с остальными.`;
+  return top >= 1
+    ? `${start} Наибольший корень уравнения ${sig(top)} не меньше единицы: отклонения со временем не затухают, и модель в таком виде не годится.`
+    : `${start} Наибольший корень уравнения ${sig(top)} меньше единицы: по оценке отклонения со временем затухают. Точность этого вывода здесь не проверяется.`;
 }
 
 /** Проверки последнего столбца с GMM */
@@ -126,7 +153,8 @@ export function gmmTests({ gmm: g }: Fitted): TestResult[] {
   if (one)
     out.push({
       id: 'ar1', name: 'Ареллано-Бонд, AR(1)', h0: 'изменения ошибок соседних лет не связаны', stat: one.stat, statName: 'z', p: one.p,
-      say: one.p < 0.05 ? 'Связаны. Так и должно быть: у соседних изменений общая ошибка одного года.' : 'Связь не видна, хотя обычно она должна быть. Проверка AR(2) тогда мало о чём говорит.', ok: one.p < 0.05 ? true : null,
+      say: one.p >= 0.05 ? 'Связь не видна, хотя обычно она должна быть. Проверка AR(2) тогда мало о чём говорит.' : one.stat < 0 ? 'Связаны с обратным знаком. Так и должно быть: у соседних изменений общая ошибка одного года.' : 'Связаны, но с тем же знаком, а ожидается обратный. Значит, ошибки самих уровней тоже связаны между годами, и модель, скорее всего, задана неверно.',
+      ok: one.p >= 0.05 ? null : one.stat < 0,
     });
   if (two)
     out.push({
@@ -136,7 +164,7 @@ export function gmmTests({ gmm: g }: Fitted): TestResult[] {
   if (hansen)
     out.push({
       id: 'hansen', name: 'Тест Хансена', h0: 'инструменты согласованы между собой', stat: hansen.stat, statName: `χ²(${hansen.df})`, p: hansen.p,
-      say: hansen.p < 0.05 ? 'Отвергается: хотя бы часть инструментов влияет на результат напрямую.' : 'Не отвергается. При большом числе инструментов этот тест почти никогда не отвергает, поэтому смотрите и на их число.', ok: hansen.p >= 0.05,
+      say: hansen.p < 0.05 ? 'Отвергается: хотя бы часть инструментов связана с ошибкой модели или сама модель задана неверно. Какая причина, тест не говорит.' : 'Не отвергается. При большом числе инструментов этот тест почти никогда не отвергает, поэтому смотрите и на их число.', ok: hansen.p >= 0.05,
     });
   if (extra)
     out.push({

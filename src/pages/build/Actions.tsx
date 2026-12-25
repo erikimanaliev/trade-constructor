@@ -5,8 +5,11 @@ import type { Recipe } from '@/engine/recipe';
 import { useMedia, PHONE } from '@/ui/hooks';
 import { Icon, type IconName } from '@/ui/icons';
 import { Panel } from '@/ui/Panel';
+import type { Live } from '@/ui/engine';
+import { kindOf } from '@/ui/view';
 import { linkOf } from './address';
 import { download, exportMeta } from './files';
+import { wishOf } from './wish';
 
 type Kind = FileKind | 'png' | 'svg';
 
@@ -26,7 +29,9 @@ const CODE: typeof FILES = [
   { id: 'stata', label: 'Код Stata', what: 'То же в Stata. Запуском этот код не проверен', icon: 'code' },
 ];
 
-export function Actions({ recipe, out, undo, redo, canUndo, canRedo }: { recipe: Recipe; out: Outcome | null; undo(): void; redo(): void; canUndo: boolean; canRedo: boolean }) {
+export function Actions({ recipe, live, undo, redo, canUndo, canRedo }: { recipe: Recipe; live: Live; undo(): void; redo(): void; canUndo: boolean; canRedo: boolean }) {
+  // Новый расчёт не получился: прежний ответ к этим настройкам не относится, выгружать его нельзя
+  const out = live.error ? null : live.out;
   return (
     <div className="actions">
       <div className="actions-undo" hidden={!canUndo && !canRedo}>
@@ -38,7 +43,7 @@ export function Actions({ recipe, out, undo, redo, canUndo, canRedo }: { recipe:
         </button>
       </div>
       <Share recipe={recipe} title={out?.title} />
-      <Save recipe={recipe} out={out} />
+      <Save recipe={live.of ? { ...live.of, view: recipe.view } : recipe} out={out} busy={live.busy} />
     </div>
   );
 }
@@ -82,7 +87,7 @@ function Share({ recipe, title }: { recipe: Recipe; title?: string }) {
   );
 }
 
-function Save({ recipe, out }: { recipe: Recipe; out: Outcome | null }) {
+function Save({ recipe, out, busy: wait }: { recipe: Recipe; out: Outcome | null; busy: boolean }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<Kind | null>(null);
@@ -92,7 +97,7 @@ function Save({ recipe, out }: { recipe: Recipe; out: Outcome | null }) {
     setBusy(kind);
     setError('');
     try {
-      await download(kind, recipe, out, await exportMeta(recipe));
+      await download(kind, recipe, out, await exportMeta(recipe, out));
       setOpen(false);
     } catch (e) {
       setError(`Файл не собрался: ${(e as Error).message || 'неизвестная ошибка'}. Попробуйте другой формат.`);
@@ -100,10 +105,13 @@ function Save({ recipe, out }: { recipe: Recipe; out: Outcome | null }) {
       setBusy(null);
     }
   };
-  const list = out?.model ? [...FILES, ...CODE.filter((x) => out.model!.code[x.id as 'py'])] : FILES;
+  // У таблицы картинки нет
+  const drawn = !!out && kindOf(out, recipe.view, wishOf(recipe)) !== 'table';
+  const files = FILES.filter((x) => drawn || (x.id !== 'png' && x.id !== 'svg'));
+  const list = out?.model ? [...files, ...CODE.filter((x) => out.model!.code[x.id as 'py'])] : files;
   return (
     <>
-      <button ref={ref} type="button" className="btn btn-go" disabled={!out} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button ref={ref} type="button" className="btn btn-go" disabled={!out || wait} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="download" />
         Скачать
       </button>

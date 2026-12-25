@@ -2,7 +2,7 @@ import { en } from '@/i18n/t';
 import { count, fmt, period } from '@/engine/format';
 import type { ModelResult, Outcome } from '@/engine/outcome';
 import type { Recipe } from '@/engine/recipe';
-import { aboutSheet, columnsSheet, gapsSheet, newSheet, type Book } from './workbook';
+import { aboutSheet, axis as axisFormat, columnsSheet, gapsSheet, newSheet, type Book } from './workbook';
 import { CODE, EMPTY, HEAD, HEAD_R, HEAD_W, LEVEL, MONO, Pen, SUB, TEXT, TITLE } from './cells';
 import { paperOf } from './paper';
 import { critText, regTable, starsOf } from './regtable';
@@ -34,6 +34,13 @@ export function modelBook(o: Outcome, recipe: Recipe, meta: ExportMeta): Book {
   aboutSheet(about, o, paper, meta, rest, new Map(), { dictionary, notes: cut ? [`На листе с данными только начало таблицы: ${count(m.data.rows.length, 'строка', 'строки', 'строк')} из ${fmt(m.data.total, 0)}. Больше Excel открывал бы слишком долго. Полная таблица скачивается отдельно в CSV.`] : [] });
   return { sheets: [about, ...rest], live: 0, fixed: m.cols.reduce((s, c) => s + c.coefs.length, 0) };
 }
+
+/** Знаков столько, чтобы у самого мелкого важного числа осталось не меньше трёх значащих: −0,0000587 не должно стать нулём */
+const fine = (values: number[], least: number): string => {
+  const small = Math.min(...values.map(Math.abs).filter((v) => v > 0 && Number.isFinite(v)));
+  const d = Number.isFinite(small) ? Math.min(10, Math.max(least, Math.ceil(-Math.log10(small)) + 2)) : least;
+  return `#,##0.${'0'.repeat(d)}`;
+};
 
 const RIGHT: Style = { h: 'right', wrap: true, v: 'top' };
 /** Звёздочки и скобки живут в числовом формате: в ячейке остаётся число, с ним можно считать */
@@ -81,7 +88,7 @@ function detailSheet(m: ModelResult, used: Set<string>): Sheet {
   pen.skip();
   pen.line(...['Столбец', 'Переменная', 'Имя в данных'].map((v) => ({ v, s: HEAD })), ...['Коэффициент', 'Ошибка', 't или z', 'p', 'от', 'до'].map((v) => ({ v, s: HEAD_R })), { v: 'Что это значит', s: HEAD_BESIDE });
   for (const { c, k } of rows) {
-    const num = { num: '#,##0.0000' };
+    const num = { num: fine([k.se, ...(Number.isFinite(k.se) ? [] : [k.beta])], 4) };
     pen.line({ v: c.title }, { v: k.label }, { v: k.name, s: CODE }, known(k.beta, num), known(k.se, num), known(k.stat, { num: '0.00' }), known(k.p, { num: '0.0000', ...(starsOf(k.p) > 1 ? { font: { b: true } } : {}) }), known(k.ci[0], num), known(k.ci[1], num), { v: k.say, s: { h: 'left', indent: 1 } });
   }
   return s;
@@ -111,13 +118,17 @@ function pathsSheet(paths: NonNullable<ModelResult['paths']>, used: Set<string>)
     const plain = p.lo.every((v, i) => v === p.hi[i]);
     const cols: [string, number[]][] = [[p.name ?? 'Оценка', p.y], ...(plain ? [] : ([['Нижняя граница', p.lo], ['Верхняя граница', p.hi]] as [string, number[]][])), ...(p.also ?? []).map((a): [string, number[]] => [a.label, a.y])];
     [p.over ?? 'Период', ...cols.map(([v]) => v)].forEach((v, c) => s.set(head, c + 1, { v, s: c ? HEAD_R : HEAD }));
+    // Мелкость меряем по самому крупному числу: ноль в отклике не требует десяти знаков
+    const all = cols.flatMap(([, v]) => v).filter(Number.isFinite);
+    const max = all.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    const num = fine([max], 3);
     p.x.forEach((x, i) => {
       s.set(head + 1 + i, 1, { v: period(x) });
-      cols.forEach(([, v], c) => s.set(head + 1 + i, c + 2, known(v[i], { num: '#,##0.000' })));
+      cols.forEach(([, v], c) => s.set(head + 1 + i, c + 2, known(v[i], { num })));
     });
     const [from, to] = [head + 1, head + p.x.length];
     const line = (c: string, color: string, dash: boolean) => ({ name: s.text(`${c}${head}`), cats: s.text(`A${from}:A${to}`), vals: s.numbers(`${c}${from}:${c}${to}`), color, dash });
-    s.charts.push({ kind: 'line', title: p.title, at: [head, cols.length + 3, 18, 9], yFormat: '#,##0.0', series: cols.map(([v], c) => line(addr(1, c + 2).replace(/\d+$/, ''), c ? (p.also?.some((a) => a.label === v) ? SERIES[1 + p.also.findIndex((a) => a.label === v)] : REST) : SERIES[0], c > 0)) });
+    s.charts.push({ kind: 'line', title: p.title, at: [head, cols.length + 3, 18, 9], yFormat: axisFormat(max, false), series: cols.map(([v], c) => line(addr(1, c + 2).replace(/\d+$/, ''), c ? (p.also?.some((a) => a.label === v) ? SERIES[1 + p.also.findIndex((a) => a.label === v)] : REST) : SERIES[0], c > 0)) });
     row = Math.max(to, head + 18) + 3;
   }
   return s;

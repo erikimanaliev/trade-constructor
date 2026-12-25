@@ -37,9 +37,25 @@ describe('fit() против pyfixest, statsmodels и linearmodels', () => {
     expect(r.n).toBe(w.n);
     const tol = c.method === 'ppml' ? 1e-7 : 1e-9;
     close(r.beta, w.beta, tol);
-    close(r.se, w.se, tol);
+    close(r.se, w.se.map((v) => v && v * exact(c, r.n)), tol);
+  });
+
+  // pyfixest вычитает по одной лишней группе на группировку. Настоящий ранг трёх группировок меньше: numpy.linalg.matrix_rank
+  // матрицы фиктивных переменных на тех же строках даёт 146 и 144, а без пар, которые вложены в группы ошибок, 105 и 104
+  test('ранг трёх группировок', () => {
+    for (const [name, rank] of [['три эффекта', 146], ['ppml нули по эффекту', 144]] as const) {
+      const r = fit(input(ref.cases.find((c) => c.name === name)!));
+      expect(r.k - r.names.length).toBe(rank);
+    }
   });
 });
+
+function exact(c: (typeof ref.cases)[number], n: number): number {
+  if (c.fe.length < 3 || /cluster:(i|.*\+)/.test(c.cov.replace('cluster:ij', 'pair')) || c.cov === 'cluster:ij+t') return 1;
+  const nested = c.cov === 'cluster:ij';
+  const [naive, rank] = c.name === 'ppml нули по эффекту' ? (nested ? [110, 104] : [164, 144]) : nested ? [111, 105] : [166, 146];
+  return Math.sqrt((n - 2 - naive) / (n - 2 - rank));
+}
 
 test('две группировки: все дисперсии больше нуля, а матрица нет', () => {
   // Без исправления ошибка при x была бы 0,184. Эталон: feols(y ~ x + z, vcov = ~ a + b), fixest 0.14.2 в R

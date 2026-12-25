@@ -83,7 +83,7 @@ describe('пропуск не ноль', () => {
     expect([within('MYT', 2013), within('MYT', 2014), within('BLM', 2012), within('BLM', 2013)]).toEqual([false, true, true, false]);
   });
   test('о таких годах сказано, и предложено начать позже', async () => {
-    const n = (await longNotes(longStore(two()), trade({ countries: ['PSE'], years: [1995, 2010], long: true }))).find((x) => x.title === 'За часть лет данных нет совсем');
+    const n = (await longNotes(longStore(two()), trade({ countries: ['PSE'], years: [1995, 2010], long: true }), [])).find((x) => x.title === 'За часть лет данных нет совсем');
     expect(n?.text).toContain('Палестина (по 1999 год)');
     expect(n?.swap?.[0]).toMatchObject({ years: [2000, 2010] });
   });
@@ -117,7 +117,7 @@ test('кто следит за товарами, предупреждён о к�
     // 950210 торговали до 2006 года, 610910 всегда, 010110 мелкий
     parquet: async (p: string) => (p === 'baci/long/w/products.parquet' ? { k: Int32Array.of(950210, 610910, 610910, 10110), t: Uint8Array.of(11, 11, 29, 11), v: Float32Array.of(9e5, 9e5, 9e5, 10) } : s.parquet(p)),
   });
-  const say = async (id: string, p: Partial<Params>) => (await longNotes(got, { v: 1, view: {}, mode: 'indicator', id, p: { ...INDICATOR.get(id)!.defaults, countries: ['KGZ'], long: true, ...p } })).find((n) => n.title === 'Часть кодов вышла из употребления')?.text;
+  const say = async (id: string, p: Partial<Params>) => (await longNotes(got, { v: 1, view: {}, mode: 'indicator', id, p: { ...INDICATOR.get(id)!.defaults, countries: ['KGZ'], long: true, ...p } }, [])).find((n) => n.title === 'Часть кодов вышла из употребления')?.text;
   expect(plain((await say('survival', { years: [2000, 2024] }))!)).toMatch(/^К 2024 году опустел 1 код из шести знаков/);
   expect(await say('newgoods', { years: [2000, 2024], by: 'partner' })).toBeUndefined();
   expect(await say('trade', { years: [2000, 2024] })).toBeUndefined();
@@ -163,12 +163,12 @@ describe('замена одним нажатием', () => {
 
 describe('предупреждения длинного ряда', () => {
   test('неполные годы названы, замена есть, только если остаётся достаточно лет', async () => {
-    const notes = await longNotes(longStore(two()), trade({ years: [1995, 2005], long: true }));
+    const notes = await longNotes(longStore(two()), trade({ years: [1995, 2005], long: true }), []);
     expect(plain(notes[0].text)).toContain('Кыргызстан, 1995 год: 40 % экспорта');
     expect(notes[0].swap).toEqual([{ label: 'Начать с 1997 года', years: [1997, 2005] }]);
     expect(notes.at(-1)!.title).toBe('Расчёт идёт по длинному ряду');
     // Экспорт неполный, об импорте говорить нечего
-    expect((await longNotes(longStore(two()), trade({ years: [1995, 2005], long: true, flow: 'm' }))).map((n) => n.level)).toEqual(['info']);
+    expect((await longNotes(longStore(two()), trade({ years: [1995, 2005], long: true, flow: 'm' }), [])).map((n) => n.level)).toEqual(['info']);
   });
 });
 
@@ -200,7 +200,7 @@ describe.skipIf(!existsSync('.baci/long'))('настоящий длинный р
     expect(ratio).toBeLessThan(1.02);
   });
   test('код, который заменили новым, назван, и предложено закончить раньше', async () => {
-    const notes = await longNotes(longStore(disk), trade({ countries: ['CHN'], years: [1995, 2024], long: true, products: ['9502', '8703'] }));
+    const notes = await longNotes(longStore(disk), trade({ countries: ['CHN'], years: [1995, 2024], long: true, products: ['9502', '8703'] }), []);
     const note = notes.find((n) => n.title === 'Код товара почти перестали использовать');
     expect(plain(note!.text)).toContain('9502 (с 2007 года)');
     expect(note!.text).not.toContain('8703');

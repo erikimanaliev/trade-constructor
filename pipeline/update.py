@@ -36,6 +36,8 @@ LOADERS = {
     "macmap": macmap.update,
     "brent": brent.update,
 }
+# Какой файл из pipeline/manual разбирает проверка. Чужие файлы не трогаем: их ещё никто не прочитал
+BY_HAND = {"cbr-settlement": "cur_str_new.xlsx", "cbr-trade": "trade.xls"}
 MONTHS = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()
 
 
@@ -103,9 +105,8 @@ def main() -> None:
         status, reason = "off", "Источник отключён в data/sources.json (enabled: false), проверять нечего."
     else:
         status, reason = run(source)
-        if status != "failed":
-            for f in MANUAL.glob("*.xls*"):  # файл, положенный руками, уже разобран
-                f.unlink()
+        if status != "failed" and source in BY_HAND:
+            (MANUAL / BY_HAND[source]).unlink(missing_ok=True)  # файл, положенный руками, уже разобран
 
     passport = read_json(DATA / "sources.json")["sources"].get(source, {})
     summary = {

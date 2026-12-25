@@ -69,6 +69,13 @@ function areaPath(x: number[], y: number[], b: number[]): string {
   return s;
 }
 
+const LINES = 9;
+/** В подсказку помещается девять строк. Выбранный ряд среди них всегда: иначе непонятно, что откроется по нажатию. */
+function brief<T extends { id: string }>(list: T[], near: string | null, max = LINES): T[] {
+  const i = list.findIndex((r) => r.id === near);
+  return i < max ? list.slice(0, max) : [...list.slice(0, max - 1), list[i]];
+}
+
 /** Ряды по времени: линии, области друг на друге и доли от целого. */
 const NO_MARKS: Mark[] = [];
 export function TimeChart({ title, axis, series, unit, kind, log, marks = NO_MARKS, bands = [], at, onAt, height, svg, big }: Props) {
@@ -112,7 +119,7 @@ export function TimeChart({ title, axis, series, unit, kind, log, marks = NO_MAR
     const tk = ticksOf(dom[0], dom[1], narrow ? 4 : 5, log);
     const names = !narrow && loud.length > 1 && loud.length <= 9;
     const value = (s: Series) => {
-      for (let t = n - 1; t >= 0; t--) if (ok(s.y[t])) return stacked && kind === 'share' ? show(s.y[t] / total[t], u) : show(s.y[t], u, sc);
+      for (let t = n - 1; t >= 0; t--) if (ok(s.y[t]) && (!log || s.y[t] > 0)) return stacked && kind === 'share' ? show(s.y[t] / total[t], u) : show(s.y[t], u, sc);
       return '';
     };
     const tags = loud.map((s) => ({ id: s.id, name: clip(s.label, 168, 13), value: value(s) }));
@@ -286,7 +293,7 @@ export function TimeChart({ title, axis, series, unit, kind, log, marks = NO_MAR
   const single = loud.length === 1;
   const xt = timeTicks(axis, plot.x1 - plot.x0);
   const unitText = sc.label && u.k !== 'index' ? sc.label : '';
-  const spoken = focusT === null ? '' : `${period(axis.labels[focusT], true)}: ${readout(focusT).slice(0, 6).map((r) => `${r.label} ${r.value}`).join(', ')}`;
+  const spoken = focusT === null ? '' : `${period(axis.labels[focusT], true)}: ${brief(readout(focusT), near, 6).map((r) => `${r.label} ${r.value}`).join(', ')}`;
 
   return (
     <ChartFrame title={title} say={spoken} onStep={step} onEnter={() => hover !== null && pick(hover, near ?? loud[0].id)} onLeave={() => setHover(null)}>
@@ -403,8 +410,7 @@ export function TimeChart({ title, axis, series, unit, kind, log, marks = NO_MAR
             x={geo.x(focusT)}
             y={narrow ? 4 : plot.y0}
             head={period(axis.labels[focusT], true)}
-            rows={readout(focusT)
-              .slice(0, 9)
+            rows={brief(readout(focusT), near)
               .map((r) => ({ ...r, label: single ? '' : clip(r.label, 220, 13), color: single ? undefined : r.color, on: r.id === near && !single }))}
             foot={markAt(focusT)?.label}
           />

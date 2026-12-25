@@ -91,10 +91,12 @@ export async function loadReported(store: Store, b: ReportedBlock, ctx: Ctx): Pr
 
   if (b.freq === 'month') {
     const grids = lines.map((v) => monthGrid({ from: axis[0], v }, ctx.years, USD, 'Месячная отчётность'));
-    const w = grids[0]?.y.length ?? 0;
+    // Ни одной такой группы в отчётах нет: торговли не было, а месяцы ряда всё равно известны
+    const any = grids[0] ?? monthGrid({ from: axis[0], v: sum([]) }, ctx.years, USD, 'Месячная отчётность');
+    const w = any.y.length;
     const y = new Float64Array(w * lines.length);
     grids.forEach((g, i) => y.set(g.y, i * w));
-    return { axis: grids[0].axis, dim: b.by, items, y, unit: USD, rest: b.by === 'total' ? y : zeros(y, w), gaps: [], rows: y.length };
+    return { axis: any.axis, dim: b.by, items, y, unit: USD, rest: b.by === 'total' ? y : zeros(y, w), gaps: [], rows: y.length };
   }
   const at = new Map(axis.map((l, t) => [Number(l), t]));
   const w = to - from + 1;

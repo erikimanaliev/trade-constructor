@@ -1,10 +1,11 @@
 import { width, type Gap, type Grid, type Val } from './data/grid';
 import { readMacroIndex } from './data/macro';
 import type { Store } from './data/store';
-import { oldCodes, silentYears, type Reporting } from './data/reporting';
+import { absentNote, oldCodes, silentYears, type Reporting } from './data/reporting';
 import { readMeta, readReporting, type OneFlow } from './data/trade';
 import { and, count, NBSP, years as spans } from './format';
 import { refs, type Node } from './lang';
+import { CUT, priceSums } from './lang/functions';
 import type { Note } from './outcome';
 import type { Sheet, TradeBlock } from './recipe';
 import { BY_CODE, BY_ISO, countryLabel, expandCountries, FOCUS } from './refs';
@@ -38,7 +39,7 @@ interface Input {
   nodes: Node[];
 }
 
-const NOTES: ((x: Input) => Note[] | Promise<Note[]>)[] = [empty, missing, mirrored, inOldCodes, holes, incomplete, versions, smallBase, reexport, macroHoles, few, mixedPrices, unitPrices, halfWeighed, weightCover, unions, sides, lastIsPreliminary];
+const NOTES: ((x: Input) => Note[] | Promise<Note[]>)[] = [vanished, revisions, empty, missing, mirrored, inOldCodes, holes, incomplete, versions, smallBase, reexport, macroHoles, few, mixedPrices, unitPrices, halfWeighed, weightCover, priceCover, unions, sides, lastIsPreliminary];
 
 export async function sheetNotes(store: Store, sheet: Sheet, run: SheetRun): Promise<Note[]> {
   const [meta, reporting] = await Promise.all([readMeta(store), readReporting(store)]);
@@ -99,15 +100,28 @@ function mirrored(x: Input): Note[] {
   const own = [...new Set(x.trade.flatMap((b) => reporters(x, b)))].map((iso) => ({ iso, years: silentYears(x.reporting, iso, x.span) })).filter((s) => s.years.length);
   if (own.length === 1) {
     const { iso, years } = own[0];
-    return [warn('Торговля видна только со стороны партнёров', `${countryLabel(iso)} не ${told(countryLabel(iso))} в ООН данные ${forYears(years)}. Числа за это время CEPII восстановил по отчётам партнёров.`, better(x.sheet.years, years))];
+    return [warn('Торговля видна только со стороны партнёров', `${countryLabel(iso)} не ${told(countryLabel(iso))} в ООН данные ${forYears(years)} к выходу этой версии BACI. Числа за это время CEPII восстановил по отчётам партнёров.`, better(x.sheet.years, years))];
   }
   if (own.length > 1) {
     const list = own.sort((a, b) => b.years.length - a.years.length).slice(0, 5).map((s) => `${countryLabel(s.iso)} (${spans(s.years)})`);
-    return [warn('Часть торговли видна только со стороны партнёров', `Сами данные в ООН не передали: ${and(list)}${more(own.length - 5, 'страна', 'страны', 'стран')}. Числа за эти годы CEPII восстановил по отчётам их партнёров.`, betterFor(x.sheet.years, own.map((s) => s.years)))];
+    return [warn('Часть торговли видна только со стороны партнёров', `К выходу этой версии BACI сами данные в ООН не передали: ${and(list)}${more(own.length - 5, 'страна', 'страны', 'стран')}. Числа за эти годы CEPII восстановил по отчётам их партнёров.`, betterFor(x.sheet.years, own.map((s) => s.years)))];
   }
   const quiet = named(x).map((iso) => ({ iso, years: silentYears(x.reporting, iso, x.span) })).filter((s) => s.years.length);
   if (!quiet.length) return [];
-  return [warn('Поток виден только с одной стороны', `Данные в ООН не передали: ${and(quiet.slice(0, 5).map((s) => `${countryLabel(s.iso)} (${spans(s.years)})`))}${more(quiet.length - 5, 'страна', 'страны', 'стран')}. За эти годы известно только то, что сообщила вторая сторона, сверить не с чем.`)];
+  return [warn('Поток виден только с одной стороны', `К выходу этой версии BACI данные в ООН не передали: ${and(quiet.slice(0, 5).map((s) => `${countryLabel(s.iso)} (${spans(s.years)})`))}${more(quiet.length - 5, 'страна', 'страны', 'стран')}. За эти годы известно только то, что сообщила вторая сторона, сверить не с чем.`)];
+}
+
+/** Территории, которых в самой BACI за эти годы нет. О длинном ряде то же самое говорит longNotes. */
+function vanished(x: Input): Note[] {
+  if (x.store.long || !x.span.length) return [];
+  return absentNote([...x.trade.flatMap((b) => reporters(x, b)), ...named(x)], [x.span[0], x.span[x.span.length - 1]]);
+}
+
+/** Месячная отчётность по группам идёт в кодах, которыми пользовалась страна, а их состав меняется с новой редакцией. */
+function revisions(x: Input): Note[] {
+  const fresh = x.run.blocks.filter((b) => b.kind === 'reported' && b.freq === 'month' && (b.by === 'product' || b.products.length));
+  if (!fresh.length || x.sheet.years[0] > 2022 || x.sheet.years[1] < 2022) return [];
+  return [info('В 2022 году у групп сменился состав', 'Страны перешли на справочник HS 2022 в 2022 году или позже, и часть товаров попала в другие группы. Например, устройства с никотином без горения теперь в группе 24, а раньше жидкости для них шли в группе 38. Скачок в месяц перехода может быть сменой кодов.')];
 }
 
 function inOldCodes(x: Input): Note[] {
@@ -189,61 +203,78 @@ export const EMPTY: Note = { level: 'stop', title: 'Посчитать не уд
 /** Одна и та же торговля в BACI по кодам 2012 и 2017 годов может отличаться в разы: CEPII сводит отчёты заново для каждой версии. */
 async function versions(x: Input): Promise<Note[]> {
   const year = x.span[x.span.length - 1];
-  const seen = new Set<string>();
-  const found: { who: string; flow: OneFlow; p: string; a: number; b: number }[] = [];
+  const found = new Map<string, { who: string; flow: OneFlow; p: string; a: number; b: number }>();
+  const { baseYear } = await readMeta(x.store);
   for (const b of x.trade) {
     const who = reporters(x, b).filter((i) => FOCUS.includes(i));
     if (!year || who.length > 5) continue;
+    const codes = (list: string[]) => new Set(expandCountries(list).flatMap((p) => BY_ISO.get(p)?.c ?? []));
+    const [only, never] = [codes(b.partners), codes(b.exceptPartners)];
     for (const iso of who)
       for (const flow of b.flow === 'x' || b.flow === 'm' ? [b.flow] : (['x', 'm'] as const)) {
-        const key = `${iso}|${flow}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
         const dir = `baci/f/${iso}/${flow}`;
         if (!(await x.store.has(`${dir}/partners-hs17.parquet`))) continue;
         const [old, fresh] = await Promise.all([x.store.parquet(`${dir}/partners.parquet`), x.store.parquet(`${dir}/partners-hs17.parquet`)]);
-        const t = year - (await readMeta(x.store)).baseYear;
-        const at = (c: typeof old) => new Map(Array.from({ length: c.p.length }, (_, r) => r).filter((r) => c.t[r] === t).map((r) => [c.p[r], c.v[r]]));
+        const at = (c: typeof old) => new Map(Array.from({ length: c.p.length }, (_, r) => r).filter((r) => c.t[r] === year - baseYear).map((r) => [c.p[r], c.v[r]]));
         const [m12, m17] = [at(old), at(fresh)];
+        // Ряд в кодах 2017 года начинается позже: в другие годы сравнивать не с чем
+        if (!m17.size) continue;
         const all = [...m12.values()].reduce((s, v) => s + v, 0);
-        const only = new Set(expandCountries(b.partners).flatMap((p) => BY_ISO.get(p)?.c ?? []));
-        for (const [p, v17] of m17) {
-          const v12 = m12.get(p) ?? 0;
+        for (const p of new Set([...m12.keys(), ...m17.keys()])) {
+          const [v12, v17] = [m12.get(p) ?? 0, m17.get(p) ?? 0];
           const d = Math.abs(v17 - v12);
-          if (only.size ? !only.has(p) : d < all * 0.01) continue;
-          if (d > 0.1 * Math.max(v12, 1)) found.push({ who: iso, flow, p: BY_CODE.get(p)?.i ?? '', a: v12, b: v17 });
+          if (never.has(p) || (only.size ? !only.has(p) : d < all * 0.01)) continue;
+          if (d > 0.1 * Math.max(v12, 1)) found.set(`${iso}|${flow}|${p}`, { who: iso, flow, p: BY_CODE.get(p)?.i ?? '', a: v12, b: v17 });
         }
       }
   }
-  if (!found.length) return [];
-  found.sort((a, b) => Math.abs(b.b - b.a) - Math.abs(a.b - a.a));
-  const f = found[0];
+  const list = [...found.values()].sort((a, b) => Math.abs(b.b - b.a) - Math.abs(a.b - a.a));
+  if (!list.length) return [];
+  const f = list[0];
   const usd = (v: number) => value(v, { k: 'money', cur: 'usd' });
   const pair = f.flow === 'x' ? `экспорт ${countryLabel(f.who, 'g')} ${countryLabel(f.p, 'to')}` : `импорт ${countryLabel(f.who, 'g')} из ${countryLabel(f.p, 'g')}`;
-  const others = found.length - 1;
+  const others = list.length - 1;
+  const sum = (v: number, codes: number) => (v ? `${usd(v)} по кодам ${codes} года` : `ни одной записи по кодам ${codes} года`);
   return [
     warn(
       'Сумма зависит от версии кодов товаров',
-      `В BACI ${pair} в ${year} году: ${usd(f.a)} по кодам 2012 года и ${usd(f.b)} по кодам 2017 года. Здесь взяты коды 2012 года, с ними ряд длиннее.${others ? ` Расхождение больше 10 % есть ещё у ${count(others, 'партнёра', 'партнёров', 'партнёров')}.` : ''} Проверьте вывод по отчётности самих стран.`,
+      `В BACI ${pair} в ${year} году: ${sum(f.a, 2012)} и ${sum(f.b, 2017)}. Здесь взяты коды 2012 года, с ними ряд длиннее.${others ? ` Расхождение больше 10 % есть ещё у ${count(others, 'партнёра', 'партнёров', 'партнёров')}.` : ''} Проверьте вывод по отчётности самих стран.`,
     ),
   ];
 }
-function macroHoles(x: Input): Promise<Note[]> | Note[] {
+async function macroHoles(x: Input): Promise<Note[]> {
   const blocks = x.run.blocks.filter((b) => b.kind === 'macro' && x.run.runs[0]?.env[b.id.toUpperCase()]);
   if (!blocks.length) return [];
-  return readMacroIndex(x.store).then((index) => {
-    const parts: string[] = [];
-    for (const b of blocks) {
-      if (b.kind !== 'macro') continue;
-      const list = (b.who === 'this' ? x.run.runs : x.run.runs.slice(0, 1)).flatMap((r) => {
-        const v = r.env[b.id.toUpperCase()];
-        const gone = v.axis.labels.flatMap((l, t) => (Number.isNaN(v.y[t]) ? [Number(l)] : []));
-        return gone.length ? [`${b.who === 'this' ? r.label : countryLabel(b.who)} (${spans(gone)})`] : [];
-      });
-      if (list.length) parts.push(`${index[b.code]?.name ?? b.code}: ${list.slice(0, 5).join(', ')}${more(list.length - 5, 'страна', 'страны', 'стран')}`);
+  const index = await readMacroIndex(x.store);
+  const parts: string[] = [];
+  const out: Note[] = [];
+  for (const b of blocks) {
+    if (b.kind !== 'macro') continue;
+    const name = index[b.code]?.name ?? b.code;
+    const file = await x.store.json<{ from: number; v: Record<string, (number | null)[]> }>(`wb/${b.code}.json`);
+    const known = (y: number) => Object.values(file.v).filter((row) => row[y - file.from] !== null && row[y - file.from] !== undefined).length;
+    const axis = x.run.runs[0].env[b.id.toUpperCase()].axis.labels.map(Number);
+    if (b.who === 'world') {
+      const all = Object.keys(file.v).length;
+      const short = axis.map((y) => ({ y, n: known(y) })).filter((c) => c.n < all && c.n);
+      if (short.length) {
+        const worst = short.reduce((a, c) => (c.n < a.n ? c : a));
+        out.push(info('Мир здесь это сумма по странам', `${name}: за ${worst.y} год сложены ${count(worst.n, 'страна', 'страны', 'стран')} из ${all}, по остальным чисел ещё нет. Поэтому сумма немного меньше мирового итога самого Всемирного банка, и часть её прироста может быть добавившимися странами.`));
+      }
+      continue;
     }
-    return parts.length ? [info('Каких чисел нет у Всемирного банка', `${parts.join('. ')}.`)] : [];
-  });
+    // Год, за который чисел нет ни у кого: показатель в этот год не собирали
+    const never = new Set(axis.filter((y) => !known(y)));
+    const inner = [...never].filter((y) => axis.some((k) => k < y && !never.has(k)) && axis.some((k) => k > y && !never.has(k)));
+    if (inner.length) parts.push(`${name}: за ${spans(inner)} чисел нет ни у одной страны, показатель собирают не каждый год`);
+    const list = (b.who === 'this' ? x.run.runs : x.run.runs.slice(0, 1)).flatMap((r) => {
+      const v = r.env[b.id.toUpperCase()];
+      const gone = v.axis.labels.flatMap((l, t) => (Number.isNaN(v.y[t]) && !inner.includes(Number(l)) ? [Number(l)] : []));
+      return gone.length ? [`${b.who === 'this' ? r.label : countryLabel(b.who)} (${spans(gone)})`] : [];
+    });
+    if (list.length) parts.push(`${name}: ${list.slice(0, 5).join(', ')}${more(list.length - 5, 'страна', 'страны', 'стран')}`);
+  }
+  return parts.length ? [info('Каких чисел нет у Всемирного банка', `${parts.join('. ')}.`), ...out] : out;
 }
 
 // ---------- Что можно и чего нельзя вывести ----------
@@ -322,18 +353,37 @@ function weightCover(x: Input): Note[] {
     x.trade.flatMap((b) => {
       const g = r.env[b.id.toUpperCase()] as Grid;
       if (!g.cover) return [];
-      return g.axis.labels.flatMap((year, t) => (g.cover![1][t] > 0 ? [{ who: r.label, year, share: g.cover![0][t] / g.cover![1][t], tons: !!b.weight }] : []));
+      return g.axis.labels.flatMap((year, t) => (g.cover![1][t] > 0 ? [{ who: r.label, block: b.id, year, share: g.cover![0][t] / g.cover![1][t] }] : []));
     }),
   );
   if (!list.length) return [];
   const worst = list.reduce((a, b) => (b.share < a.share ? b : a));
   if (worst.share > 0.99) return [];
-  const last = list.filter((r) => r.who === worst.who).at(-1)!;
+  // Доля другого блока это доля другого потока: сравнивать годы можно только внутри одного
+  const last = list.filter((r) => r.who === worst.who && r.block === worst.block).at(-1)!;
   const pct = (n: number) => value(n * 100, { k: 'percent' });
-  const where = `${x.run.runs.length > 1 ? `${worst.who}, ` : ''}${worst.year}${NBSP}год`;
+  const kinds = new Set(x.trade.filter((b) => b.weight || b.weighed).map((b) => JSON.stringify([b.who, b.flow, b.partners, b.exceptPartners])));
+  const where = `${kinds.size > 1 ? `блок ${worst.block}, ` : ''}${x.run.runs.length > 1 ? `${worst.who}, ` : ''}${worst.year}${NBSP}год`;
   const rest = last.year === worst.year ? '' : ` В ${last.year} году доля ${pct(last.share)}.`;
   const what = x.trade.some((b) => b.weighed) ? 'Цены посчитаны только по таким поставкам.' : 'Поэтому тонн здесь меньше, чем было на самом деле.';
   return [(worst.share < 0.9 ? warn : info)('Вес известен не у всех поставок', `Хуже всего ${where}: вес есть у поставок на ${pct(worst.share)} стоимости.${rest} ${what}`)];
+}
+
+/** Индекс цен видит только товары, у которых вес известен два года подряд, а цена не скакнула. Их может быть совсем мало. */
+function priceCover(x: Input): Note[] {
+  const list = calls(x, ['ФИШЕР', 'ЛАСПЕЙРЕС', 'ПААШЕ', 'ФИЗОБЪЁМ']).flatMap((n) =>
+    x.run.runs.flatMap((r) => {
+      const [v, q] = n.args.slice(0, 2).map((a) => r.memo.get(a));
+      if (!v || !q) return [];
+      const cut = n.args[2]?.t === 'num' ? n.args[2].v : CUT;
+      return priceSums(v, q, cut).flatMap((s, t) => (s.all > 0 ? [{ who: r.label, year: v.axis.labels[t], part: s.p1q1 / s.all, cut }] : []));
+    }),
+  );
+  if (!list.length) return [];
+  const worst = list.reduce((a, b) => (b.part < a.part ? b : a));
+  if (worst.part >= 0.5) return [];
+  const part = value(worst.part * 100, { k: 'percent' });
+  return [warn('Индекс цен держится на части товаров', `Хуже всего ${x.run.runs.length > 1 ? `${worst.who}, ` : ''}${worst.year}${NBSP}год: в сравнение с прошлым годом вошли товары на ${part} стоимости поставок с известным весом. Остальных не было в прошлом году, или их цена вышла за порог скачка (${worst.cut}). Попробуйте другой порог и сравните ответ.`)];
 }
 
 function mixedPrices(x: Input): Note[] {
@@ -343,7 +393,7 @@ function mixedPrices(x: Input): Note[] {
 }
 
 function unions(x: Input): Note[] {
-  const groups = [...new Set(x.trade.flatMap((b) => [...(b.who === 'this' ? x.run.runs.map((r) => r.id) : [b.who])].filter((i) => i.startsWith('u:') && !b.partners.length && !expandCountries(b.exceptPartners).some((e) => expandCountries([i]).includes(e)))))];
+  const groups = [...new Set(x.trade.flatMap((b) => [...(b.who === 'this' ? x.run.runs.map((r) => r.id) : [b.who])].filter((i) => i.startsWith('u:') && !b.partners.length && !expandCountries([i]).every((m) => expandCountries(b.exceptPartners).includes(m)))))];
   if (!groups.length) return [];
   return [info('Торговля участников между собой тоже внутри', `Сумма ${and(groups.map((g) => countryLabel(g, 'g')))} складывает торговлю всех участников, в том числе друг с другом. Чтобы оставить только внешнюю, исключите группу из партнёров.`)];
 }

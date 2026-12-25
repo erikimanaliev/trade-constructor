@@ -7,7 +7,7 @@ import { seriesCodes, sourceLines } from '@/export/sources';
 import { PRESET } from '@/presets';
 import type { Point } from '@/ui/charts/common';
 import { useBaci, usePossible, useReporting, useSources } from '@/ui/data';
-import { indicator, type Fault, type Live } from '@/ui/engine';
+import { indicator, runKey, type Fault, type Live } from '@/ui/engine';
 import { Explain } from '@/ui/Explain';
 import { Icon } from '@/ui/icons';
 import { MethodView } from '@/ui/MethodView';
@@ -15,7 +15,7 @@ import { Notes } from '@/ui/Notes';
 import { ResultChart } from '@/ui/ResultChart';
 import { Segmented } from '@/ui/Segmented';
 import { ColumnsTable, ResultTable } from '@/ui/Table';
-import { choose, kindName, KINDS, kindOf, kindsOf, mirrorMarks, mirrorYears, reporters } from '@/ui/view';
+import { choose, kindName, KINDS, kindOf, kindsOf, marksOf } from '@/ui/view';
 import { BigNumber } from './BigNumber';
 import { FitChecks, FitGaps, FitTable } from './FitTable';
 import { wishOf } from './wish';
@@ -53,13 +53,7 @@ export function Result({ recipe, live, at, onAt, onView, onBack, onSwap, swapped
   const [tab, setTab] = useState('');
   const wish = wishOf(recipe);
 
-  const marks = useMemo(() => {
-    const t = out?.table;
-    if (!t || !of || t.axis.kind !== 'year' || !out.sources.includes('baci')) return [];
-    const who = reporters(of);
-    const l = t.axis.labels;
-    return mirrorMarks(mirrorYears(who, reporting, Number(l[0]), Number(l[l.length - 1])), who.length).filter((m) => !(m.from === l[0] && m.to === l[l.length - 1]));
-  }, [out, of, reporting]);
+  const marks = useMemo(() => (out && of ? marksOf(out, of, reporting) : []), [out, of, reporting]);
 
   if (error && !busy) return <Trouble error={error} onBack={onBack} onSwap={onSwap} onRetry={live.retry} />;
   if (!out) return <Wait text={progress} />;
@@ -70,7 +64,9 @@ export function Result({ recipe, live, at, onAt, onView, onBack, onSwap, swapped
   const row = out.table?.rows.find((r) => r.id === point?.row);
   const preset = recipe.preset ? PRESET.get(recipe.preset) : undefined;
   const explained = of && (of.mode === 'formula' || (of.mode === 'indicator' && !!indicator(of.id)?.sheet));
-  const notes = preset?.careful ? [{ level: 'warn' as const, title: 'Чего этот расчёт не доказывает', text: preset.careful }, ...out.notes] : out.notes;
+  // Оговорка пресета с моделью говорит о его столбцах: как только модель изменили, она уже о другом расчёте
+  const same = !!preset && (recipe.mode === 'model' ? runKey(recipe) === runKey(preset.recipe) : recipe.mode === 'indicator' && preset.recipe.mode === 'indicator' ? recipe.id === preset.recipe.id : recipe.mode === preset.recipe.mode);
+  const notes = same && preset.careful ? [{ level: 'warn' as const, title: 'Чего этот расчёт не доказывает', text: preset.careful }, ...out.notes] : out.notes;
 
   const m = out.model;
   const doubts = m?.tests.filter((t) => t.ok === false).length ?? 0;

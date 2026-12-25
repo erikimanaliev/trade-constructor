@@ -40,10 +40,12 @@ describe('выживаемость', () => {
   it('таблица дожития посчитана на бумаге', () => {
     // Четыре отрезка: один год и конец, один год и не виден дальше, два года и конец, три года и не виден
     const t = kaplanMeier([{ years: 1, ended: true }, { years: 1, ended: false }, { years: 2, ended: true }, { years: 3, ended: false }]);
-    expect([...t.risk]).toEqual([4, 2, 1]);
-    expect([...t.ended]).toEqual([1, 1, 0]);
-    near([...t.alive], [3 / 4, 3 / 8, 3 / 8]);
-    near([...t.se], [(3 / 4) * Math.sqrt(1 / 12), (3 / 8) * Math.sqrt(1 / 12 + 1 / 2), (3 / 8) * Math.sqrt(1 / 12 + 1 / 2)]);
+    expect([...t.risk]).toEqual([4, 2]);
+    expect([...t.ended]).toEqual([1, 1]);
+    near([...t.alive], [3 / 4, 3 / 8]);
+    near([...t.se], [(3 / 4) * Math.sqrt(1 / 12), (3 / 8) * Math.sqrt(1 / 12 + 1 / 2)]);
+    // Что было после третьего года, не видно ни у кого: «100 % дожили» здесь было бы выдумкой
+    expect(kaplanMeier([{ years: 1, ended: false }]).alive.length).toBe(0);
   });
 });
 

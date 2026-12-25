@@ -1,6 +1,6 @@
 import { frac, num, op, paren, sub, sum, id } from '../formula';
 import { countryLabel } from '../refs';
-import { ALL, about, BY, byWord, COUNTRIES, flowOf, FLOWS, goods, LEVEL, macro, mates, minus, PARTNERS, plus, PRODUCTS, r, span, times, trade, v, who, whose, YEARS } from './build';
+import { ALL, about, BY, byWord, COUNTRIES, flowOf, FLOWS, goods, LEVEL, macro, mateName, mates, minus, PARTNERS, plus, PRODUCTS, r, span, times, trade, v, who, whose, YEARS } from './build';
 import type { Indicator } from './types';
 
 const SPLIT = BY('Как показать', 'total', 'partner', 'product');
@@ -57,11 +57,11 @@ export const FLOW_INDICATORS: Indicator[] = [
     refs: ['practical2012'],
     formula: r(v('I', 't'), op('='), frac(v('X', 't'), v('X', '0')), times, num('100')),
     where: [['X_0', 'торговля в базовом году'], ['X_t', 'торговля в году t']],
-    controls: [COUNTRIES('Страны', 12), FLOWS(), SPLIT, LEVEL(2, 4), YEARS, PARTNERS, PRODUCTS, { k: 'base', step: 'calc', label: 'Базовый год', min: 2012, max: 2024, hint: 'Этот год станет равен 100' }],
+    controls: [COUNTRIES('Страны', 12), FLOWS(), SPLIT, LEVEL(2, 4), YEARS, PARTNERS, PRODUCTS, { k: 'base', step: 'calc', label: 'Базовый год', min: 2012, max: 2024, inside: true, hint: 'Этот год станет равен 100' }],
     defaults: { countries: ['g:cis'], years: ALL, flow: 'm', by: 'total', level: 2, base: 2021, partners: ['CHN'] },
     chart: 'line',
     sources: ['baci'],
-    title: (p) => `${flowOf(p).n[0].toUpperCase()}${flowOf(p).n.slice(1)} ${whose(p)}${p.partners?.length ? ` ${p.flow === 'x' ? countryLabel(p.partners[0], 'to') : p.flow === 'm' ? `из ${countryLabel(p.partners[0], 'g')}` : countryLabel(p.partners[0], 'w')}` : ''}${byWord(p)}${about(p)}: ${p.base} год равен 100`,
+    title: (p) => `${flowOf(p).n[0].toUpperCase()}${flowOf(p).n.slice(1)} ${whose(p)}${mateName(p, 'g') ? ` ${p.flow === 'x' ? mateName(p, 'to') : p.flow === 'm' ? `из ${mateName(p, 'g')}` : mateName(p, 'w')}` : ''}${byWord(p)}${about(p)}: ${p.base} год равен 100`,
     sheet: (p) => ({ countries: p.countries, years: p.years, blocks: [trade('A', { flow: p.flow, by: p.by, level: p.level, ...mates(p), ...goods(p) })], expr: `ИНДЕКС(A; ${p.base})` }),
   },
   {
@@ -89,9 +89,9 @@ export const FLOW_INDICATORS: Indicator[] = [
     name: 'Вклад в рост',
     short: 'Кто или что двигает общий рост: вклад каждой строки в процентных пунктах',
     aka: ['вклад партнёра', 'contribution to growth', 'декомпозиция роста', 'процентные пункты'],
-    what: 'Общий прирост раскладывается по партнёрам или товарам. Вклады складываются ровно в общий темп роста.',
+    what: 'Общий прирост раскладывается по партнёрам или товарам. Вклады складываются ровно в общий темп роста, если торговля со всеми партнёрами известна за оба года.',
     when: 'Когда общий рост известен и нужно понять, из-за каких стран или товаров он случился.',
-    limits: ['Вклад зависит от размера: крупный партнёр с небольшим ростом может дать больше, чем мелкий с огромным.'],
+    limits: ['Партнёр, о торговле с которым нет данных за один из двух соседних лет, не участвует ни в прибавке, ни в базе: вклады складываются в темп роста по остальным. Он может отличаться от темпа всей торговли.', 'Вклад зависит от размера: крупный партнёр с небольшим ростом может дать больше, чем мелкий с огромным.'],
     refs: ['practical2012'],
     formula: r(v('c', 'jt'), op('='), frac(r(v('X', 'jt'), minus, sub(id('X'), r(id('j,t'), minus, num('1')))), sum(id('j'), sub(id('X'), r(id('j,t'), minus, num('1'))))), times, num('100')),
     where: [['X_jt', 'торговля с партнёром (или товаром) j в году t'], ['c_jt', 'вклад в процентных пунктах']],
@@ -100,7 +100,7 @@ export const FLOW_INDICATORS: Indicator[] = [
     chart: 'heat',
     sources: ['baci'],
     title: (p) => `Вклад в рост ${flowOf(p).g} ${whose(p)}${byWord(p)}${about(p)}`,
-    sheet: (p) => ({ countries: p.countries, years: p.years, blocks: [trade('A', { flow: p.flow, by: p.by, level: p.level, ...goods(p) })], expr: 'РАЗНОСТЬ(A)/ЛАГ(СУММА(A))*100', unit: { k: 'pp' } }),
+    sheet: (p) => ({ countries: p.countries, years: p.years, blocks: [trade('A', { flow: p.flow, by: p.by, level: p.level, ...goods(p) })], expr: 'РАЗНОСТЬ(A)/СУММА(ЕСЛИ(A >= 0; ЛАГ(A); 0))*100', unit: { k: 'pp' } }),
   },
   {
     id: 'coverage',

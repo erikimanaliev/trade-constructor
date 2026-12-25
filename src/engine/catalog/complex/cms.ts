@@ -1,7 +1,7 @@
 import { addParts, constantShare, type Cell, type ConstantShare, type Parts } from '../../calc/cms';
 import { NotAvailable, type Store } from '../../data/store';
-import { readMeta, readReporting } from '../../data/trade';
-import { count, NBSP } from '../../format';
+import { readMeta, readReporting, silentPair } from '../../data/trade';
+import { and, count, NBSP } from '../../format';
 import { eq, id, op, paren, row, sub, sum } from '../../formula';
 import type { Row } from '../../outcome';
 import { makeProductFilter, type ProductFilter } from '../../products';
@@ -86,11 +86,14 @@ interface Result {
 }
 
 async function growthOf(store: Store, iso: string, goods: Goods, world: Map<string, Two>, p: Params, t: Two): Promise<Result> {
-  const { years } = await readReporting(store);
+  const reporting = await readReporting(store);
+  // Страна ещё не вела отдельной статистики: её экспорт за этот год записан за другой страной, и весь он выглядел бы приростом
+  const hidden = p.years.filter((y) => reporting.within?.(iso, y));
+  if (hidden.length) throw new NotAvailable(`За ${and(hidden.map(String))} год торговля ${countryLabel(iso, 'g')} входила в статистику другой страны, поэтому сравнить годы нельзя.`, 'Возьмите более поздний первый год.');
   const me = country(iso).c;
   const { cells, records } = await ownCells(store, iso, goods, t);
   // О торговле с рынком в один из двух лет не сообщил никто: сравнивать нечего, убираем его из обоих лет
-  const silent = (k: number) => p.years.some((y) => years[y] && !years[y].includes(me) && !years[y].includes(k));
+  const silent = (k: number) => p.years.some((y) => (BY_CODE.has(k) ? silentPair(reporting, iso, BY_CODE.get(k)!.i, y) : !!reporting.years[y] && !reporting.years[y].includes(me) && !reporting.years[y].includes(k)));
   const list: Cell[] = [];
   const lost = new Map<number, number>();
   const all: Two = [0, 0];
@@ -225,12 +228,14 @@ export const cms: Indicator = {
             ...PARTS.map((q) => ({ id: q.id, label: q.name, ...part, what: q.what, get: (x: (typeof rows)[0]) => x.parts[q.id] })),
             { id: 'v0', label: `Экспорт, ${from}`, ...part, get: (x) => x.v0 },
             { id: 'v1', label: `Экспорт, ${to}`, ...part, get: (x) => x.v1 },
-            { id: 'w', label: by === 'k' ? 'Рост всего ввоза рынка' : 'Рост мирового экспорта товара', unit: SHARE, get: (x) => (x.w0 ? x.w1 / x.w0 - 1 : NaN) },
+            { id: 'w', label: p.variant === 'rivals' ? (by === 'k' ? 'Рост ввоза рынка у остальных продавцов' : 'Рост экспорта товара остальными странами') : by === 'k' ? 'Рост всего ввоза рынка' : 'Рост мирового экспорта товара', unit: SHARE, get: (x) => (x.w0 ? x.w1 / x.w0 - 1 : NaN) },
           ],
           'd',
         ),
       };
     }
+    // Начинали с нуля: процента к нулю не бывает
+    const toStart = (v: number, x: ConstantShare) => (x.start > 0 ? v / x.start : NaN);
     if (several)
       return {
         ...common,
@@ -238,9 +243,9 @@ export const cms: Indicator = {
           all,
           (x) => ({ id: x.iso, label: name(x.iso), country: x.iso }),
           [
-            { id: 'rest', label: PARTS[3].name, unit: SHARE, what: `${PARTS[3].what}. В процентах к экспорту ${from} года`, get: (x) => x.r.rest / x.r.start },
-            { id: 'growth', label: 'Прирост экспорта', unit: SHARE, what: `К экспорту ${from} года`, get: (x) => x.r.end / x.r.start - 1 },
-            ...PARTS.slice(0, 3).map((q) => ({ id: q.id, label: q.name, unit: SHARE, what: `${q.what}. В процентах к экспорту ${from} года`, get: (x: Result) => x.r[q.id] / x.r.start })),
+            { id: 'rest', label: PARTS[3].name, unit: SHARE, what: `${PARTS[3].what}. В процентах к экспорту ${from} года`, get: (x) => toStart(x.r.rest, x.r) },
+            { id: 'growth', label: 'Прирост экспорта', unit: SHARE, what: `К экспорту ${from} года`, get: (x) => toStart(x.r.end - x.r.start, x.r) },
+            ...PARTS.slice(0, 3).map((q) => ({ id: q.id, label: q.name, unit: SHARE, what: `${q.what}. В процентах к экспорту ${from} года`, get: (x: Result) => toStart(x.r[q.id], x.r) })),
             { id: 'v0', label: `Экспорт, ${from}`, ...part, get: (x) => x.r.start },
             { id: 'v1', label: `Экспорт, ${to}`, ...part, get: (x) => x.r.end },
           ],
@@ -256,7 +261,7 @@ export const cms: Indicator = {
         (x) => ({ id: x.id, label: x.name, country: one.iso, item: x.id }),
         [
           { id: 'usd', label: 'Вклад', ...part, get: (x) => x.v },
-          { id: 'pct', label: `К экспорту ${from} года`, unit: SHARE, get: (x) => x.v / r.start },
+          { id: 'pct', label: `К экспорту ${from} года`, unit: SHARE, get: (x) => toStart(x.v, r) },
           { id: 'part', label: 'Доля в приросте', unit: SHARE, what: `Части с разными знаками гасят друг друга, поэтому доля бывает больше 100${NBSP}% или меньше нуля`, get: (x) => (d ? x.v / d : NaN) },
         ],
         'usd',
@@ -275,15 +280,23 @@ export const cms: Indicator = {
     }
     if (c.rows[0].item === undefined) {
       const tell = (i: number) => `${countryLabel(c.rows[i].id, 'g')}: ${plus(cell(c, i, 'rest'), pct)} к экспорту ${p.years[0]} года`;
-      return [`Самый большой остаток у ${tell(0)}.`, `Самый маленький у ${tell(last)}.`, 'Плюс значит, что экспорт рос быстрее своих рынков, минус, что медленнее.'];
+      // Страны, чей экспорт начался с нуля, в сравнении процентов не участвуют: они стоят внизу таблицы
+      const known = c.rows.flatMap((_, i) => (Number.isNaN(cell(c, i, 'rest')) ? [] : [i]));
+      if (!known.length) return [];
+      if (known.length === 1) return [`Остаток ${tell(known[0])}.`];
+      return [`Самый большой остаток у ${tell(known[0])}.`, `Самый маленький у ${tell(known.at(-1)!)}.`, 'Плюс значит, что экспорт рос быстрее своих рынков, минус, что медленнее.'];
     }
     const d = at('total', 'usd');
-    const start = d / at('total', 'pct');
+    const share = at('total', 'pct');
+    const start = Number.isNaN(share) ? 0 : d ? d / share : NaN;
     const rest = at('rest', 'usd');
+    const who = countryLabel(p.countries[0], 'g');
+    if (!d) return [start ? `Экспорт ${who} за ${span(p.years)} годы не изменился.` : `Такого экспорта ${who} не было ни в ${p.years[0]}, ни в ${p.years[1]} году.`];
+    if (!start) return [`В ${p.years[0]} году такого экспорта ${who} не было, к ${p.years[1]} году он составил ${usd(d)}. Весь прирост попал в остаток: рост от нуля на части не делится.`];
     return [
-      `Экспорт ${countryLabel(p.countries[0], 'g')} за ${span(p.years)} годы ${d < 0 ? 'снизился' : 'вырос'} на ${pct(Math.abs(d / start))}: с ${usd(start)} до ${usd(start + d)}.`,
+      `Экспорт ${who} за ${span(p.years)} годы ${d < 0 ? 'снизился' : 'вырос'} на ${pct(Math.abs(d / start))}: с ${usd(start)} до ${usd(start + d)}.`,
       `Рост вместе с миром дал бы ${plus(at('world', 'usd'), usd)}. Набор товаров дал ${plus(at('goods', 'usd'), usd)}, набор рынков ${plus(at('markets', 'usd'), usd)}.`,
-      `Остаток ${plus(rest, usd)}: экспорт рос ${rest < 0 ? 'медленнее своих рынков, часть продаж ушла другим' : 'быстрее своих рынков, страна потеснила других продавцов'}.`,
+      rest === 0 ? 'Остаток нулевой: экспорт менялся так же, как его рынки.' : `Остаток ${plus(rest, usd)}: экспорт рос ${rest < 0 ? 'медленнее своих рынков, часть продаж ушла другим' : 'быстрее своих рынков, страна потеснила других продавцов'}.`,
     ];
   },
 };

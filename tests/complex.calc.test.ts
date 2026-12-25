@@ -211,9 +211,9 @@ describe('срок жизни поставок', () => {
   it('Каплан и Мейер с ошибкой по Гринвуду', () => {
     const s = (years: number, ended: boolean) => ({ from: 1, years, ended });
     const r = kaplanMeier([s(1, true), s(1, true), s(2, true), s(3, false), s(2, false)]);
-    near(r.risk, [5, 3, 1]);
-    near(r.ended, [2, 1, 0]);
-    near(r.alive, [0.6, 0.4, 0.4]);
-    near(r.se, [Math.sqrt(0.048), Math.sqrt(0.048), Math.sqrt(0.048)]);
+    near(r.risk, [5, 3]);
+    near(r.ended, [2, 1]);
+    near(r.alive, [0.6, 0.4]);
+    near(r.se, [Math.sqrt(0.048), Math.sqrt(0.048)]);
   });
 });

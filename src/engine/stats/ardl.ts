@@ -1,6 +1,6 @@
 import { normalCdf } from './dist';
 import { checkAll, dot, fromRows, leastSquares, type Matrix, multiply, type Ols, ols, ones, SeriesError, type SeriesCov, tooShort, transpose, trend as line, wald, zeros } from './matrix';
-import { lag, wholeLags } from './series';
+import { alive, lag, wholeLags } from './series';
 
 /**
  * ARDL: авторегрессия с распределёнными лагами, выбор лагов, долгосрочные коэффициенты и тест границ
@@ -144,7 +144,7 @@ function design(y: Float64Array, xs: Float64Array[], { p, q, kase = 3, fixed = [
     ...[ones(n), line(n, from + 1)].slice(0, DET[kase]),
     ...Array.from({ length: p }, (_, i) => lag(y, i + 1, from)),
     ...xs.flatMap((x, j) => Array.from({ length: q[j] + 1 }, (_, i) => lag(x, i, from))),
-    ...fixed.map((c) => Float64Array.from(c).slice(from)),
+    ...alive(fixed, from),
   ];
 }
 
@@ -255,7 +255,7 @@ export interface ArdlSelection extends ArdlChoice {
  * Перебор всех наборов лагов: y от 1 до maxP, каждый x от 0 до maxQ, на одной и той же выборке.
  * Матрица произведений считается один раз, разложение Холецкого наращивается по столбцу, поэтому тысячи моделей считаются за доли секунды.
  */
-export function selectArdl(series: ArrayLike<number>, xSeries: ArrayLike<number>[], { maxP, maxQ, ic = 'bic', kase = 3, fixed = [] }: { maxP: number; maxQ: number; ic?: 'aic' | 'bic' | 'hq'; kase?: Case; fixed?: ArrayLike<number>[] }): ArdlSelection {
+export function selectArdl(series: ArrayLike<number>, xSeries: ArrayLike<number>[], { maxP, maxQ, minQ = 0, ic = 'bic', kase = 3, fixed = [] }: { maxP: number; maxQ: number; /** Тест границ выведен для уравнений, где у каждого x есть хотя бы одно изменение */ minQ?: number; ic?: 'aic' | 'bic' | 'hq'; kase?: Case; fixed?: ArrayLike<number>[] }): ArdlSelection {
   const [y, ...xs] = checkAll([series, ...xSeries], 8);
   wholeLags(maxP, 1);
   wholeLags(maxQ);
@@ -263,9 +263,10 @@ export function selectArdl(series: ArrayLike<number>, xSeries: ArrayLike<number>
   const n = y.length - from;
   const all = design(y, xs, { p: maxP, q: xs.map(() => maxQ), kase, fixed }, from);
   const det = DET[kase];
-  const always = [...all.slice(0, det), ...all.slice(all.length - fixed.length)];
+  const outer = alive(fixed, from).length;
+  const always = [...all.slice(0, det), ...all.slice(all.length - outer)];
   if (n <= all.length + 2) throw tooShort(y.length, all.length + from + 3);
-  const free = [y.slice(from), ...all.slice(det, all.length - fixed.length)];
+  const free = [y.slice(from), ...all.slice(det, all.length - outer)];
   const cols = always.length ? leastSquares(always, free).resid : free;
   const G = cols.map((a) => cols.map((b) => dot(a, b)));
   const penalty = ic === 'aic' ? 2 : ic === 'bic' ? Math.log(n) : 2 * Math.log(Math.log(n));
@@ -305,7 +306,7 @@ export function selectArdl(series: ArrayLike<number>, xSeries: ArrayLike<number>
       const gain = push(1 + maxP + j * (maxQ + 1) + l);
       if (gain < 0) break;
       ssr -= gain;
-      walk(j + 1, ssr, p, [...q, l]);
+      if (l >= minQ) walk(j + 1, ssr, p, [...q, l]);
     }
     pop(m);
   };

@@ -1,4 +1,5 @@
 import { told } from '@/i18n/data';
+import { INDICATOR } from '@/engine/catalog';
 import type { Store } from '@/engine/data/store';
 import { date as day, period } from '@/engine/format';
 import type { SourceId } from '@/engine/outcome';
@@ -31,6 +32,8 @@ export interface ExportMeta {
   /** Дата выгрузки: 2026-12-24 */
   date: string;
   passports: Passports;
+  /** Какие страны сами отчитались за год: для серых полос на картинке */
+  reporting?: Record<string, number[]>;
 }
 
 export async function loadPassports(store: Store): Promise<Passports> {
@@ -130,7 +133,9 @@ const CBR: [RegExp, string, string][] = [
 /** Коды месячных рядов, которые взял расчёт: у Банка России три разных набора с разными датами. */
 export function seriesCodes(r: Recipe, blocks?: Block[]): string[] {
   if (r.mode === 'model') return r.model.data === 'series' ? r.model.cols.flatMap((c) => [c.y, ...c.x, ...(c.instruments ?? [])].flatMap((t) => [t.v, ...(t.by ? [t.by.v] : [])])) : [];
-  return (blocks ?? (r.mode === 'formula' ? r.sheet.blocks : [])).flatMap((b) => (b.kind === 'series' ? [b.code] : []));
+  const used = blocks ?? (r.mode === 'formula' ? r.sheet.blocks : INDICATOR.get(r.id)?.sheet?.(r.p).blocks);
+  if (!used && r.mode === 'indicator') return { 'ru-trade-month': ['cbr.x'], settlement: ['set.x'] }[r.id] ?? [];
+  return (used ?? []).flatMap((b) => (b.kind === 'series' ? [b.code] : []));
 }
 
 export interface SourceLine extends Card {
@@ -152,7 +157,8 @@ export function sourceLines(ids: SourceId[], p: Passports, codes: string[] = [],
     return keys.map(([k, name]) => {
       const s = p.sources[k] ?? {};
       const version = [s.version && `версия ${s.version}`, s.released && `выпуск ${day(s.released)}`].filter(Boolean).join(', ');
-      const span = s.period ? (s.period[0] === s.period[1] ? s.period[0] : `${period(s.period[0])}–${period(s.period[1])}`) : '';
+      let span = s.period ? (s.period[0] === s.period[1] ? s.period[0] : `${period(s.period[0])}–${period(s.period[1])}`) : '';
+      if (id === 'gravity' && span) span = `признаки пар ${span}, соглашения и членство в ВТО и ЕС 1995–${span}`;
       return { ...card, name: name ? `${card.name}: ${name}` : card.name, version, period: span, checked: s.checked ? day(s.checked) : '' };
     });
   });

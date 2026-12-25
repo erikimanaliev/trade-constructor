@@ -16,15 +16,33 @@ concurrency:
   group: pages
 
 jobs:
+  # Обновление данных вызывает публикацию после своего коммита, поэтому берём свежий main, а не коммит запуска.
+  # Коммит выбираем один раз: пока идут проверки, main может уйти вперёд, и собралось бы не то, что проверили
+  pin:
+    name: Выбрать коммит
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.main.outputs.sha }}
+    steps:
+      - id: main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          sha=$(gh api "repos/$REPO/commits/main" --jq .sha)
+          test ${#sha} -eq 40
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
   loaders:
     name: Проверки загрузчиков
+    needs: pin
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # Обновление данных вызывает публикацию после своего коммита, поэтому берём свежий main, а не коммит запуска
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ needs.pin.outputs.sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
@@ -36,12 +54,13 @@ jobs:
 
   build:
     name: Собрать
+    needs: pin
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ needs.pin.outputs.sha }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24

@@ -1,7 +1,7 @@
 import { en } from '@/i18n/t';
 import { id, op, row, sub, sum, type F } from '../formula';
 import type { Block, Params, TradeBlock } from '../recipe';
-import { productLabel } from '../refs';
+import { countryLabel, productLabel } from '../refs';
 import { countriesPhrase } from '../say';
 import type { Flow } from '../data/trade';
 import type { Control } from './types';
@@ -36,6 +36,12 @@ export function about(p: Params): string {
   if (list.length) return `: ${cut(name(list[0]))}${list.length > 1 ? ` и ещё ${list.length - 1}` : ''}`;
   const out = p.exceptProducts ?? [];
   return out.length ? ` без «${cut(productLabel(out[0]))}»${out.length > 1 ? ` и ещё ${out.length - 1}` : ''}` : '';
+}
+/** Имена выбранных партнёров без исключённых: «Китая и ещё 1» */
+export function mateName(p: Params, form?: 'g' | 'w' | 'to'): string {
+  const out = new Set(p.exceptPartners ?? []);
+  const list = (p.partners ?? []).filter((i) => !out.has(i));
+  return list.length ? `${countryLabel(list[0], form)}${list.length > 1 ? ` и ещё ${list.length - 1}` : ''}` : '';
 }
 export const byWord = (p: Params) => (p.by === 'partner' ? ' по странам-партнёрам' : p.by === 'product' ? ' по товарам' : '');
 

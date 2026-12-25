@@ -202,10 +202,21 @@ export function refs(n: Node, out = new Set<string>()): Set<string> {
 const PRIORITY: Record<BinOp, number> = { '>': 0, '<': 0, '>=': 0, '<=': 0, '=': 0, '<>': 0, '+': 1, '-': 1, '*': 2, '/': 2, '^': 3 };
 
 /** Формула в едином виде: русские имена функций, пробелы вокруг знаков, только нужные скобки. */
+/** Число без показателя степени: «1e-8» обратно в формулу не вставить, а «0,00000001» можно. */
+export function decimal(v: number): string {
+  const s = String(v);
+  const m = /^(-?)(\d)(?:\.(\d+))?e([+-])(\d+)$/.exec(s);
+  if (!m) return s;
+  const [, sign, a, b = '', way, power] = m;
+  const digits = a + b;
+  const k = Number(power);
+  return sign + (way === '-' ? `0.${'0'.repeat(k - 1)}${digits}` : digits.padEnd(k + 1, '0'));
+}
+
 export function print(n: Node): string {
   switch (n.t) {
     case 'num':
-      return en() ? String(n.v) : String(n.v).replace('.', ',');
+      return en() ? decimal(n.v) : decimal(n.v).replace('.', ',');
     case 'str':
       return `"${t(n.v)}"`;
     case 'ref':

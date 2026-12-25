@@ -96,7 +96,7 @@ export const marginsIndicator: Indicator = {
       ...chosen.map((iso) => loadGrid(store, { ...goods, reporter: iso, flow: 'x', by: 'product', ...(market ? { partners: [market] } : {}) })),
     ]);
     const all = byProduct(world);
-    const list = chosen.map((iso, n) => ({ iso, m: marginsOf(byProduct(own[n]), all, size) }));
+    const list = chosen.map((iso, n) => ({ iso, m: marginsOf(byProduct(own[n]), all, size, own[n].rest) }));
     const last = size - 1;
     const common = {
       broken: await unevenYears(store, chosen, p.years, { partners: market ? [market] : [], products: goods.products, exceptProducts: goods.exceptProducts }),
@@ -109,20 +109,22 @@ export const marginsIndicator: Indicator = {
       },
     };
     if (p.variant === 'growth') {
+      // Рост считаем ровно между выбранными годами. Если одного из них нет или база нулевая, роста нет
+      const grown = (y: Float64Array) => (y[0] > 0 ? y[last] / y[0] - 1 : NaN);
       return {
         ...common,
         columns: columnsOf(
-          list.map(({ iso, m }) => ({ iso, m, span: ends(m.share) })).filter((r) => r.span),
+          list.filter(({ m }) => !Number.isNaN(m.share[0]) || !Number.isNaN(m.share[last])),
           (r) => ({ id: r.iso, label: countryLabel(r.iso), country: r.iso }),
           [
-            { id: 'share', label: 'Экспорт к остальным, рост', unit: SHARE, what: 'На сколько изменилось отношение экспорта страны к экспорту остальных', get: ({ m, span: s }) => m.share[s![1]] / m.share[s![0]] - 1 },
-            { id: 'dext', label: 'Ширина, рост', unit: SHARE, get: ({ m, span: s }) => m.ext[s![1]] / m.ext[s![0]] - 1 },
-            { id: 'dint', label: 'Глубина, рост', unit: SHARE, get: ({ m, span: s }) => m.int[s![1]] / m.int[s![0]] - 1 },
-            { id: 'ext0', label: `Ширина, ${from}`, unit: SHARE, get: ({ m, span: s }) => m.ext[s![0]] },
-            { id: 'ext1', label: `Ширина, ${to}`, unit: SHARE, get: ({ m, span: s }) => m.ext[s![1]] },
-            { id: 'int0', label: `Глубина, ${from}`, unit: { k: 'share', digits: 2 }, get: ({ m, span: s }) => m.int[s![0]] },
-            { id: 'int1', label: `Глубина, ${to}`, unit: { k: 'share', digits: 2 }, get: ({ m, span: s }) => m.int[s![1]] },
-            { id: 'goods', label: `Товаров вывозит, ${to}`, unit: COUNT, get: ({ m, span: s }) => m.goods[s![1]] },
+            { id: 'share', label: 'Экспорт к остальным, рост', unit: SHARE, what: 'На сколько изменилось отношение экспорта страны к экспорту остальных', get: ({ m }) => grown(m.share) },
+            { id: 'dext', label: 'Ширина, рост', unit: SHARE, get: ({ m }) => grown(m.ext) },
+            { id: 'dint', label: 'Глубина, рост', unit: SHARE, get: ({ m }) => grown(m.int) },
+            { id: 'ext0', label: `Ширина, ${from}`, unit: SHARE, get: ({ m }) => m.ext[0] },
+            { id: 'ext1', label: `Ширина, ${to}`, unit: SHARE, get: ({ m }) => m.ext[last] },
+            { id: 'int0', label: `Глубина, ${from}`, unit: { k: 'share', digits: 2 }, get: ({ m }) => m.int[0] },
+            { id: 'int1', label: `Глубина, ${to}`, unit: { k: 'share', digits: 2 }, get: ({ m }) => m.int[last] },
+            { id: 'goods', label: `Товаров вывозит, ${to}`, unit: COUNT, get: ({ m }) => m.goods[last] },
           ],
           'share',
         ),
@@ -143,7 +145,7 @@ export const marginsIndicator: Indicator = {
         const v = cell(c, i, col);
         return `${v > 0 ? '+' : ''}${pct(v)}`;
       };
-      const fine = [...c.rows.keys()].filter((i) => sameFor(broken, c.rows[i].id, ...p.years));
+      const fine = [...c.rows.keys()].filter((i) => !Number.isNaN(cell(c, i, 'share')) && sameFor(broken, c.rows[i].id, ...p.years));
       const n = fine.length - 1;
       const tell = (i: number) => `${c.rows[i].label}: вес на рынке ${moved(i, 'share')}, ширина ${moved(i, 'dext')}, глубина ${moved(i, 'dint')}.`;
       return [...(n < 0 ? [] : n ? [tell(fine[0]), tell(fine[n])] : [tell(fine[0])]), ...notSameFor(broken)];
@@ -165,7 +167,7 @@ export const marginsIndicator: Indicator = {
         ? `Самый широкий набор товаров у ${countryLabel(rows[0].r.id, 'g')}: на них приходится ${pct(rows[0].b, digit)} рынка.`
         : `Больше всех внутри своих товаров занимает ${rows[0].r.label}: ${pct(rows[0].b, digit)} от экспорта остальных.`,
     ];
-    const by = rows.filter((x) => x.same).sort((a, b) => b.b / b.a - a.b / a.a)[0];
+    const by = rows.filter((x) => x.same && x.a > 0).sort((a, b) => b.b / b.a - a.b / a.a)[0];
     if (rows.length > 1 && by) {
       out.push(`Сильнее всех ${wide ? 'ширина' : 'глубина'} изменилась вверх у ${countryLabel(by.r.id, 'g')}: с ${fmt(by.a * 100, digit)} до ${pct(by.b, digit)}.`);
     }

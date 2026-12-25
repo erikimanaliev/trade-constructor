@@ -25,10 +25,13 @@ export interface Unit {
   /** Своя подпись вместо обычной: «рублей за доллар» */
   label?: string;
   digits?: number;
+  /** Перемножены или поделены разные величины: своего имени у такой единицы нет, но и простым числом её считать нельзя */
+  mixed?: boolean;
 }
 
 export const USD: Unit = { k: 'money', cur: 'usd' };
 export const NUM: Unit = { k: 'num' };
+export const MIXED: Unit = { k: 'num', mixed: true };
 
 const LABEL: Record<UnitKind, string> = {
   money: '',
@@ -97,24 +100,51 @@ export function withUnit(s: string, label: string): string {
   return `${s}${NBSP}${label}`;
 }
 
-const same = (a: Unit, b: Unit) => a.k === b.k && a.cur === b.cur;
+const same = (a: Unit, b: Unit) => a.k === b.k && a.cur === b.cur && (a.k !== 'num' || (a.label === b.label && !a.mixed && !b.mixed));
+const plain = (u: Unit) => u.k === 'num' && !u.label && !u.mixed;
+const inPercent = (u: Unit) => u.k === 'percent' || u.k === 'pp';
+/** Число без размерности: на него можно умножить или разделить что угодно, и единица не изменится */
+export const bare = (u: Unit) => plain(u) || u.k === 'ratio' || u.k === 'share' || u.k === 'count' || u.k === 'index';
 
-/** Единица результата арифметического действия. constant: значение второго операнда, если это просто число. */
-export function combine(op: string, a: Unit, b: Unit, constant?: number): Unit {
-  const plain = (u: Unit) => u.k === 'num' && !u.label;
-  if (op === '+' || op === '-') return same(a, b) ? a : plain(b) ? a : plain(a) ? b : NUM;
+/**
+ * Доля хранится от 0 до 1, а проценты от 0 до 100. Чтобы РОСТ(A) > 5% сравнивал одно и то же, долю переводят в проценты.
+ * Возвращает множители для левой и правой части.
+ */
+export function align(op: string, a: Unit, b: Unit): [number, number] {
+  if (op === '*' || op === '^') return [1, 1];
+  return [a.k === 'share' && inPercent(b) ? 100 : 1, b.k === 'share' && inPercent(a) ? 100 : 1];
+}
+
+/** Разница двух долей: на экране те же сотые, но это процентные пункты, а не проценты */
+export const SHARE_GAP: Unit = { k: 'share', label: 'п. п.' };
+const gapOf = (u: Unit) => u.k === 'share' && u.label === SHARE_GAP.label;
+
+/** Единица результата арифметического действия. ca и cb: значения частей, если это просто числа. */
+export function combine(op: string, a: Unit, b: Unit, cb?: number, ca?: number): Unit {
+  const lost = bare(a) && bare(b) ? NUM : MIXED;
+  if (op === '+' || op === '-') {
+    if (a.k === 'share' && b.k === 'share') return op === '-' ? (gapOf(b) && !gapOf(a) ? a : SHARE_GAP) : gapOf(a) ? b : a;
+    if (op === '-' && a.k === 'percent' && b.k === 'percent') return { k: 'pp' };
+    if (same(a, b)) return a;
+    if ((inPercent(a) || a.k === 'share') && (inPercent(b) || b.k === 'share')) return { k: 'percent' };
+    return plain(b) ? a : plain(a) ? b : lost;
+  }
   if (op === '/') {
-    if (same(a, b)) return { k: 'ratio' };
+    if (same(a, b) && !plain(a)) return { k: 'ratio' };
+    if (align(op, a, b).some((k) => k !== 1) || (inPercent(a) && inPercent(b))) return { k: 'ratio' };
     if (a.k === 'money' && b.k === 'tons') return { k: 'price' };
+    if (a.k === 'money' && b.k === 'price') return { k: 'tons' };
     if ((a.k === 'share' || a.k === 'ratio') && (b.k === 'share' || b.k === 'ratio')) return { k: 'ratio' };
-    if (b.k === 'ratio' || (plain(b) && a.k !== 'share') || (plain(b) && constant === undefined)) return a;
-    return NUM;
+    if (a.k === 'percent' && cb === 100) return { k: 'share' };
+    return bare(b) ? a : MIXED;
   }
   if (op === '*') {
-    if ((a.k === 'share' || a.k === 'ratio') && plain(b)) return constant === 100 ? { k: 'percent' } : a.k === 'ratio' ? a : NUM;
-    if (plain(b) || b.k === 'ratio' || b.k === 'share') return a;
-    if (plain(a) || a.k === 'ratio' || a.k === 'share') return b;
-    return NUM;
+    if ((a.k === 'share' || a.k === 'ratio') && plain(b) && cb === 100) return { k: 'percent' };
+    if ((b.k === 'share' || b.k === 'ratio') && plain(a) && ca === 100) return { k: 'percent' };
+    if ((a.k === 'price' && b.k === 'tons') || (a.k === 'tons' && b.k === 'price')) return USD;
+    if (plain(a)) return b;
+    return bare(b) ? a : bare(a) ? b : MIXED;
   }
+  if (op === '^') return cb === 1 ? a : bare(a) ? NUM : MIXED;
   return NUM;
 }

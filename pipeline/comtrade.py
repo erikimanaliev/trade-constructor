@@ -68,9 +68,10 @@ def query(freq: str, reporters: list[int], period: str, cmd: str, flows: str, pa
 
 
 def availability(freq: str, reporter: int) -> dict[str, str]:
-    """Период -> дата последней публикации отчёта."""
+    """Период -> когда отчёт опубликовали в последний раз."""
     d = call(f"{API}/getDA/C/{freq}/HS?reporterCode={reporter}")
-    return {str(r["period"]): (r.get("lastReleased") or r.get("firstReleased") or "")[:10] for r in d.get("data") or []}
+    # Со временем: за один день отчёт иногда публикуют дважды
+    return {str(r["period"]): (r.get("lastReleased") or r.get("firstReleased") or "")[:19] for r in d.get("data") or []}
 
 
 class Table:
@@ -78,7 +79,7 @@ class Table:
 
     def __init__(self, path: Path, axis: list[str]):
         self.path, self.axis = path, axis
-        self.cells: dict[tuple, dict[str, int]] = {}
+        self.cells: dict[tuple, dict[str, float]] = {}
         old = read_json(path)
         if old:
             ensure(set(old["axis"]) <= set(axis), f"Comtrade: в {path.name} пропали периоды {sorted(set(old['axis']) - set(axis))}")
@@ -101,14 +102,20 @@ class Table:
 
     def put(self, period: str, value: float | None, *key: str) -> None:
         if value is not None:
-            self.cells.setdefault(key, {})[period] = round(value / 1000)
+            # До доллара: округление до тысячи превращало мелкую поставку в ноль, а рост с 0,4 до 3 тыс. $ в «нет сравнения»
+            v = round(value / 1000, 3)
+            self.cells.setdefault(key, {})[period] = int(v) if v.is_integer() else v
 
-    def get(self, period: str, *key: str) -> int | None:
+    def get(self, period: str, *key: str) -> float | None:
         return self.cells.get(key, {}).get(period)
 
     def groups(self, period: str, *prefix: str) -> list[int]:
         """Значения за период по двузначным группам товаров."""
         return [v[period] for k, v in self.cells.items() if k[:-1] == prefix and k[-1] != "TOTAL" and period in v]
+
+    def totals(self, period: str) -> set[tuple]:
+        """Какие итоги есть за период: по ним видно, что новый ответ не потерял партнёра или поток."""
+        return {k for k, v in self.cells.items() if period in v and (k[-1] == "TOTAL" or "W" in k)}
 
     def count(self) -> int:
         return sum(len(v) for v in self.cells.values())
@@ -129,6 +136,12 @@ def whole(what: str, groups: list[int], total: int | None) -> None:
         return
     ensure(bool(groups) and total is not None and abs(sum(groups) - total) <= max(total * 0.005, len(groups)),
            f"Comtrade: {what}: группы товаров дают {money(sum(groups))} тыс. $, а итог {money(total or 0)}")
+
+
+def kept(what: str, was: set[tuple], now: set[tuple]) -> None:
+    """Отчёт пришёл заново, а итога, который в нём уже был, больше нет: ответ неполный."""
+    lost = sorted("/".join(k) for k in was - now)
+    ensure(not lost, f"Comtrade: {what}: в новом ответе пропали итоги, которые уже были: {', '.join(lost[:5])}")
 
 
 def steady(what: str, old: dict | None, cells: dict[tuple, dict[str, int]], settled: list[str]) -> None:
@@ -165,17 +178,21 @@ def monthly(known: dict[str, dict[str, str]], first: str) -> tuple[dict[str, Tab
         rows += query("M", codes, p, "TOTAL", "M,X", [0, 156, 643])
         for iso in isos:
             t = tables[iso]
+            # Итоги прошлой версии этого отчёта, а для нового месяца те, что были три месяца подряд
+            before = [t.totals(p) for p in axis[max(0, axis.index(ym) - 3) : axis.index(ym)]]
+            was = t.totals(ym) or (set.intersection(*before) if len(before) == 3 else set())
             t.drop(ym)
             for r in rows:
                 if NAME.get(r["reporterCode"]) == iso:
                     t.put(ym, r.get("primaryValue"), r["flowCode"].lower(), NAME[r["partnerCode"]], r["cmdCode"])
             ensure(t.get(ym, "m", "W", "TOTAL") is not None, f"Comtrade: {iso} отчиталась за {ym}, а итога импорта в ответе нет")
+            kept(f"{iso}, {ym}", was, t.totals(ym))
             whole(f"{iso}, импорт из Китая, {ym}", t.groups(ym, "m", "CHN"), t.get(ym, "m", "CHN", "TOTAL"))
             whole(f"{iso}, экспорт в Россию, {ym}", t.groups(ym, "x", "RUS"), t.get(ym, "x", "RUS", "TOTAL"))
             known.setdefault(iso, {})[ym] = reports[iso][ym]
     for iso, t in tables.items():
         steady(iso, previous(t.path), t.cells, axis[:-12])
-    return tables, max(d for dates in reports.values() for d in dates.values())
+    return tables, max(d for dates in reports.values() for d in dates.values())[:10]
 
 
 def annual(known: dict[str, str]) -> tuple[list[Table], str]:
@@ -196,11 +213,13 @@ def annual(known: dict[str, str]) -> tuple[list[Table], str]:
         rows = []
         for k in range(0, len(here), 4):
             rows += query("A", [ALL[i] for i in here[k : k + 4]], y, "TOTAL", "M,X", [0] + codes)
+        was = totals.totals(y)
         totals.drop(y)
         for r in rows:
             totals.put(y, r.get("primaryValue"), NAME[r["reporterCode"]], r["flowCode"].lower(), NAME[r["partnerCode"]])
         for i in here:
             ensure(totals.get(y, i, "m", "W") is not None, f"Comtrade: {i} отчиталась за {y} год, а итога импорта в ответе нет")
+        kept(f"{y} год", {k for k in was if k[-1] == "W"}, totals.totals(y))
         if int(y) >= SIDES_FROM:
             others, got = [c for c in codes if c != 156], []
             if "CHN" in here:  # Китай об экспорте в страну
@@ -218,33 +237,49 @@ def annual(known: dict[str, str]) -> tuple[list[Table], str]:
                 whole(f"{who}/{flow}/{partner}, {y} год", sides.groups(y, who, flow, partner), totals.get(y, who, flow, partner))
         known[y] = stamp
     steady("годы,", previous(totals.path), totals.cells, axis[:-2])
-    return [totals, sides], max(d for v in reports.values() for d in v.values())
+    return [totals, sides], max(d for v in reports.values() for d in v.values())[:10]
 
 
 def reporting() -> dict[str, dict[str, list[int]]]:
     """Какие страны мира сами отчитались за год. Нужно, чтобы отличать ноль от пропуска. С 1995 года, как длинный ряд BACI.
 
     old: кто отчитался только в кодах старше HS2012. CEPII переводит отчёты лишь в более старые коды,
-    поэтому в BACI HS2012 этих отчётов нет. В длинный ряд, в кодах 1992 года, входят все."""
+    поэтому в BACI HS2012 этих отчётов нет. В длинный ряд, в кодах 1992 года, входят все.
+
+    late: чей отчёт появился в ООН уже после выхода BACI. В BACI его нет, и торговля такой страны с другой молчащей
+    страной неизвестна, а не равна нулю. Если старый отчёт просто перевыложили, дата тоже новая, но страна уже была
+    в прошлом списке: такие остаются в years."""
     years: dict[str, list[int]] = {}
+    outdated: dict[str, list[int]] = {}
     late: dict[str, list[int]] = {}
+    baci = read_json(DATA / "sources.json", {"sources": {}})["sources"].get("baci", {})
+    known = read_json(DATA / "refs" / "reporting.json")
     for y in range(LONG.base, int(today()[:4])):
         d = call(f"{API}/getDA/C/A/HS?period={y}")
         codes: dict[int, set[str]] = {}
+        first: dict[int, str] = {}
         for r in d.get("data") or []:
             # Прежние территории продолжают их преемники, как и в BACI
             c = int(r["reporterCode"])
-            codes.setdefault(HEIRS.get(c, c), set()).add(r["classificationCode"])
+            c = HEIRS.get(c, c)
+            codes.setdefault(c, set()).add(r["classificationCode"])
+            first[c] = min(first.get(c, "9"), (r.get("firstReleased") or "")[:10])
+        if known and baci and y <= int(baci["period"][1]):
+            before = set(known["years"].get(str(y), []))
+            if after := sorted(c for c, d in first.items() if d > baci["released"] and c not in before):
+                late[str(y)] = after
+                for c in after:
+                    del codes[c]
         years[str(y)] = sorted(codes)
         if y >= FIRST_YEAR and (only_old := sorted(c for c, used in codes.items() if used <= OLD_CODES)):
-            late[str(y)] = only_old
+            outdated[str(y)] = only_old
     old = previous(DATA / "refs" / "reporting.json")
     for y, have in years.items():
         ensure(int(y) > int(today()[:4]) - 3 or len(have) > (120 if int(y) > 1996 else 100), f"Comtrade: за {y} год отчиталось только {len(have)} стран")
         was = set(old["years"].get(y, [])) if old else set()
         ensure(len(was - set(have)) <= 5, f"Comtrade: из списка отчитавшихся за {y} год пропало {len(was - set(have))} стран")
-    print("Comtrade, отчитались:", {y: len(v) for y, v in years.items()}, "в старых кодах:", {y: len(v) for y, v in late.items()}, flush=True)
-    return {"years": years, "old": late}
+    print("Comtrade, отчитались:", {y: len(v) for y, v in years.items()}, "в старых кодах:", {y: len(v) for y, v in outdated.items()}, "позже BACI:", {y: len(v) for y, v in late.items()}, flush=True)
+    return {"years": years, "old": outdated, "late": late}
 
 
 def within_limit(months: dict[str, Table], yearly: list[Table]) -> int:

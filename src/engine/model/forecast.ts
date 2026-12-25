@@ -19,6 +19,8 @@ const H = 12;
 /** За какие сроки сравниваем точность */
 export const STEPS = [1, 3, 6, 12];
 export const HOLD = 36;
+/** На меньшем числе месяцев тест точности на год вперёд ничего не различает */
+const HOLDS = 24;
 /** Самая короткая история, по которой модель ещё можно оценить */
 const LEAST = 42;
 
@@ -58,10 +60,11 @@ export function rolling(y: Float64Array, hold: number, s: number) {
 /** Прогноз ряда на год вперёд и честная проверка: точнее ли он, чем повторить последний месяц или прошлый год. */
 export function forecast(f: Frame, lines: Lines, spec: ModelSpec): TaskOut {
   const { t: term, v: y, name } = lines.list[0];
-  if (term.d || term.sq || term.lag) throw new NotAvailable('Прогноз строится для самого ряда, а не для его изменений.', 'Уберите преобразования, кроме логарифма.');
+  if (term.d || term.sq || term.lag || term.by) throw new NotAvailable('Прогноз строится для самого ряда, а не для его изменений.', 'Уберите преобразования, кроме логарифма.');
   const n = y.length;
   const hold = spec.forecast?.hold ?? HOLD;
-  if (n - hold - H < LEAST) throw new NotAvailable(`Месяцев в ряду ${n}, для проверки на ${hold} месяцах этого мало.`, 'Возьмите больше лет или проверяйте на меньшем числе месяцев.');
+  if (hold < HOLDS) throw new NotAvailable(`Для проверки прогноза на ${H} месяцев вперёд нужно хотя бы ${HOLDS} месяца, а выбрано ${hold}.`, 'Проверяйте на 24, 36 или 48 месяцах.');
+  if (n - hold - H + 1 < LEAST) throw new NotAvailable(`Месяцев в ряду ${n}, для проверки на ${hold} месяцах этого мало.`, 'Возьмите больше лет или проверяйте на меньшем числе месяцев.');
   const s = spec.forecast?.plain ? 0 : 12;
   const m = fitSarima(y, s);
   const next = ahead(m, H);
@@ -93,8 +96,11 @@ export function forecast(f: Frame, lines: Lines, spec: ModelSpec): TaskOut {
       : dot(`Не доказано, что модель точнее простого прогноза: на месяц вперёд ошибка ${errText(tests0[0].model)}, а если ${NAME[tests0[0].plain]}, ${errText(tests0[0][tests0[0].plain])}`),
     ...(better.length && unclear.length ? [dot(`На ${inMonths(unclear.map((r) => r.h))} вперёд преимущество не доказано${far.better ? '' : `: на год вперёд ошибка ${errText(far.model)} против ${errText(far[far.plain])}`}`)] : []),
     ...(worse.length ? [`На ${inMonths(worse.map((r) => r.h))} вперёд модель даже хуже простого прогноза.`] : []),
-    `Через год, ${period(month(n + H - 1), true)}: ${say1(next.mean[H - 1])}${view.label ? ` ${view.label}` : ''}, а 95-процентный интервал от ${say1(next.mean[H - 1] - Z95 * next.se[H - 1])} до ${say1(next.mean[H - 1] + Z95 * next.se[H - 1])}.`,
+    `На ${period(month(n + H - 1), true)}${NBSP}года, через 12 месяцев после последних данных (${period(month(n - 1), true)}${NBSP}года): ${say1(next.mean[H - 1])}${view.label ? ` ${view.label}` : ''}, а 95-процентный интервал от ${say1(next.mean[H - 1] - Z95 * next.se[H - 1])} до ${say1(next.mean[H - 1] + Z95 * next.se[H - 1])}.`,
   ];
+
+  // Доли валют в расчётах: за пределами от 0 до 100 % их не бывает
+  const bounded = info.id.startsWith('set.') && !term.ln && Array.from({ length: H }, (_, k) => k).some((k) => next.mean[k] - Z95 * next.se[k] < 0 || next.mean[k] + Z95 * next.se[k] > 100);
 
   const cover = tests0.map((r) => share(r.in95));
   const [cLo, cHi] = [Math.min(...cover), Math.max(...cover)];
@@ -119,6 +125,8 @@ export function forecast(f: Frame, lines: Lines, spec: ModelSpec): TaskOut {
   const notes: Note[] = [
     ...(!better.length ? [{ level: 'warn' as const, title: 'Преимущество модели не доказано', text: 'Для этого ряда можно взять простой прогноз: заметной точности модель не добавляет. Для курсов и цен на биржевые товары это обычный результат.' }] : []),
     ...(cLo < 0.85 ? [{ level: 'warn' as const, title: 'Интервалы слишком узкие', text: `Обещано 95${NBSP}%, а попало ${fmt(cLo * 100, 0)}${NBSP}% месяцев. Считайте неопределённость больше, чем на графике.` }] : []),
+    ...(bounded ? [{ level: 'warn' as const, title: 'Интервал выходит за возможные значения', text: 'Доля не бывает меньше 0 и больше 100 %, а модель об этом не знает. Числа за этими границами читайте как «около границы», а сам прогноз берите с осторожностью.' }] : []),
+    { level: 'info', title: 'Когда сделан прогноз', text: `Отсчёт идёт от последнего месяца с данными, это ${period(month(n - 1), true)}${NBSP}года. Статистика выходит с задержкой, поэтому первые месяцы прогноза могли уже пройти. Проверка на прошлом сделана по сегодняшней версии ряда: в те месяцы часть чисел ещё не была уточнена.` },
     { level: 'info', title: 'Прогноз не знает о событиях', text: 'Модель продолжает то, что уже было в ряду: темп и сезонность. О санкциях, решениях центрального банка и ценах, которых ещё не было, она не знает. Интервал показывает обычный разброс прошлых лет, а не все возможные события.' },
   ];
 
@@ -196,7 +204,7 @@ export function forecast(f: Frame, lines: Lines, spec: ModelSpec): TaskOut {
       { tab: 'Точность', title: 'Насколько ошибались прогнозы на отложенных месяцах', t: accuracy },
       { tab: 'Прогноз по месяцам', title: `${name}: прогноз по месяцам`, t: future },
     ],
-    code: forecastCode({ y: code, hold, seasonal: s > 0 }),
+    code: forecastCode({ y: code, hold, seasonal: s > 0, ln: !!term.ln, div: view.div, unit: view.label }),
     formulas: [
       {
         f: s

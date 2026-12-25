@@ -1,11 +1,12 @@
 import { en } from '@/i18n/t';
 import { width, type Grid } from '../../data/grid';
-import type { Columns, Store } from '../../data/store';
+import { NotAvailable, type Columns, type Store } from '../../data/store';
 import { oldCodes, silentYears } from '../../data/reporting';
 import { CHAPTERS, read, readReporting, type OneFlow } from '../../data/trade';
+import { WIDER } from '../../long';
 import { and, count, fmt, NBSP, plural, years as yearList } from '../../format';
 import type { ColumnsResult, Note, Row } from '../../outcome';
-import type { Level, ProductFilter } from '../../products';
+import { makeProductFilter, type Level, type ProductFilter } from '../../products';
 import { BY_CODE, country, countryLabel, FOCUS, productLabel } from '../../refs';
 import { short } from '../../say';
 import { betterFor } from '../../swap';
@@ -134,6 +135,13 @@ export async function byGoodAndPartner(store: Store, iso: string, flow: OneFlow,
   return (await Promise.all(files.map((path) => read(store, { path, value: 'v', maybe: true })))).filter((c) => c !== null);
 }
 
+/** Отбор товаров для расчётов по четырём знакам. Код из шести знаков здесь не выделить, поэтому говорим об этом прямо. */
+export function fourDigits(p: { products?: string[]; exceptProducts?: string[] }): ProductFilter {
+  const f = makeProductFilter(p.products ?? [], p.exceptProducts ?? []);
+  if (f.level > 4) throw new NotAvailable('Этот расчёт идёт по товарам из четырёх знаков, а выбран код из шести.', 'Возьмите позицию целиком, например 5201 вместо 520100.');
+  return f;
+}
+
 /** Шесть знаков есть у стран СНГ и Китая. Если среди выбранных есть другие, для честного сравнения всем берём четыре. */
 export function levelOf(want: Level | undefined, deep: boolean): { level: 4 | 6; notes: Note[] } {
   if (want === 4 || deep) return { level: want === 4 ? 4 : 6, notes: [] };
@@ -162,7 +170,8 @@ export async function namesOf(store: Store, codes: string[]): Promise<Map<string
       const path = `refs/names${en() ? '-en' : ''}/${h}.json`;
       if (!(await store.has(path))) return;
       const f = await store.json<{ h6: Record<string, [string, ...unknown[]]> }>(path);
-      for (const c of codes) if (c.startsWith(h) && f.h6[c]) out.set(c, f.h6[c][0]);
+      // В длинном ряду коды 1992 года: где позицию потом поделили, имя 2012 года называет не тот товар
+      for (const c of codes) if (c.startsWith(h) && f.h6[c] && !(store.long && WIDER().has(c))) out.set(c, f.h6[c][0]);
     }),
   );
   return out;

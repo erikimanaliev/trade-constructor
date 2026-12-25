@@ -9,7 +9,7 @@ import { HeatChart } from './charts/Heat';
 import { REST, useColors } from './charts/palette';
 import { TimeChart } from './charts/Time';
 import { Icon } from './icons';
-import { choose, rowOf, seriesOf } from './view';
+import { barsOf, choose, rowOf, seriesOf } from './view';
 
 const ScatterChart = lazy(() => import('./charts/Scatter').then((m) => ({ default: m.ScatterChart })));
 const CoefChart = lazy(() => import('./charts/Model').then((m) => ({ default: m.CoefChart })));
@@ -42,19 +42,11 @@ export function ResultChart({ out, kind, view, onView, marks, at, onAt, svg, hei
     if (kind !== 'bar') return [];
     if (out.columns) {
       const c = out.columns;
-      const k = Math.max(0, c.cols.findIndex((x) => x.id === (c.bar ?? c.sort)));
-      const all = c.rows
-        .map((r, i) => ({ id: r.id, label: r.label, value: c.y[i * c.cols.length + k] }))
-        .filter((b) => Number.isFinite(b.value));
-      // Рисуем не тот столбец, по которому выбраны строки: порядок строк уже готов
-      if (c.bar) return all.slice(0, view.top ?? 15);
-      return all
-        .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
-        .slice(0, view.top ?? 15)
-        .sort((a, b) => b.value - a.value);
+      const { col, rows } = barsOf(c, view);
+      return rows.map((i) => ({ id: c.rows[i].id, label: c.rows[i].label, value: c.y[i * c.cols.length + col] }));
     }
     return t && chosen ? chosen.rows.map((i) => ({ id: t.rows[i].id, label: t.rows[i].label, value: rowOf(t, i)[chosen.at] })) : [];
-  }, [kind, out, t, chosen, view.top]);
+  }, [kind, out, t, chosen, view]);
   const scale = useMemo(() => (t ? scaleOf(t.y, t.unit) : undefined), [t]);
 
   if (out.model) {

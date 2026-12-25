@@ -15,6 +15,8 @@ interface Props {
   unions?: boolean;
   /** Разрешены группы, раскрытые по странам */
   groups?: boolean;
+  /** Только группы целиком, без отдельных стран */
+  whole?: boolean;
   world?: boolean;
   /** Можно взять весь список стран сразу */
   every?: boolean;
@@ -26,7 +28,7 @@ interface Props {
 }
 
 /** Выбор одной или нескольких стран: группы, соседи и поиск по всему списку. */
-export function Countries({ value, onChange, max, onDone, unions, groups = max > 1, world, every, empty, only, taken = [] }: Props) {
+export function Countries({ value, onChange, max, onDone, unions, groups = max > 1, whole, world, every, empty, only, taken = [] }: Props) {
   const [q, setQ] = useState('');
   const query = norm(useDeferredValue(q).trim());
   const nav = useArrows();
@@ -43,7 +45,7 @@ export function Countries({ value, onChange, max, onDone, unions, groups = max >
     onChange(has.has(t) ? value.filter((x) => x !== t) : [...value.filter((x) => x !== 'all'), t]);
   };
 
-  const pool = useMemo(() => COUNTRIES.filter((c) => (!only || only.includes(c.i)) && !taken.includes(c.i)), [only, taken]);
+  const pool = useMemo(() => COUNTRIES.filter((c) => !whole && (!only || only.includes(c.i)) && !taken.includes(c.i)), [only, taken, whole]);
   const found = query ? pool.filter((c) => norm(c.n).includes(query) || norm(c.e).includes(query) || c.i.toLowerCase() === query).sort((a, b) => Number(norm(b.n).startsWith(query)) - Number(norm(a.n).startsWith(query))) : [];
   const near = pool.filter((c) => FOCUS.includes(c.i)).sort((a, b) => FOCUS.indexOf(a.i) - FOCUS.indexOf(b.i));
   const far = pool.filter((c) => !FOCUS.includes(c.i));
@@ -61,7 +63,7 @@ export function Countries({ value, onChange, max, onDone, unions, groups = max >
   );
   const setRow = (g: CountryGroup) => {
     const n = `${g.members.length} ${plural(g.members.length, 'страна', 'страны', 'стран')}`;
-    if (groups && unions)
+    if (groups && unions && !whole)
       return (
         <div key={g.id} className="row row-split">
           <span className="row-text">

@@ -6,13 +6,12 @@ import { NotAvailable, type Store } from '../../data/store';
 import { loadGrid } from '../../data/trade';
 import { count, fmt, NBSP } from '../../format';
 import { frac, id, op, paren, row, sub, sum } from '../../formula';
-import { makeProductFilter } from '../../products';
 import { BY_CODE, countryLabel, expandCountries, productLabel } from '../../refs';
 import { notSameFor, sameFor } from '../../say';
 import { USD } from '../../unit';
 import { unevenYears } from '../../unseen';
 import type { Indicator } from '../types';
-import { cell, columnsOf, COUNT, during, info, listed, mirrored, pct, PPP, preliminary, SHARE, span } from './common';
+import { cell, columnsOf, COUNT, during, fourDigits, info, listed, mirrored, pct, PPP, preliminary, SHARE, span } from './common';
 
 const INCOME = 'wb/NY.GDP.PCAP.PP.KD.json';
 const RULES = `Берём страны, где живёт не меньше ${fmt(RULE.people / 1e6, 0)}${NBSP}млн человек, экспорт не меньше ${fmt(RULE.exports / 1e6, 0)}${NBSP}млрд долларов и Всемирный банк знает ВВП на душу по ППС.`;
@@ -207,7 +206,7 @@ export const expyYears: Indicator = {
     if (!d.length) return [...(all.length === 1 ? [`EXPY ${countryLabel(all[0].r.id, 'g')} в ${p.years[1]} году ${fmt(all[0].b, 0)}${NBSP}$.`] : []), ...notSameFor(broken)];
     d.sort((x, z) => z.b / z.a - x.b / x.a);
     const tell = (x: (typeof d)[0]) => `${countryLabel(x.r.id, 'g')}: ${fmt(x.a, 0)}${NBSP}$ в ${p.years[0]} году и ${fmt(x.b, 0)}${NBSP}$ в ${p.years[1]}`;
-    return [...(d.length === 1 ? [`EXPY ${tell(d[0])}.`] : [`Сильнее всех корзина сдвинулась к «богатым» товарам у ${tell(d[0])}.`, `На другом конце ${tell(d[d.length - 1])}.`]), ...notSameFor(broken)];
+    return [...(d.length === 1 ? [`EXPY ${tell(d[0])}.`] : [`${d[0].b > d[0].a ? 'Сильнее всех корзина сдвинулась к «богатым» товарам' : 'Уровень корзины снизился у всех, меньше всего'} у ${tell(d[0])}.`, `На другом конце ${tell(d[d.length - 1])}.`]), ...notSameFor(broken)];
   },
 };
 
@@ -238,7 +237,7 @@ export const prody: Indicator = {
   async compute(store, p) {
     const year = p.years[1];
     const b = await basket(store, year);
-    const f = makeProductFilter(p.products ?? [], p.exceptProducts ?? []);
+    const f = fourDigits(p);
     const world = new Map(b.w.all.products.map((k, i) => [k, b.w.world[i]]));
     const place = new Map([...b.prody].sort((x, y) => y[1] - x[1]).map(([k], n) => [k, n + 1]));
     const list = [...b.prody.keys()].filter((k) => f.test(k * 100 + 1));

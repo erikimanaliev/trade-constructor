@@ -1,15 +1,41 @@
 import { and, count, years as spans } from '../format';
 import type { Note } from '../outcome';
 import { country, countryLabel } from '../refs';
-import type { Swap } from '../swap';
+import { better, type Swap } from '../swap';
 
 /** Кто сам отчитался в ООН за год. */
 export interface Reporting {
   years: Record<string, number[]>;
   /** Кто за год отчитался только в кодах старше HS2012 */
   old?: Record<string, number[]>;
-  /** Входила ли территория в статистику другой страны. Есть только у длинного ряда */
+  /** Территории в этом году в данных нет: её не выделяли или она входила в статистику другой страны */
   within?(iso: string, year: number): boolean;
+}
+
+/** Территории, которых в BACI просто нет: в эти годы ни одной записи ни у кого, хотя торговля была */
+export const ABSENT: Record<string, [number, number][]> = {
+  PSE: [[1995, 1999]],
+  SMR: [[1995, 1999]],
+  ASM: [[1995, 1999]],
+  GUM: [[1995, 1999]],
+  MYT: [[1995, 1999], [2014, 9999]],
+  BLM: [[1995, 2012]],
+};
+export const absent = (iso: string, year: number): boolean => !!ABSENT[iso]?.some(([a, b]) => year >= a && year <= b);
+
+/** Говорит о территориях, которых в эти годы нет в самой BACI. */
+export function absentNote(list: string[], years: [number, number]): Note[] {
+  const span = Array.from({ length: years[1] - years[0] + 1 }, (_, n) => years[0] + n);
+  const gone = [...new Set(list)].filter((iso) => span.some((y) => absent(iso, y)));
+  if (!gone.length) return [];
+  return [
+    {
+      level: 'info',
+      title: 'За часть лет данных нет совсем',
+      text: `${and(gone.map((i) => `${countryLabel(i)} (${ABSENT[i].filter(([a, b]) => a <= years[1] && b >= years[0]).map(([a, b]) => (b === 9999 ? `с ${a} года` : `по ${b} год`)).join(' и ')})`))}: в BACI за эти годы нет ни одной записи. Это пропуск, а не ноль.`,
+      swap: better(years, gone.flatMap((i) => span.filter((y) => absent(i, y)))),
+    },
+  ];
 }
 
 /**
@@ -22,7 +48,7 @@ export function heard(r: Reporting): Reporting {
     const old = new Set(r.old![y] ?? []);
     return [y, old.size ? list.filter((c) => !old.has(c)) : list] as const;
   });
-  return { years: Object.fromEntries(years), old: r.old };
+  return { years: Object.fromEntries(years), old: r.old, within: absent };
 }
 
 /** За какие из этих лет страна не передала в ООН ничего. Отчёты в старых кодах сюда не относятся: о них говорит oldCodes. */

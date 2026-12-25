@@ -3,7 +3,7 @@ import { monthIndex, monthLabel, readSeries } from '../data/series';
 import { NotAvailable, type Store } from '../data/store';
 import { MAIN_FROM } from '../long';
 import type { SourceId } from '../outcome';
-import type { FeKey, ModelSpec } from '../recipe';
+import type { FeKey, ModelSpec, Term } from '../recipe';
 import type { Frame } from './frame';
 import { oneMonth, variable } from './vars';
 
@@ -28,11 +28,18 @@ export async function loadMonths(store: Store, spec: ModelSpec, need: Set<string
   // месяцев для сдвигов и разностей не берут: старые ссылки и готовые расчёты дают прежние числа
   const start = MAIN_FROM * 12;
   if (first >= start && ids.some((v) => variable('series', v).source === 'cbr')) lo = Math.max(lo, start);
-  for (const s of got.values()) {
+  // Ряд, который входит только с лагом, может кончиться раньше: его последние месяцы ещё нужны следующим
+  const early = new Map<string, number>();
+  const look = (t: Term) => {
+    early.set(t.v, Math.min(early.get(t.v) ?? Infinity, t.lag ?? 0));
+    if (t.by) look(t.by);
+  };
+  for (const c of spec.cols ?? []) for (const t of [c.y, ...c.x, ...(c.instruments ?? [])]) look(t);
+  for (const [id, s] of got) {
     const a = s.from + s.v.findIndex((v) => v !== null);
     const b = s.from + s.v.length - 1 - [...s.v].reverse().findIndex((v) => v !== null);
     first = Math.max(first, a);
-    last = Math.min(last, b);
+    last = Math.min(last, b + (early.get(id) ?? 0));
     lo = Math.max(lo, a);
   }
   if (first > last) throw new NotAvailable('У выбранных рядов нет общих месяцев', 'Выберите другой отрезок или уберите ряд, который начинается позже.');

@@ -1,5 +1,5 @@
 import type { Val } from '../data/grid';
-import { combine, NUM } from '../unit';
+import { align, combine, NUM } from '../unit';
 import { FormulaError } from './error';
 import { findFunction, type Arg } from './functions';
 import { map, scalar, zip } from './ops';
@@ -53,12 +53,19 @@ function compute(n: Node, env: Env, memo: Map<Node, Val>): Val {
     case 'neg':
       return map(evaluate(n.a, env, memo), (x) => -x);
     case 'pct':
-      return map(evaluate(n.a, env, memo), (x) => x / 100);
+    {
+      // 5% это доля 0,05: так она сравнима и с долями, и с приростами в процентах
+      const a = evaluate(n.a, env, memo);
+      return map(a, (x) => x / 100, combine('/', { ...a.unit, ...(a.unit.k === 'num' && !a.unit.label && !a.unit.mixed ? { k: 'percent' } : {}) }, NUM, 100));
+    }
     case 'bin': {
       const a = evaluate(n.a, env, memo);
       const b = evaluate(n.b, env, memo);
       const test = '<>='.includes(n.op[0]);
-      return zip([a, b], test ? (x, y) => (Number.isNaN(x) || Number.isNaN(y) ? NaN : APPLY[n.op](x, y)) : APPLY[n.op], test ? NUM : combine(n.op, a.unit, b.unit, n.b.t === 'num' ? n.b.v : undefined));
+      const f = APPLY[n.op];
+      const [ka, kb] = align(n.op, a.unit, b.unit);
+      const constant = (x: Node) => (x.t === 'num' ? x.v : undefined);
+      return zip([a, b], test ? (x, y) => (Number.isNaN(x) || Number.isNaN(y) ? NaN : f(x * ka, y * kb)) : (x, y) => f(x * ka, y * kb), test ? NUM : combine(n.op, a.unit, b.unit, constant(n.b), constant(n.a)));
     }
     case 'call':
       return findFunction(n.f)!.run(n.args.map((x): Arg => (x.t === 'str' ? x.v : evaluate(x, env, memo))));

@@ -24,6 +24,8 @@ export interface Hinge {
   cut: { beta: number; p: number };
   /** Пропала или появилась значимость, сменился знак или коэффициент изменился больше чем на треть */
   breaks: boolean;
+  /** Пересчитали без каждого по очереди, поэтому «самый влиятельный» здесь точно */
+  sure: boolean;
 }
 
 const FIRST = ['event', 'tariff', 'dist', 'distw', 'eaeu', 'fta', 'cis', 'exussr'];
@@ -100,17 +102,24 @@ export function hinge(f: Frame, m: Fitted, x: Coef): Hinge | null {
   const full = { beta: x.beta, p: x.p };
 
   // считаем заново: в ряду месяц получает свою переменную, в остальных данных строки уходят
+  // Мало стран: проще пересчитать без каждой, чем гадать по формуле
+  const sure = f.kind === 'series' || (f.kind === 'panel' && n * list.length <= 60_000);
   const without = ([id, g]: (typeof list)[number]): Hinge | null => {
     const gone = Uint8Array.from(d.rows, (r) => ((series ? r : f.unit[r]) === id ? 1 : 0));
-    const again = fit({
-      y: series ? d.y : d.y.map((v, r) => (gone[r] ? NaN : v)),
-      x: series ? [...d.x, { name: 'gone', v: Float64Array.from(gone) }] : d.x,
-      method: col.method as 'ols' | 'ppml' | 'iv',
-      ...(col.method === 'iv' ? { endog: [...out.hat!.keys()], z: d.z } : {}),
-      fe: m.fe.map((k) => ({ name: k, id: groupIds(f, d, k) })),
-      cov: covOf(f, d, col),
-      ...(start ? { start } : {}),
-    });
+    let again;
+    try {
+      again = fit({
+        y: series ? d.y : d.y.map((v, r) => (gone[r] ? NaN : v)),
+        x: series ? [...d.x, { name: 'gone', v: Float64Array.from(gone) }] : d.x,
+        method: col.method as 'ols' | 'ppml' | 'iv',
+        ...(col.method === 'iv' ? { endog: [...out.hat!.keys()], z: d.z } : {}),
+        fe: m.fe.map((k) => ({ name: k, id: groupIds(f, d, k) })),
+        cov: covOf(f, d, col),
+        ...(start ? { start } : {}),
+      });
+    } catch {
+      return null; // без этой страны наблюдений на модель не хватает, сама модель от этого не хуже
+    }
     const at = again.names.indexOf(x.name);
     if (at < 0 || !again.converged) return null;
     const cut = { beta: again.beta[at], p: again.p[at] };
@@ -121,11 +130,12 @@ export function hinge(f: Frame, m: Fitted, x: Coef): Hinge | null {
       without: series ? `без ${monthGen(f.period(g.row))}` : f.kind === 'panel' ? `без ${countryLabel(f.keys[0].at(g.row) as string, 'g')}` : `без пары ${f.label(g.row).replace(/, \d{4}$/, '')}`,
       full,
       cut,
+      sure,
       breaks: seen !== cut.p < 0.1 || (seen && (full.beta * cut.beta < 0 || Math.abs(cut.beta - full.beta) > Math.abs(full.beta) / 3)),
     };
   };
   const moved = (h: Hinge) => Math.abs(h.cut.beta - h.full.beta);
-  return [...new Set([...best(shift, f.kind === 'pairs' ? 1 : 3), ...best((g) => g.s)])]
+  return (sure && !series ? list : [...new Set([...best(shift, f.kind === 'pairs' ? 1 : 3), ...best((g) => g.s)])])
     .map(without)
     .filter((h) => h !== null)
     .reduce<Hinge | null>((a, b) => (!a || moved(b) > moved(a) ? b : a), null);
@@ -152,6 +162,6 @@ export function hingeNote(f: Frame, list: { col: number; m: Fitted; h: Hinge }[]
   return {
     level: 'warn',
     title: `Вывод держится на ${ONE[f.kind]}`,
-    text: `Посчитали ещё раз без самого влиятельного наблюдения, и коэффициент заметно изменился. ${bad.map(line).join('; ')}. Разберитесь, что там произошло, и приводите в работе обе оценки.`,
+    text: `Посчитали ещё раз без ${bad.every((x) => x.h.sure) ? 'самого влиятельного наблюдения' : 'одного из самых влиятельных наблюдений'}, и коэффициент заметно изменился. ${bad.map(line).join('; ')}. Разберитесь, что там произошло, и приводите в работе обе оценки.`,
   };
 }

@@ -95,6 +95,8 @@ class Parse(unittest.TestCase):
     def test_broken_tariffs(self):
         rows = {"MDA": {2012: 4.5, 2013: 8.8, 2019: 7}, "USA": {2018: 1.6, 2019: 13.8, 2020: 1.5}, "TKM": {2019: 3}}
         self.assertEqual(drop_broken("TM.TAX.MRCH.WM.AR.ZS", rows), {"MDA": {2012: 4.5}, "USA": {2018: 1.6, 2020: 1.5}})
+        free = {"HKG": {2018: 0, 2019: 0, 2020: 0}, "LBY": {2018: 5, 2019: 0, 2020: 5}}
+        self.assertEqual(drop_broken("TM.TAX.MRCH.WM.FN.ZS", free), {"HKG": free["HKG"], "LBY": {2018: 5, 2020: 5}})  # Гонконг пошлин не берёт
         self.assertIs(drop_broken("SP.POP.TOTL", rows), rows)
         russia = {"RUS": {2014: 5.4, 2015: 3.1}}
         self.assertEqual(drop_broken("TM.TAX.MRCH.WM.AR.ZS", russia), {"RUS": {2014: 5.4}})

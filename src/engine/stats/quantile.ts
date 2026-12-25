@@ -2,7 +2,7 @@ import type { FitInput, FitOut } from './api';
 import { chiTail, fTail, normalPdf, normalQuantile } from './dist';
 import { sample, scales, within } from './fit';
 import { Absorber, type Groups } from './hdfe';
-import { absorbed, clusterFactor, covariance, cross, invert, jointZero, pick, quad, spreadOf, table, times, type Matrix, type Vec } from './regression';
+import { absorbed, clusterFactor, covariance, cross, invert, jointZero, pick, positive, quad, spreadOf, table, times, type Matrix, type Vec } from './regression';
 
 /**
  * Квантильная регрессия (Koenker, Bassett, 1978): коэффициенты минимизируют Σ ρ_τ(y − x'b), где
@@ -18,6 +18,8 @@ export interface QuantileOut extends FitOut {
   factor: number;
   /** Столбцы, очищенные от эффектов с весами плотности */
   X: Vec[];
+  /** Коэффициенты, для которых наименьшую сумму отклонений даёт целый отрезок значений: ошибки и значимость не определены */
+  loose: string[];
 }
 
 export type QuantileInput = Omit<FitInput, 'method' | 'endog' | 'z' | 'start'> & { tau: number };
@@ -56,6 +58,8 @@ export function quantile({ tau, ...rest }: QuantileInput): QuantileOut {
     cov.kind === 'cluster'
       ? covariance({ X: clean, u: psi, bread, fe: s.fe, rows: s.used }, cov, false)
       : { vcov: times(times(bread, cross(clean, clean)), bread).map((row) => row.map((v) => v * tau * (1 - tau))), df: n - k };
+  const loose = slack(m.resid, X, s.fe, zero).flatMap((range, a) => (range > 0.25 * Math.sqrt(c.vcov[a][a]) ? [a] : []));
+  c.vcov = c.vcov.map((row, a) => row.map((v, b) => (loose.includes(a) || loose.includes(b) ? NaN : v)));
   const loss = check(m.resid, tau);
   const base = check(centre(s.y, tau), tau);
   return {
@@ -88,7 +92,73 @@ export function quantile({ tau, ...rest }: QuantileInput): QuantileOut {
     score,
     factor: cov.kind === 'cluster' ? clusterFactor(cov, s.fe, n, k, s.used).f : 1,
     X: clean,
+    loose: loose.map((a) => names[a]),
   };
+}
+
+/** Больше стольких параметров множество решений не разбираем: там эффекты тысяч групп, а сдвиг коэффициентов мал */
+const DENSE = 500;
+
+/**
+ * На сколько можно сдвинуть каждый коэффициент, не увеличив сумму отклонений. Метод внутренней точки останавливается внутри
+ * множества решений, поэтому через наблюдения с нулевым остатком проходит любое решение. Двигаться можно вдоль направлений,
+ * которые эти наблюдения не меняют, пока ещё один остаток не станет нулём.
+ */
+function slack(resid: Vec, X: Vec[], fe: Groups[], zero: number): number[] {
+  const at: number[] = [];
+  let P = X.length;
+  fe.forEach((f, q) => {
+    at.push(P - (q ? 1 : 0));
+    P += f.size - (q ? 1 : 0);
+  });
+  const range = new Array<number>(X.length).fill(0);
+  if (P > DENSE) return range;
+  const size = X.map((x) => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length) || 1);
+  const on = [...resid.keys()].filter((r) => Math.abs(resid[r]) <= zero);
+  const M = on.map((r) => {
+    const row = new Float64Array(P);
+    X.forEach((x, a) => (row[a] = x[r] / size[a]));
+    fe.forEach((f, q) => (!q || f.id[r]) && (row[at[q] + f.id[r]] = 1));
+    return row;
+  });
+  // Приведение к ступенчатому виду: свободные столбцы дают направления
+  const lead: number[] = [];
+  for (let c = P - 1; c >= 0 && lead.length < M.length; c--) {
+    const k = lead.length;
+    let best = k;
+    for (let r = k; r < M.length; r++) if (Math.abs(M[r][c]) > Math.abs(M[best][c])) best = r;
+    if (Math.abs(M[best][c]) < 1e-9) continue;
+    [M[k], M[best]] = [M[best], M[k]];
+    const pivot = M[k][c];
+    for (let q = 0; q < P; q++) M[k][q] /= pivot;
+    for (let r = 0; r < M.length; r++) {
+      const f = M[r][c];
+      if (r !== k && f) for (let q = 0; q < P; q++) M[r][q] -= f * M[k][q];
+    }
+    lead.push(c);
+  }
+  if (lead.length === P) return range;
+  const bound = new Set(lead);
+  for (let c = 0; c < P; c++) {
+    if (bound.has(c)) continue;
+    const d = new Float64Array(P);
+    d[c] = 1;
+    lead.forEach((q, k) => (d[q] = -M[k][c]));
+    if (!X.some((_, a) => Math.abs(d[a]) > 1e-9)) continue;
+    let [up, down] = [Infinity, Infinity];
+    for (let r = 0; r < resid.length; r++) {
+      if (Math.abs(resid[r]) <= zero) continue;
+      let step = 0;
+      X.forEach((x, a) => (step += (d[a] * x[r]) / size[a]));
+      fe.forEach((f, q) => (!q || f.id[r]) && (step += d[at[q] + f.id[r]]));
+      if (Math.abs(step) < 1e-12) continue;
+      const t = resid[r] / step;
+      if (t > 0) up = Math.min(up, t);
+      else down = Math.min(down, -t);
+    }
+    X.forEach((_, a) => (range[a] = Math.max(range[a], (Math.abs(d[a]) * (up + down)) / size[a] || 0)));
+  }
+  return range;
 }
 
 const check = (u: Vec, tau: number) => u.reduce((s, v) => s + v * (tau - (v < 0 ? 1 : 0)), 0);
@@ -332,27 +402,32 @@ function solve(y0: Vec, X0: Vec[], fe: Groups[], tau: number): { beta: number[];
  * Cov(b_s, b_t) = H_s^-1 · Σ_g s_g(s) s_g(t)' · H_t^-1. Без групп середина равна (min(s, t) − s·t)·X'X.
  */
 export function sameSlopes(a: QuantileOut, b: QuantileOut, name: string[], cov: FitInput['cov']): { stat: number; df1: number; df2: number; p: number } | undefined {
-  const at = name.map((x) => [a.names.indexOf(x), b.names.indexOf(x)]).filter(([i, j]) => i >= 0 && j >= 0);
-  if (!at.length || a.n !== b.n) return undefined;
+  // Переменные во втором столбце могут стоять в другом порядке
+  const order = a.names.map((x) => b.names.indexOf(x));
+  const at = name.map((x) => a.names.indexOf(x)).filter((i) => i >= 0);
+  if (!at.length || a.n !== b.n || name.some((x) => a.loose.includes(x) || b.loose.includes(x)) || order.includes(-1) || a.names.length !== b.names.length) return undefined;
   const K = a.names.length;
-  const both = [...a.score, ...b.score];
+  const [bScore, bX] = [order.map((q) => b.score[q]), order.map((q) => b.X[q])];
+  const both = [...a.score, ...bScore];
   let mid: Matrix;
   if (cov.kind === 'cluster') {
     mid = spreadOf(both, cov, a.used);
     mid = mid.map((row) => row.map((v) => v * a.factor));
   } else {
-    const all = [...a.X, ...b.X];
+    const all = [...a.X, ...bX];
     const xx = cross(all, all);
     const [s, t] = [a.tau, b.tau];
     const weight = (i: number, j: number) => (i < K && j < K ? s * (1 - s) : i >= K && j >= K ? t * (1 - t) : Math.min(s, t) - s * t);
     mid = xx.map((row, i) => row.map((v, j) => v * weight(i, j)));
   }
   // Разность коэффициентов как линейная функция вкладов
-  const R: Matrix = Array.from({ length: K }, (_, i) => [...a.bread[i], ...b.bread[i].map((v) => -v)]);
-  const V = times(times(R, mid), R[0].map((_, j) => R.map((row) => row[j])));
-  const { keep, inv } = invert(pick(V, at.map(([i]) => i)), undefined, 1e-14);
-  if (!keep.length) return undefined;
-  const diff = keep.map((q) => a.beta[at[q][0]] - b.beta[at[q][1]]);
+  const second = pick(b.bread, order);
+  const R: Matrix = Array.from({ length: K }, (_, i) => [...a.bread[i], ...second[i].map((v) => -v)]);
+  const raw = times(times(R, mid), R[0].map((_, j) => R.map((row) => row[j])));
+  const V = cov.kind === 'cluster' && cov.by.length > 1 ? positive(raw) : raw;
+  const { keep, inv } = invert(pick(V, at), undefined, 1e-10);
+  if (keep.length < at.length) return undefined;
+  const diff = keep.map((q) => a.beta[at[q]] - b.beta[order[at[q]]]);
   const stat = quad(inv, diff) / keep.length;
   return { stat, df1: keep.length, df2: a.df, p: Number.isFinite(a.df) ? fTail(stat, keep.length, a.df) : chiTail(stat * keep.length, keep.length) };
 }

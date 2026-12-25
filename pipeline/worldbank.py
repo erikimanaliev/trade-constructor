@@ -79,6 +79,9 @@ BROKEN_APPLIED = {("RUS", 2010), ("RUS", 2015), ("UZB", 2015)}
 # Бывшие республики СССР, кроме Балтии: с начала 1990-х торгуют между собой без пошлин, поэтому льготы у них есть всегда
 FREE_TRADE = "RUS KAZ BLR KGZ ARM TJK UZB MDA UKR AZE GEO TKM".split()
 
+# На них держатся доли в ВВП, расчёты на душу и модели: здесь не должно пропасть ни одно число по нашим странам
+CORE = {"NY.GDP.MKTP.CD", "NY.GDP.MKTP.KD", "NY.GDP.PCAP.CD", "NY.GDP.PCAP.PP.KD", "SP.POP.TOTL"}
+
 # Как Всемирный банк называет страны, у которых в ответе нет кода ISO3
 NAMES = {"Taiwan, China": "TWN", "Cook Islands": "COK", "Anguilla": "AIA", "Niue": "NIU", "Kosovo": "XKX"}
 
@@ -102,7 +105,9 @@ def drop_broken(ind: str, got: dict[str, dict[int, float]]) -> dict[str, dict[in
     """Пошлины без лет, в которых ошибся источник."""
     if not ind.startswith(TARIFFS):
         return got
-    kept = {iso: {y: v for y, v in row.items() if y not in BROKEN_YEARS and (iso, y) not in BROKEN and not (ind in APPLIED and (iso, y) in BROKEN_APPLIED)} for iso, row in got.items()}
+    # Ошибка 2019 года завышает ставки. Ноль между двумя нулями она не задела: Гонконг и Макао пошлин не берут вовсе
+    free = lambda row, y: row[y] == 0 and row.get(y - 1) == 0 and row.get(y + 1) == 0
+    kept = {iso: {y: v for y, v in row.items() if (y not in BROKEN_YEARS or free(row, y)) and (iso, y) not in BROKEN and not (ind in APPLIED and (iso, y) in BROKEN_APPLIED)} for iso, row in got.items()}
     return {iso: row for iso, row in kept.items() if row}
 
 
@@ -169,6 +174,10 @@ def check(ind: str, need: int, got: dict[str, dict[int, float]], old: dict | Non
     ensure(len(lost) <= max(3, len(old["v"]) * 0.05), f"{ind}: пропали {len(lost)} стран: {', '.join(lost[:10])}")
     # Сильнее всего ряд укоротили в июле 2026 года: условия торговли обрезали до 2005 года, осталось 72 % значений
     ensure(len(now) >= len(was) * 0.7, f"{ind}: значений стало {len(now)}, было {len(was)}")
+    # Пропажа внутри нового отрезка лет заметна по нашим странам: в расчётах она стала бы дырой. Если банк укоротил весь ряд, это не она
+    start = min(y for _, y in now)
+    gone = sorted(k for k in was if k[0] in focus and k not in now and k[1] >= start)
+    ensure(len(gone) <= (0 if ind in CORE else 2), f"{ind}: пропали значения по нашим странам: {', '.join(f'{iso} {y}' for iso, y in gone[:10])}")
     # Банк пересматривает отдельные страны, это до 3 % старых значений. При смене базового года сдвигается больше четверти
     settled = {k: v for k, v in was.items() if k[1] <= old["to"] - 2 and k in now}
     shifted = moved(settled, now, 0.1, 0.1 * median(map(abs, settled.values()))) if settled else []

@@ -94,9 +94,11 @@ export const productMap: Indicator = {
     const shown = (code: string) => filter.test(Number(code) * 10 ** (6 - level) + (level < 6 ? 1 : 0));
     const now = mapOf(to);
     const all = now.reduce((s, g) => s + g.x, 0);
-    const list = now.filter((g) => g.x + g.m > 0 && shown(g.id));
-    if (!list.length) throw new NotAvailable(`Таких товаров в торговле ${countryLabel(iso, 'g')} за ${to} год нет.`, 'Выберите другие товары или другой год.');
+    const traded = now.filter((g) => g.x + g.m > 0 && shown(g.id));
+    if (!traded.length) throw new NotAvailable(`Таких товаров в торговле ${countryLabel(iso, 'g')} за ${to} год нет.`, 'Выберите другие товары или другой год.');
     const was = from < to && !(before && before.most > LOST) ? new Map(mapOf(from).map((g) => [g.id, g.group])) : null;
+    // Товар был в группе A, а торговля им прекратилась: в подсчёте вышедших он тоже нужен
+    const list = [...traded, ...now.filter((g) => g.x + g.m === 0 && was?.get(g.id) === 'A' && shown(g.id))];
     const name = await labelsOf(store, list.toSorted((a, b) => b.x - a.x).map((g) => g.id));
     return {
       columns: columnsOf(
@@ -128,7 +130,7 @@ export const productMap: Indicator = {
       records: x.rows + m.rows,
       steps: {
         data: { text: `Экспорт и импорт ${countryLabel(iso, 'g')} и мировой экспорт по товарам из ${DIGITS[level]} знаков` },
-        filter: { text: `${to} год${was ? `, для сравнения ${from}` : ''}. ${goods(list.length, list[0].id)}${list.length < now.filter((g) => g.x + g.m > 0).length ? ' после отбора, преимущество считается по всему экспорту' : ''}` },
+        filter: { text: `${to} год${was ? `, для сравнения ${from}` : ''}. ${goods(traded.length, list[0].id)}${traded.length < now.filter((g) => g.x + g.m > 0).length ? ' после отбора, преимущество считается по всему экспорту' : ''}` },
         calc: { text: `С преимуществом страна вывозит ${goods(list.filter((g) => g.rsca > 0).length, list[0].id)}, больше продаёт, чем покупает: ${fmt(list.filter((g) => g.tbi > 0).length, 0)}` },
       },
     };

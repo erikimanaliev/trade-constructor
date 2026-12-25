@@ -1,5 +1,6 @@
 import { DATA } from '@/config';
 import type { FileKind } from '@/export';
+import { heard, type Reporting } from '@/engine/data/reporting';
 import { httpStore } from '@/engine/data/store';
 import type { Outcome } from '@/engine/outcome';
 import type { Recipe } from '@/engine/recipe';
@@ -8,11 +9,14 @@ import { engine } from '@/ui/engine';
 import { linkOf } from './address';
 
 let passports: ReturnType<typeof loadPassports> | undefined;
+let reporting: Promise<Reporting | null> | undefined;
 
-export async function exportMeta(recipe: Recipe): Promise<ExportMeta> {
+export async function exportMeta(recipe: Recipe, out: Outcome): Promise<ExportMeta> {
   const now = new Date();
   const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((v) => String(v).padStart(2, '0')).join('-');
-  return { link: linkOf(recipe), site: location.href.split('#')[0], date, passports: await (passports ??= loadPassports(httpStore(new URL(DATA, location.href).href))) };
+  const store = httpStore(new URL(DATA, location.href).href);
+  const reported = await (reporting ??= store.json<Reporting>('refs/reporting.json').catch(() => null));
+  return { link: linkOf(recipe), site: location.href.split('#')[0], date, passports: await (passports ??= loadPassports(store)), reporting: reported ? (out.long ? reported : heard(reported)).years : undefined };
 }
 
 export function give(name: string, mime: string, data: Uint8Array | string) {

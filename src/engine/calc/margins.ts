@@ -15,9 +15,10 @@ export interface Margins {
 
 /**
  * Hummels, Klenow (2005). Сравниваем с остальными странами: из мирового экспорта вычитаем экспорт самой страны.
+ * heard: NaN за те годы, о которых ничего не известно. В остальные годы пустой экспорт это ноль, и ширина тоже ноль, а глубины нет.
  * У авторов рынки стран-покупателей считаются по отдельности и усредняются, здесь рынок один: весь мир или названная страна.
  */
-export function margins(own: ByProduct, world: ByProduct, years: number): Margins {
+export function margins(own: ByProduct, world: ByProduct, years: number, heard?: ArrayLike<number>): Margins {
   const zero = () => new Float64Array(years);
   const [mine, rest, there, goods, all] = [zero(), zero(), zero(), zero(), zero()];
   for (const [id, w] of world) {
@@ -35,7 +36,7 @@ export function margins(own: ByProduct, world: ByProduct, years: number): Margin
       mine[t] += x[t];
       if (x[t] > 0) goods[t]++;
     }
-  const ratio = (a: Float64Array, b: Float64Array) => a.map((v, t) => (mine[t] > 0 && b[t] > 0 ? v / b[t] : NaN));
+  const ratio = (a: Float64Array, b: Float64Array) => a.map((v, t) => (b[t] > 0 && !Number.isNaN(heard ? heard[t] : mine[t] || NaN) && !Number.isNaN(mine[t]) ? v / b[t] : NaN));
   return { ext: ratio(there, rest), int: ratio(mine, there), share: ratio(mine, rest), goods, all };
 }
 

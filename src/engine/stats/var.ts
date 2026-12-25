@@ -1,6 +1,6 @@
 import { chiTail, fTail } from './dist';
 import { checkAll, cholesky, dot, eigenvalues, fromRows, identity, inverse, leastSquares, logDet, type Matrix, multiply, ones, SeriesError, solve, tooShort, transpose, trend as line, zeros } from './matrix';
-import { lag, wholeLags } from './series';
+import { alive, lag, wholeLags } from './series';
 
 /**
  * Векторная авторегрессия: оценка, выбор лага, причинность по Грейнджеру, отклики, разложение дисперсии, проверки остатков.
@@ -49,7 +49,7 @@ export function fitVar(series: ArrayLike<number>[], { p, trend = 'c', exog = [],
   const from = p + skip;
   const total = ys[0].length;
   const n = total - from;
-  const outer = [...(trend === 'n' ? [] : [ones(n)]), ...(trend === 'ct' ? [line(n, from + 1)] : []), ...exog.map((c) => Float64Array.from(c).slice(from))];
+  const outer = [...(trend === 'n' ? [] : [ones(n)]), ...(trend === 'ct' ? [line(n, from + 1)] : []), ...alive(exog, from)];
   const z = [...outer, ...Array.from({ length: p }, (_, i) => ys.map((y) => lag(y, i + 1, from))).flat()];
   const df = n - z.length;
   if (df < k) throw tooShort(total, z.length + k + from);
@@ -75,6 +75,10 @@ export function fitVar(series: ArrayLike<number>[], { p, trend = 'c', exog = [],
     roots: p ? eigenvalues(companion(fit.coef, outer.length, k, p)).map((r) => Math.hypot(r.re, r.im)).sort((a, b) => b - a) : [],
   };
 }
+
+/** Наибольший по модулю корень авторегрессии с коэффициентами a: меньше единицы, если отклонения затухают */
+export const largestRoot = (a: ArrayLike<number>): number =>
+  a.length ? Math.max(...eigenvalues(companion([Float64Array.from(a)], 0, 1, a.length)).map((r) => Math.hypot(r.re, r.im))) : 0;
 
 function companion(coef: Float64Array[], m: number, k: number, p: number): Matrix {
   const out = zeros(k * p, k * p);

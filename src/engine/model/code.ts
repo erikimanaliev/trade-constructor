@@ -2,7 +2,10 @@ import type { ModelResult } from '../outcome';
 import type { FeKey, ModelSpec } from '../recipe';
 import { defaultLags } from '../stats/regression';
 import { PY_QUANTILE, R_QUANTILE } from './code-quantile';
-import { DEPTH } from './dynamic';
+import { absorbed } from '../stats/regression';
+import { groups, nested } from '../stats/hdfe';
+import { groupIds } from './design';
+import { DEPTH, since } from './dynamic';
 import { tauOf, type Fitted } from './estimate';
 import type { Frame } from './frame';
 import { sameTerm, termCode } from './terms';
@@ -18,6 +21,10 @@ import { sameTerm, termCode } from './terms';
 export function codeFor(f: Frame, spec: ModelSpec, fits: Fitted[]): ModelResult['code'] {
   void spec;
   const list = fits.map((m) => plan(f, m));
+  // Таблица CSV общая для всех столбцов, а строки у них разные. Если это видно не по самим переменным кода, строки отбираются явно
+  const deep = fits.some((m) => m.gmm);
+  if (list.some((p) => p.gone.length || deep))
+    for (const p of list) p.rows = { full: deep && p.dyn ? [] : [p.y, ...p.m.d.x.map((c) => c.name), ...p.m.d.z.map((c) => c.name)], from: deep ? (p.dyn ? since(f, p.m.col) : f.span[0]) : undefined };
   return { py: python(f, list), r: r(f, list), stata: stata(f, list) };
 }
 
@@ -33,6 +40,10 @@ interface Plan {
   lags: number;
   gone: string[];
   title: string;
+  /** Какие строки общей таблицы относятся к столбцу: в них известны все его переменные, даже убранные, и год не раньше from */
+  rows?: { full: string[]; from?: number };
+  /** Во сколько раз ошибки сайта отличаются от ошибок пакета: пакет считает число независимых эффектов с запасом */
+  scale: number;
   /** Динамическая панель: прошлые значения y, инструменты-уровни и внешние переменные */
   dyn?: { past: { name: string; lag: number }[]; deep: string[]; outer: string[]; last: number; years: boolean; system: boolean; wide: boolean };
 }
@@ -51,9 +62,24 @@ function plan(f: Frame, m: Fitted): Plan {
     by: m.cluster.map((k) => COLUMN[k]),
     lags: col.lags ?? defaultLags(T),
     gone: out.dropped,
-    title: m.title,
+    title: m.title.replace(/\s+/g, ' '),
+    scale: scaleOf(f, m),
     ...(m.gmm ? { dyn: dynamicPlan(f, m, x) } : {}),
   };
+}
+
+/**
+ * Сайт берёт точный ранг эффектов, а fixest и pyfixest вычитают по одной лишней группе на группировку.
+ * Они расходятся, если эффекты распадаются на несвязанные части или группировок три.
+ */
+function scaleOf(f: Frame, m: Fitted): number {
+  if (m.fe.length < 2 || !['ols', 'ppml', 'iv'].includes(m.col.method) || !['cluster', 'classic', 'hc1'].includes(m.col.se)) return 1;
+  const by = m.cluster.map((k) => groups(groupIds(f, m.d, k), m.out.used));
+  const fe = m.fe.map((k) => groups(groupIds(f, m.d, k), m.out.used)).filter((g) => !by.some((b) => nested(g, b)));
+  if (fe.length < 2) return 1;
+  const naive = fe.reduce((s, g) => s + g.size, 0) - fe.length + 1;
+  const k = m.out.names.length;
+  return Math.sqrt((m.out.n - k - naive) / (m.out.n - k - absorbed(fe)));
 }
 
 function dynamicPlan(f: Frame, m: Fitted, x: string[]): Plan['dyn'] {
@@ -97,7 +123,7 @@ function python(f: Frame, list: Plan[]): string {
     ...(uses(list, 'exporter_year') ? ['d["exporter_year"] = d["exporter"] + "_" + d["year"].astype(str)'] : []),
     ...(uses(list, 'importer_year') ? ['d["importer_year"] = d["importer"] + "_" + d["year"].astype(str)'] : []),
   ];
-  const pip = [...(need.has('dyn') ? ['"numpy<2.4" pydynpd'] : []), ...(need.has('pf') ? ['pyfixest'] : []), ...(need.has('lm') || need.has('re') || need.has('iv') ? ['linearmodels'] : []), ...(need.has('sm') || need.has('smf') ? ['statsmodels'] : [])];
+  const pip = [...(need.has('dyn') ? ['"numpy<2.4" pydynpd'] : []), ...(need.has('pf') ? [body.flat().some((l) => l.includes('MapDemeaner')) ? '"pyfixest>=0.60"' : 'pyfixest'] : []), ...(need.has('lm') || need.has('re') || need.has('iv') ? ['linearmodels'] : []), ...(need.has('sm') || need.has('smf') ? ['statsmodels'] : [])];
   return `${[
     '# Повторяет модель с сайта «Конструктор внешней торговли».',
     '# Скачайте на той же странице таблицу CSV, положите рядом и впишите имя файла.',
@@ -112,12 +138,13 @@ function python(f: Frame, list: Plan[]): string {
     ...(need.has('lm') ? ['from linearmodels.panel import PanelOLS'] : []),
     ...(need.has('iv') ? ['from linearmodels.iv import IV2SLS'] : []),
     ...(need.has('dyn') ? ['from pydynpd import regression'] : []),
-    ...(need.has('qr') ? ['from scipy.stats import norm, t as student'] : []),
+    ...(need.has('qr') ? ['from scipy.stats import norm, t as student'] : need.has('student') ? ['from scipy.stats import t as student'] : []),
     '',
     'FILE = "data.csv"',
     // Код Намибии «NA» pandas иначе примет за пропуск
     `d = pd.read_csv(FILE, encoding="utf-8-sig", keep_default_na=False, na_values=[""])`,
     ...keys,
+    ...(list.some((p) => p.rows) ? ['# В таблице строки всех столбцов сразу, поэтому перед каждой моделью отбираются свои', 'whole = d'] : []),
     '',
     ...(need.has('qr') ? [...PY_QUANTILE, ''] : []),
     ...body.flatMap((b) => [...b, '']),
@@ -129,10 +156,20 @@ function pyModel(f: Frame, p: Plan, need: Set<string>): string[] {
   const { se, method } = col;
   const gone = p.gone.length ? [`# Сайт убрал переменные, которые выражаются через остальные: ${p.gone.join(', ')}`] : [];
   const two = p.by.length > 1 ? ['# С двумя группировками сайт, fixest и reghdfe исправляют матрицу ошибок, если она вышла не положительной. pyfixest этого не делает, и его ошибки тогда меньше'] : [];
-  const head = [`# ${heading(p)}`, ...gone, ...two];
+  const mine = p.rows
+    ? [`d = whole${p.rows.from === undefined ? '' : `[whole["year"] >= ${p.rows.from}]`}${p.rows.full.length ? `.dropna(subset=${pyList(p.rows.full)})` : ''}.copy()`]
+    : [];
+  const head = [`# ${heading(p)}`, ...gone, ...two, ...mine];
   const vcov = se === 'cluster' ? `{"CRV1": "${p.by.join(' + ')}"}` : se === 'classic' ? '"iid"' : '"hetero"';
-  const table = 'print(m.tidy()[["Estimate", "Std. Error", "Pr(>|t|)"]], m._N)';
-
+  const plain = 'print(m.tidy()[["Estimate", "Std. Error", "Pr(>|t|)"]], m._N)';
+  const table = Math.abs(p.scale - 1) < 1e-9 ? plain : [
+    't = m.tidy()[["Estimate", "Std. Error"]].copy()',
+    '# Пакет считает число независимых эффектов с запасом, сайт точно: поправка к ошибкам',
+    `t["Std. Error"] *= ${p.scale}`,
+    `t["Pr(>|t|)"] = 2 * student.sf((t["Estimate"] / t["Std. Error"]).abs(), ${Number.isFinite(p.m.out.df) ? p.m.out.df : 'float("inf")'})`,
+    'print(t, m._N)',
+  ].join('\n');
+  if (table !== plain) need.add('student');
   if (method === 'qr') {
     for (const n of ['np', 'pf', 'qr']) need.add(n);
     return [
@@ -230,10 +267,14 @@ function pyModel(f: Frame, p: Plan, need: Set<string>): string[] {
     const exog = p.x.filter((x) => !p.endog.includes(x));
     return [...head, `m = pf.feols("${p.y} ~ ${plus(exog)}${fe} | ${p.endog.join(' + ')} ~ ${p.z.join(' + ')}", data=d, vcov=${vcov})`, table];
   }
-  // С тремя наборами эффектов и с эффектом пары pyfixest до такой точности не сходится, а обычной хватает до девятого знака
-  const tight = method === 'ppml' && p.fe.length < 3 && !p.fe.includes('pair') ? ', iwls_tol=1e-10, iwls_maxiter=200' : method === 'ppml' ? ', iwls_maxiter=200' : '';
+  // С тремя наборами эффектов и с эффектом пары способ, который pyfixest берёт сам, не сходится. Обычные поочерёдные средние сходятся за секунды
+  const tight = method === 'ppml' && p.fe.length < 3 && !p.fe.includes('pair') ? ', iwls_tol=1e-10, iwls_maxiter=200' : method === 'ppml' ? ', iwls_maxiter=200, demeaner=pf.MapDemeaner(fixef_maxiter=100_000)' : '';
   // Константу pyfixest теряет, когда переменные большие, поэтому она задана как эффект из одной группы: числа те же
-  if (method === 'ppml' && !p.fe.length) return [...head, 'd["one"] = 1', `m = pf.fepois("${p.y} ~ ${plus(p.x)} | one", data=d, vcov=${vcov}${tight})`, table];
+  if (method === 'ppml' && !p.fe.length) {
+    const at = p.m.out.names.indexOf('const');
+    const own = at < 0 ? [] : [`# Константа спрятана в эффекте one, поэтому в таблице её нет. На сайте она ${p.m.out.beta[at]}, ошибка ${p.m.out.se[at]}`];
+    return [...head, ...own, 'd["one"] = 1', `m = pf.fepois("${p.y} ~ ${plus(p.x)} | one", data=d, vcov=${vcov}${tight})`, table];
+  }
   return [...head, ...diff, `m = pf.${method === 'ppml' ? 'fepois' : 'feols'}("${p.y} ~ ${zero}${plus(p.x)}${fe}", data=${data}, vcov=${vcov}${tight})`, table];
 }
 
@@ -284,6 +325,7 @@ function r(f: Frame, list: Plan[]): string {
     ...(f.kind === 'pairs' && uses(list, 'pair') ? ['d$pair <- paste(d$exporter, d$importer)'] : []),
     ...(uses(list, 'exporter_year') ? ['d$exporter_year <- paste(d$exporter, d$year)'] : []),
     ...(uses(list, 'importer_year') ? ['d$importer_year <- paste(d$importer, d$year)'] : []),
+    ...(list.some((p) => p.rows) ? ['# В таблице строки всех столбцов сразу, поэтому перед каждой моделью отбираются свои', 'whole <- d'] : []),
     ...(need.has('show') ? ['', 'show_model <- function(m, V, df = df.residual(m)) {', '  b <- coef(m); keep <- !grepl("^factor", names(b)) & !is.na(b)', '  se <- sqrt(diag(V))[names(b)]', '  print(data.frame(b, se, p = 2 * pt(-abs(b / se), df))[keep, ], digits = 8)', '  cat("Наблюдений:", nobs(m), "\\n")', '}'] : []),
     ...(need.has('cl') ? [
       '# Ошибки по одной или двум группам: V1 + V2 - V12, поправка G/(G-1) * (n-1)/(n-k), G меньшее из числа групп',
@@ -321,7 +363,12 @@ const cx = (x: string[]) => `c(${x.map(q).join(', ')})`;
 
 function rModel(f: Frame, p: Plan, need: Set<string>): string[] {
   const { se, method } = p.m.col;
-  const head = [`# ${heading(p)}`, ...(p.gone.length ? [`# Сайт убрал переменные, которые выражаются через остальные: ${p.gone.join(', ')}`] : [])];
+  const only = p.rows && [...(p.rows.full.length ? [`complete.cases(whole[, ${cx(p.rows.full)}])`] : []), ...(p.rows.from === undefined ? [] : [`whole$year >= ${p.rows.from}`])];
+  const head = [
+    `# ${heading(p)}`,
+    ...(p.gone.length ? [`# Сайт убрал переменные, которые выражаются через остальные: ${p.gone.join(', ')}`] : []),
+    ...(only ? [`d <- whole[${only.join(' & ')}, ]`] : []),
+  ];
   const id = unit(f);
   const whole = `s <- d[complete.cases(d[, ${cx([p.y, ...p.x])}]), ]`;
   if (method === 'qr') {
@@ -426,12 +473,17 @@ function rModel(f: Frame, p: Plan, need: Set<string>): string[] {
   const vcov = se === 'cluster' ? `~ ${p.by.join(' + ')}` : se === 'classic' ? '"iid"' : '"hetero"';
   const fe = p.fe.length ? ` | ${p.fe.join(' + ')}` : '';
   const data = method === 'fd' ? 's' : 'd';
+  const print = Math.abs(p.scale - 1) < 1e-9 ? ['print(summary(m))'] : [
+    '# Пакет считает число независимых эффектов с запасом, сайт точно: поправка к ошибкам',
+    `b <- coef(m); se <- se(m) * ${p.scale}`,
+    `print(data.frame(b, se, p = 2 * pt(-abs(b / se), ${Number.isFinite(p.m.out.df) ? p.m.out.df : 'Inf'})), digits = 8)`,
+    'cat("Наблюдений:", nobs(m), "\\n")',
+  ];
   if (method === 'iv') {
     const exog = p.x.filter((x) => !p.endog.includes(x));
-    return [...head, `m <- feols(${p.y} ~ ${plus(exog)}${fe} | ${p.endog.join(' + ')} ~ ${p.z.join(' + ')}, d, vcov = ${vcov})`, 'print(summary(m))'];
+    return [...head, `m <- feols(${p.y} ~ ${plus(exog)}${fe} | ${p.endog.join(' + ')} ~ ${p.z.join(' + ')}, d, vcov = ${vcov})`, ...print];
   }
-  return [...head, ...diff, `m <- ${method === 'ppml' ? 'fepois' : 'feols'}(${p.y} ~ ${zero}${plus(p.x)}${fe}, ${data}, vcov = ${vcov}${method === 'ppml' ? ', glm.tol = 1e-10' : ''})`, 'print(summary(m))'];
-
+  return [...head, ...diff, `m <- ${method === 'ppml' ? 'fepois' : 'feols'}(${p.y} ~ ${zero}${plus(p.x)}${fe}, ${data}, vcov = ${vcov}${method === 'ppml' ? ', glm.tol = 1e-10' : ''})`, ...print];
 }
 
 // ---------- Stata ----------
@@ -453,6 +505,7 @@ function stata(f: Frame, list: Plan[]): string {
     ...(uses(list, 'exporter_year') ? ['egen long exporter_year_id = group(exporter year)'] : []),
     ...(uses(list, 'importer_year') ? ['egen long importer_year_id = group(importer year)'] : []),
     ...(sets ? [`xtset ${key}_id year`] : f.kind === 'series' ? ['gen long t = _n', 'tsset t'] : []),
+    ...(list.some((p) => p.rows) ? ['* В таблице строки всех столбцов сразу, поэтому перед каждой моделью отбираются свои', 'snapshot erase _all', 'snapshot save'] : []),
     '',
     ...list.flatMap((p) => [...stataModel(f, p), '']),
   ].join('\n').trimEnd()}\n`;
@@ -462,7 +515,15 @@ const sid = (k: string) => (k === 'year' ? 'year' : `${k}_id`);
 
 function stataModel(f: Frame, p: Plan): string[] {
   const { se, method } = p.m.col;
-  const head = [`* ${heading(p)}`, ...(p.gone.length ? [`* Сайт убрал переменные, которые выражаются через остальные: ${p.gone.join(', ')}`] : [])];
+  const mine = p.rows
+    ? ['snapshot restore 1', ...(p.rows.full.length ? p.rows.full.map((v) => `quietly drop if missing(${v})`) : []), ...(p.rows.from === undefined ? [] : [`quietly drop if year < ${p.rows.from}`])]
+    : [];
+  const head = [
+    `* ${heading(p)}`,
+    ...(p.gone.length ? [`* Сайт убрал переменные, которые выражаются через остальные: ${p.gone.join(', ')}`] : []),
+    ...(Math.abs(p.scale - 1) < 1e-9 ? [] : ['* Число независимых эффектов программы считают по-разному: ошибки могут немного отличаться от сайта']),
+    ...mine,
+  ];
   const x = p.x.join(' ');
   const vce = se === 'cluster' ? `vce(cluster ${p.by.map(sid).join(' ')})` : se === 'classic' ? '' : se === 'hc3' ? 'vce(hc3)' : 'vce(robust)';
   const opt = (...o: string[]) => ((s) => (s ? `, ${s}` : ''))(o.filter(Boolean).join(' '));

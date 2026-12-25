@@ -17,7 +17,7 @@ describe('предупреждения', () => {
   test('страна сама не отчиталась: сказано, за какие годы и откуда тогда числа', async () => {
     const n = find(await notes(sheet(['RUS'], [block('A', { flow: 'm', by: 'partner' })], 'A')), /со стороны партнёров/);
     expect(n?.level).toBe('warn');
-    expect(n?.text).toMatch(/^Россия не передала в ООН данные за 2013–2014 годы\./);
+    expect(n?.text).toMatch(/^Россия не передала в ООН данные за 2013–2014 годы к выходу этой версии BACI\./);
   });
   test('если молчит только выбранный партнёр, это тоже сказано', async () => {
     const n = find(await notes(sheet(['CHN'], [block('A', { partners: ['RUS'] })], 'A')), /одной стороны/);

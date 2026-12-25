@@ -52,6 +52,8 @@ export interface CorridorResult {
   outGrowth: number;
   /** За какие годы «до» и «после» известны оба потока. Остальные годы в средние не вошли */
   known: [number[], number[]];
+  /** Нужные годы, за которые не видно ввоза в страну и вывоза из неё */
+  blank: { into: number[]; out: number[] };
   records: number;
 }
 
@@ -83,13 +85,16 @@ export async function corridor(store: Store, q: CorridorQuery): Promise<Corridor
     loadGrid(store, { ...via, flow: 'm' }),
     loadGrid(store, { ...via, flow: 'x' }),
   ]);
-  const known = ([a, b]: [number, number]) =>
-    Array.from({ length: b - a + 1 }, (_, n) => a + n).filter(
-      (y) => y >= meta.years[0] && y <= meta.years[1] && !silentPair(reporting, q.via, q.origin, y) && !silentPair(reporting, q.via, q.dest, y),
-    );
+  const span = ([a, b]: [number, number]) => Array.from({ length: b - a + 1 }, (_, n) => a + n).filter((y) => y >= meta.years[0] && y <= meta.years[1]);
+  const mute = (a: string, b: string) => (y: number) => silentPair(reporting, a, b, y);
+  const [noIn, noOut, noDirect] = [mute(q.via, q.origin), mute(q.via, q.dest), mute(q.origin, q.dest)];
+  const known = (s: [number, number]) => span(s).filter((y) => !noIn(y) && !noOut(y));
+  const both = [...new Set([...span(q.base), ...span(q.now)])];
   const [base, now] = [known(q.base), known(q.now)];
   const [into, out, allIn, allOut] = own.map((g) => averages(g, from));
   const past = averages(straight, from);
+  // Прямые поставки могут быть неизвестны и тогда, когда оба потока через посредника видны
+  const seen = [base, now].map((l) => l.filter((y) => !noDirect(y)));
 
   const rows: CorridorRow[] = [];
   for (const id of new Set([...own[0].items, ...own[1].items].map((i) => i.id))) {
@@ -102,7 +107,7 @@ export async function corridor(store: Store, q: CorridorQuery): Promise<Corridor
       label: productLabel(id),
       into: a,
       out: b,
-      direct: [past(id, base), past(id, now)],
+      direct: [past(id, seen[0]), past(id, seen[1])],
       allIn: allIn(id, now),
       allOut: allOut(id, base),
       matched,
@@ -118,6 +123,7 @@ export async function corridor(store: Store, q: CorridorQuery): Promise<Corridor
     intoGrowth: sum((r) => r.into[1]) - sum((r) => r.into[0]),
     outGrowth: sum((r) => r.out[1]) - sum((r) => r.out[0]),
     known: [base, now],
+    blank: { into: both.filter(noIn), out: both.filter(noOut) },
     records: own.reduce((s, g) => s + g.rows, 0),
   };
 }

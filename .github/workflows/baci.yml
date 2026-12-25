@@ -78,7 +78,7 @@ jobs:
   publish:
     name: Публикация
     needs: build
-    if: needs.build.outputs.status == 'changed'
+    if: needs.build.outputs.status == 'changed' || needs.build.outputs.status == 'same'
     permissions:
       contents: read
       pages: write

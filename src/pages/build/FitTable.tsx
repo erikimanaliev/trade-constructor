@@ -9,6 +9,7 @@ const stars = (p: number) => (p < 0.01 ? '***' : p < 0.05 ? '**' : p < 0.1 ? '*'
 /** Таблица регрессии как в статьях: столбцы это модели, под оценкой в скобках стандартная ошибка. */
 export function FitTable({ m }: { m: ModelResult }) {
   const names = [...new Map(m.cols.flatMap((c) => c.coefs.map((x) => [x.name, x.label] as const)))];
+  const mixed = new Set(m.cols.map((c) => c.y)).size > 1;
   const stats = [...new Set(m.cols.flatMap((c) => c.stats.map((s) => s.label)))];
   return (
     <>
@@ -20,6 +21,7 @@ export function FitTable({ m }: { m: ModelResult }) {
                   {m.cols.map((c) => (
                     <th key={c.title} scope="col">
                       {c.title}
+                      {mixed ? <small>{c.y}</small> : null}
                       <small>{c.method}</small>
                     </th>
                   ))}
@@ -78,7 +80,7 @@ export function FitChecks({ m }: { m: ModelResult }) {
                   <b>{t.name}</b>
                   <p>{t.say}</p>
                   <small>
-                    Проверяем: {t.h0.slice(0, 1).toLowerCase() + t.h0.slice(1)}. {t.statName.includes(' ') ? t.statName.slice(0, 1).toUpperCase() + t.statName.slice(1) : t.statName} = {fmt(t.stat, 3)}
+                    Проверяем: {t.h0.slice(0, 1).toLowerCase() + t.h0.slice(1)}. {t.statName.includes(' ') ? t.statName.slice(0, 1).toUpperCase() + t.statName.slice(1) : t.statName} {Number.isFinite(t.stat) ? ` = ${fmt(t.stat, 3)}` : ': не определена'}
                     {t.p !== null ? `, ${pText(t.p)}` : t.crit?.length ? `, критические значения: ${t.crit.map((c) => `${fmt(c.value, 2)} (${fmt(c.level * 100, 0)}%)`).join(', ')}` : ''}
                   </small>
                 </div>

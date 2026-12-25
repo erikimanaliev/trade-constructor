@@ -88,23 +88,27 @@ class Issue(unittest.TestCase):
 class Main(unittest.TestCase):
     """Что получает workflow."""
 
-    def main(self, loader, enabled=True) -> tuple[dict, bool, bool]:
+    def main(self, loader, enabled=True, source="cbr-trade") -> tuple[dict, bool, bool]:
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
-            (tmp / "sources.json").write_text(json.dumps({"sources": {"brent": {"period": ["1990-01", "2026-11"], "enabled": enabled}}}))
+            (tmp / "sources.json").write_text(json.dumps({"sources": {source: {"period": ["1990-01", "2026-11"], "enabled": enabled}}}))
             manual = tmp / "trade.xls"
             manual.write_text("")
             env = {**ENV, "GITHUB_OUTPUT": str(tmp / "out"), "GITHUB_STEP_SUMMARY": str(tmp / "summary")}
-            with mock.patch.multiple(update, DATA=tmp, MANUAL=tmp, tell=mock.DEFAULT) as m, mock.patch.dict(update.LOADERS, {"brent": loader}), \
-                    mock.patch.dict(os.environ, env), mock.patch("sys.argv", ["update.py", "brent"]), contextlib.redirect_stdout(io.StringIO()):
+            with mock.patch.multiple(update, DATA=tmp, MANUAL=tmp, tell=mock.DEFAULT) as m, mock.patch.dict(update.LOADERS, {source: loader}), \
+                    mock.patch.dict(os.environ, env), mock.patch("sys.argv", ["update.py", source]), contextlib.redirect_stdout(io.StringIO()):
                 update.main()
             out = dict(line.split("=", 1) for line in (tmp / "out").read_text(encoding="utf-8").splitlines())
             return out, manual.exists(), m["tell"].called
 
     def test_changed(self):
         out, manual, told = self.main(lambda: True)
-        self.assertEqual(out, {"status": "changed", "summary": "Нефть Brent, EIA: новые данные, период 1990-01…2026-11"})
+        self.assertEqual(out, {"status": "changed", "summary": "Банк России: экспорт и импорт товаров: новые данные, период 1990-01…2026-11"})
         self.assertEqual((manual, told), (False, True))  # файл, положенный руками, разобран
+
+    def test_foreign_file(self):
+        """Файл, положенный руками для другого источника, остаётся: его ещё никто не прочитал."""
+        self.assertTrue(self.main(lambda: True, source="brent")[1])
 
     def test_failed(self):
         out, manual, told = self.main(fails(SourceError("молчит")))

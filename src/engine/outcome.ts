@@ -136,6 +136,8 @@ export interface ModelResult {
 
 export interface Outcome {
   title: string;
+  /** Название, которое составил бы сайт: нужно, когда своё название стёрли */
+  auto?: string;
   /** Главное словами: одно-три предложения */
   say: string[];
   notes: Note[];

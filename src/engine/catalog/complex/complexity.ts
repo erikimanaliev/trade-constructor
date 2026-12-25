@@ -7,13 +7,12 @@ import { loadWorldProducts } from '../../data/world';
 import { and, count, fmt, NBSP } from '../../format';
 import { frac, id, num, op, paren, row, sub, sum, text } from '../../formula';
 import type { Note } from '../../outcome';
-import { makeProductFilter } from '../../products';
 import { BY_CODE, countryLabel, expandCountries, productLabel } from '../../refs';
 import { notSameFor, sameFor } from '../../say';
 import { USD } from '../../unit';
 import { unevenYears } from '../../unseen';
 import type { Indicator } from '../types';
-import { cell, columnsOf, COUNT, during, info, listed, mirrored, num as digits, pct, preliminary, SHARE, span, warn } from './common';
+import { cell, columnsOf, COUNT, during, fourDigits, info, listed, mirrored, num as digits, pct, preliminary, SHARE, span, warn } from './common';
 
 const RULES = `Берём страны, где живёт не меньше ${fmt(RULE.people / 1e6, 0)}${NBSP}млн человек, а экспорт не меньше ${fmt(RULE.exports / 1e6, 0)}${NBSP}млрд долларов, и товары с мировым экспортом от ${fmt(RULE.world / 1e3, 0)}${NBSP}млн долларов. У остальных индекс скачет от случайных поставок.`;
 const isoOf = (code: number) => BY_CODE.get(code)?.i ?? String(code);
@@ -208,7 +207,7 @@ export const eciYears: Indicator = {
     change.sort((x, z) => z.d - x.d);
     const tell = (c: (typeof change)[0]) => `${countryLabel(c.r.id, 'g')}: с ${fmt(c.start, 2)} в ${t.axis.labels[c.a]} до ${fmt(c.end, 2)} в ${t.axis.labels[c.b]}`;
     const [best, worst] = [change[0], change[change.length - 1]];
-    return [...(change.length === 1 ? [`Индекс ${tell(best)}.`] : [`Сильнее всех индекс вырос у ${tell(best)}.`, `${worst.d < 0 ? 'Сильнее всех снизился' : 'Меньше всех вырос'} у ${tell(worst)}.`]), ...notSameFor(broken)];
+    return [...(change.length === 1 ? [`Индекс ${tell(best)}.`] : [`${best.d > 0 ? 'Сильнее всех индекс вырос' : best.d < 0 ? 'Меньше всех индекс снизился' : 'Индекс не изменился'} у ${tell(best)}.`, `${worst.d < 0 ? 'Сильнее всех снизился' : 'Меньше всех вырос'} у ${tell(worst)}.`]), ...notSameFor(broken)];
   },
 };
 
@@ -255,7 +254,7 @@ export const pci: Indicator = {
   async compute(store, p) {
     const year = p.years[1];
     const w = await loadWorldYear(store, year);
-    const f = makeProductFilter(p.products ?? [], p.exceptProducts ?? []);
+    const f = fourDigits(p);
     const place = [...w.pci.keys()].sort((a, b) => w.pci[b] - w.pci[a]);
     const rank = new Map(place.map((k, n) => [k, n + 1]));
     const list = [...w.cols.keys()].filter((k) => f.test(w.all.products[w.cols[k]] * 100 + 1));
@@ -292,12 +291,12 @@ export const space: Indicator = {
   id: 'space',
   group: 'complexity',
   name: 'Что страна могла бы вывозить',
-  short: 'Товары, которых у страны ещё нет, но которые близки к её экспорту',
+  short: 'Товары, в которых у страны ещё нет преимущества, но которые близки к её экспорту',
   aka: ['product space', 'пространство товаров', 'density', 'плотность', 'близость товаров', 'proximity', 'диверсификация', 'opportunity gain', 'COG', 'opportunity outlook gain', 'relatedness'],
   what: 'Если два товара часто вывозят одни и те же страны, для них, видимо, нужны похожие знания, сырьё и поставщики. Плотность показывает, какая часть таких близких товаров у страны уже есть. Рядом стоят сложность товара, размер мирового рынка и его рост.',
   when: 'Когда ищут направления диверсификации экспорта или проверяют, вырос ли экспорт рядом с тем, что страна уже умела.',
   limits: [
-    'Плотность это статистическая связь, а не совет. Спрос, издержки, логистика, пошлины и санкции в неё не входят.',
+    'В списке все товары, где RCA меньше единицы. Часть из них страна уже вывозит, иногда на большие суммы: смотрите столбец с экспортом.', 'Плотность это статистическая связь, а не совет. Спрос, издержки, логистика, пошлины и санкции в неё не входят.',
     'Близость выведена из торговли всех стран. Почему товары встречаются вместе, метод не объясняет.',
     'Товар может делаться внутри страны и не вывозиться: метод этого не видит.',
     'Реэкспорт добавляет стране товары, которых она не производит, и завышает плотность вокруг них.',
@@ -338,7 +337,7 @@ export const space: Indicator = {
   defaults: { countries: ['KAZ'], years: [2019, 2024], products: [], variant: 'near' },
   chart: 'scatter',
   sources: ['baci', 'wb'],
-  title: (p) => `Новые товары, близкие к экспорту ${countryLabel(p.countries[0], 'g')}, ${p.years[1]} год`,
+  title: (p) => `Товары без преимущества, близкие к экспорту ${countryLabel(p.countries[0], 'g')}, ${p.years[1]} год`,
   async compute(store, p) {
     const [from, year] = p.years;
     const iso = expandCountries(p.countries)[0];
@@ -351,8 +350,18 @@ export const space: Indicator = {
     const density = densityOf(has, phi, np);
     const gain = gainOf(has, phi, w.raw);
     const world = await loadWorldProducts(store, { years: [from, year], level: 4 });
-    const f = makeProductFilter(p.products ?? [], p.exceptProducts ?? []);
+    const f = fourDigits(p);
     const list = [...w.cols.keys()].filter((k) => !has[k] && f.test(w.all.products[w.cols[k]] * 100 + 1));
+    if (!list.length) {
+      const asked = w.all.products.flatMap((k, i) => (f.test(k * 100 + 1) ? [i] : []));
+      const strong = asked.some((i) => w.rca[w.rows[c] * w.all.products.length + i] >= 1);
+      throw new NotAvailable(
+        strong
+          ? `Выбранные товары ${countryLabel(iso)} уже вывозит с преимуществом (RCA не меньше 1), а здесь только те, где преимущества ещё нет.`
+          : 'Выбранные товары не прошли отбор: их мировой экспорт слишком мал или торговли ими не было.',
+        'Возьмите другие товары или уберите отбор.',
+      );
+    }
     const line = w.rows[c] * w.all.products.length;
     const own = has.reduce((s, v) => s + v, 0);
     const growth = (k: number) => {

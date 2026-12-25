@@ -65,8 +65,14 @@ export interface FitOut {
   separated: number;
   clusters?: number[];
   effects: { name: string; size: number }[];
-  /** iv: сила инструментов на первом шаге */
-  first?: { name: string; f: number; p: number }[];
+  /**
+   * iv: сила инструментов на первом шаге. f со стандартными ошибками модели; NaN, если групп меньше, чем инструментов.
+   * eff это эффективная F (Montiel Olea, Pflueger, 2013) для одной переменной и устойчивых ошибок: обычная F там о силе не говорит.
+   * Если заменяемых переменных несколько, f условная (Sanderson, Windmeijer, 2016): хватает ли инструментов на каждую отдельно
+   */
+  first?: { name: string; f: number; p: number; eff?: number }[];
+  /** iv: сколько инструментов осталось, если убрать выраженные через эффекты и другие переменные */
+  tools?: number;
   /** iv: проверка лишних ограничений */
   overid?: { stat: number; df: number; p: number };
   /** iv: отличается ли оценка от обычного МНК (Дарбин, Ву, Хаусман) */

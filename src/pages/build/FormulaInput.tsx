@@ -1,3 +1,4 @@
+import { EXPR_MAX } from '@/engine/share';
 import { fnNames } from '@/i18n/t';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { FUNCTIONS, findFunction, GROUPS, normalizeId, type Fn } from '@/engine/lang';
@@ -156,6 +157,7 @@ export function FormulaInput({ value, onChange, check, fault, blocks, label }: P
           {'\u200b'}
         </div>
         <textarea
+          maxLength={EXPR_MAX}
           ref={box}
           rows={1}
           value={draft}

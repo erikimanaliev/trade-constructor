@@ -83,7 +83,7 @@ describe('страны без подробных данных', () => {
     const rows: Row[] = [['RUS', 'KAZ', 100119, 2012, 1000, 0], ['RUS', 'KGZ', 100119, 2012, 300, 1], ['RUS', 'KGZ', 100119, 2013, 400, 2], ['RUS', 'KGZ', 270900, 2013, 100, 0]];
     const ask = (q: Partial<TradeQuery>) => loadGrid(miniStore(miniFiles(rows)), { reporter: 'RUS', flow: 'x', years: [2012, 2013], by: 'product', level: 6, ...q });
     expect(table(await ask({}))).toEqual({ 100119: [1300, 400], 270900: [0, 100] });
-    expect(table(await ask({ weight: true }))).toEqual({ 100119: [1, 2] });
+    expect(table(await ask({ weight: true }))).toEqual({ 100119: [1, 2], 270900: [0, NaN] });
     const g = await ask({ weighed: true });
     expect(table(g)).toEqual({ 100119: [300, 400] });
     expect(g.cover!.map((x) => Array.from(x))).toEqual([[300, 400], [1300, 500]]);
@@ -159,8 +159,11 @@ describe('группы и пропуски', () => {
   });
   test('партнёр «группа как одно целое» это одна строка', async () => {
     const g = await loadTrade(miniStore(), block({ who: 'CHN', flow: 'x', by: 'partner', partners: ['u:eaeu', 'KGZ'] }), { me: '', years: YEARS });
-    expect(table(g)).toEqual({ KGZ: [400, 700, 1200], 'u:eaeu': [1100, 1600, 3600] });
-    expect(g.items.find((i) => i.id === 'u:eaeu')?.label).toBe('ЕАЭС');
+    expect(table(g)).toEqual({ KGZ: [400, 700, 1200], 'u:eaeu': [700, 900, 2400] });
+    // Киргизия стоит отдельной строкой, значит в группе её уже нет: иначе она вошла бы в сумму дважды
+    expect(g.items.find((i) => i.id === 'u:eaeu')?.label).toBe('ЕАЭС, остальные страны');
+    const all = await loadTrade(miniStore(), block({ who: 'CHN', flow: 'x', by: 'partner', partners: ['u:eaeu'] }), { me: '', years: YEARS });
+    expect([all.items[0].label, table(all)['u:eaeu']]).toEqual(['ЕАЭС', [1100, 1600, 3600]]);
   });
   test('год без данных у BACI это пропуск, а не ноль', async () => {
     const g = await loadGrid(miniStore(), { reporter: 'KGZ', flow: 'x', years: [2011, 2015], by: 'total' });

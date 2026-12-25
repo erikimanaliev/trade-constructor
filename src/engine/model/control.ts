@@ -1,5 +1,5 @@
 import { count, fmt, NBSP } from '../format';
-import { eq, id, num, op, row, sub, sum } from '../formula';
+import { eq, id, num, op, paren, row, sub, sum } from '../formula';
 import { NotAvailable } from '../data/store';
 import type { ColumnsResult, Note, TestResult } from '../outcome';
 import type { ModelSpec } from '../recipe';
@@ -103,13 +103,18 @@ export function control(f: Frame, spec: ModelSpec, progress?: (s: string) => voi
   const post = years.length - pre;
   const last = years[years.length - 1];
   const relative = !!term.ln && !term.d;
+  /** Изменение логарифма: разрыв это разница темпов, а не сумма в долларах */
+  const pace = !!term.ln && !!term.d;
 
   const fit = synth(y, X, pre, shift);
   progress?.('Проверяю на странах без события');
   const fake = placebos(X, pre, shift);
   const place = rank(fit, fake);
   const loose = fit.before / spreadOf(y.subarray(0, pre));
-  const exact = loose < EXACT;
+  // У постоянного показателя разброса нет, и отношение тоже не определено
+  const exact = !(loose >= EXACT);
+  const idle = Number.isNaN(fit.ratio);
+  const rivals = place.of - 1;
 
   // Событие, которого не было: только годы до настоящего, поэтому настоящее на ответ не влияет
   const back = Math.min(Math.max(2, Math.min(post, 5)), pre - PRE);
@@ -126,14 +131,17 @@ export function control(f: Frame, spec: ModelSpec, progress?: (s: string) => voi
   const steady = ends.every((g) => Math.sign(g) === Math.sign(end(fit)));
 
   const other = synth(y, X, pre, !shift);
-  const otherExact = other.before / spreadOf(y.subarray(0, pre)) < EXACT;
+  const otherExact = !(other.before / spreadOf(y.subarray(0, pre)) >= EXACT);
   const otherPlace = rank(other, placebos(X, pre, !shift));
 
   const ctx = { data: 'panel' as const, method: 'ols' as const, y: term };
   /** «больше в 2,4 раза», «меньше на 3,1 п. п.» */
-  const gapText = (g: number) => (relative ? shiftText(g) : `${moreLess(g > 0)} на ${inUnits(ctx, g)}`);
+  const points = (g: number) => `${sig(Math.abs(g) * 100)}${NBSP}лог.${NBSP}п.`;
+  const gapText = (g: number) => (relative ? shiftText(g) : pace ? `${moreLess(g > 0)} на ${points(g)}` : `${moreLess(g > 0)} на ${inUnits(ctx, g)}`);
   /** «+135 %» для таблицы и проверок */
-  const short = (g: number) => (relative ? `${g > 0 ? '+' : '−'}${sig(Math.abs(Math.expm1(g)) * 100, Math.abs(Math.expm1(g)) < 0.1 ? 2 : 1)}${NBSP}%` : `${g > 0 ? '+' : '−'}${inUnits(ctx, g)}`);
+  const short = (g: number) => (relative ? `${g > 0 ? '+' : '−'}${sig(Math.abs(Math.expm1(g)) * 100, Math.abs(Math.expm1(g)) < 0.1 ? 2 : 1)}${NBSP}%` : `${g > 0 ? '+' : '−'}${pace ? points(g) : inUnits(ctx, g)}`);
+  /** Разрыв числом для графика и таблицы: проценты, лог. пункты или единицы показателя */
+  const pct = (g: number) => (relative ? Math.expm1(g) * 100 : pace ? g * 100 : g);
   const lo = Math.min(...ends, end(fit));
   const hi = Math.max(...ends, end(fit));
 
@@ -143,16 +151,16 @@ export function control(f: Frame, spec: ModelSpec, progress?: (s: string) => voi
   const good = loose <= LOOSE && !exact;
   const quiet = !calm || calm.p >= 0.1;
   const worse = place.place - 1;
-  const say = [
+  const say = idle ? [`${who.n} и двойник совпадают во все годы: «${low(Y.label)}» у них одинаковый и до события, и после. Изучать здесь нечего.`] : [
     `«${Y.label}», ${who.n}, ${last} год: ${gapText(end(fit))}, чем у двойника, собранного из других стран.`,
-    ...(post > 1 ? [oneSide ? dot(`В среднем за ${range} годы ${gapText(mean(afterGap))}`) : `За ${range} годы разрыв менял знак.`] : []),
+    ...(post > 1 ? [oneSide ? dot(`В среднем${relative ? ' (геометрическом)' : ''} за ${range} годы ${gapText(mean(afterGap))}`) : `За ${range} годы разрыв менял знак.`] : []),
     ...(loose > LOOSE
       ? ['Двойник плохо повторяет страну и до события, поэтому этому разрыву верить нельзя.']
       : exact
         ? ['До события двойник совпал со страной полностью: стран для сравнения слишком много на такое число лет. Насколько необычен разрыв, по этому расчёту сказать нельзя.']
         : place.p <= 0.1
-          ? [`Разрыв необычный: ${worse ? `так же сильно от своих двойников отошли только ${count(worse, 'страна', 'страны', 'стран')} из ${fmt(donors.length, 0)}` : `ни одна из ${fmt(donors.length, 0)} стран без события не отошла от своего двойника так сильно`} (${pText(place.p)}).`]
-          : [`Но влияние события не доказано: так же сильно или сильнее от своих двойников отошли ${count(worse, 'страна', 'страны', 'стран')} из ${fmt(donors.length, 0)}, у которых события не было (${pText(place.p)}).`]),
+          ? [`Разрыв необычный: ${worse ? `так же сильно от своих двойников отошли только ${count(worse, 'страна', 'страны', 'стран')} из ${fmt(rivals, 0)}` : `ни одна из ${fmt(rivals, 0)} стран без события не отошла от своего двойника так сильно`} (${pText(place.p)}).`]
+          : [`Но влияние события не доказано: так же сильно или сильнее от своих двойников отошли ${count(worse, 'страна', 'страны', 'стран')} из ${fmt(rivals, 0)}, у которых события не было (${pText(place.p)}).`]),
     ...(good && place.p <= 0.1 && !quiet ? [`Однако похожий разрыв появляется и в ${years[early]} году, когда события ещё не было (${pText(calm!.p)}).`] : []),
   ];
 
@@ -162,8 +170,8 @@ export function control(f: Frame, spec: ModelSpec, progress?: (s: string) => voi
       ? [{ id: 'time', name: `Плацебо по времени: ${years[early]} год`, h0: 'до настоящего события страна не отходила от двойника', stat: before.ratio, statName: 'разрыв после события к ошибке до него', p: calm.p, say: quiet ? 'За годы до события необычного разрыва нет, как и должно быть.' : 'Необычный разрыв есть и без события: расчёт ненадёжен.', ok: quiet } satisfies TestResult]
       : []),
     { id: 'match', name: 'Подгонка до события', h0: 'двойник повторяет страну', stat: loose, statName: 'ошибка к разбросу показателя', p: null, say: loose > LOOSE ? 'Двойник не повторяет страну: сравнивать не с чем.' : exact ? 'Совпадение полное, а это признак подгонки под случайные колебания.' : 'Двойник идёт рядом со страной.', ok: good },
-    { id: 'loo', name: 'Без одной из стран двойника', h0: 'вывод держится на одной стране', stat: relative ? Math.expm1(Math.abs(lo) < Math.abs(hi) ? lo : hi) * 100 : Math.abs(lo) < Math.abs(hi) ? lo : hi, statName: relative ? `наименьший разрыв в ${last} году, %` : `наименьший разрыв в ${last} году`, p: null, say: steady ? `Разрыв остаётся от ${short(lo)} до ${short(hi)}, какую страну ни убери.` : dot(`Без одной из стран разрыв меняет знак: от ${short(lo)} до ${short(hi)}`), ok: steady },
-    { id: 'other', name: shift ? 'Без сдвига уровня' : 'Со сдвигом уровня', h0: `после события ${who.n} не отличается от стран, у которых события не было`, stat: otherExact ? NaN : other.ratio, statName: 'разрыв после события к ошибке до него', p: otherExact ? null : otherPlace.p, say: dot(`Другой вариант метода: разрыв в ${last} году ${short(end(other))}${otherExact ? '' : `, место ${otherPlace.place} из ${otherPlace.of}`}`), ok: otherExact || exact ? null : (otherPlace.p <= 0.1) === (place.p <= 0.1) ? null : false },
+    { id: 'loo', name: 'Без одной из стран двойника', h0: 'вывод держится на одной стране', stat: pct(Math.abs(lo) < Math.abs(hi) ? lo : hi), statName: relative ? `наименьший разрыв в ${last} году, %` : pace ? `наименьший разрыв в ${last} году, лог. п.` : `наименьший разрыв в ${last} году`, p: null, say: steady ? `Разрыв остаётся от ${short(lo)} до ${short(hi)}, какую страну ни убери.` : dot(`Без одной из стран разрыв меняет знак: от ${short(lo)} до ${short(hi)}`), ok: steady },
+    { id: 'other', name: shift ? 'Без сдвига уровня' : 'Со сдвигом уровня', h0: `после события ${who.n} не отличается от стран, у которых события не было`, stat: otherExact || !Number.isFinite(other.ratio) ? NaN : other.ratio, statName: 'разрыв после события к ошибке до него', p: otherExact ? null : otherPlace.p, say: dot(`Другой вариант метода: разрыв в ${last} году ${short(end(other))}${otherExact ? '' : `, место ${otherPlace.place} из ${otherPlace.of}`}`), ok: otherExact || exact ? null : (otherPlace.p <= 0.1) === (place.p <= 0.1) ? null : false },
   ];
 
   const notes: Note[] = [
@@ -171,7 +179,8 @@ export function control(f: Frame, spec: ModelSpec, progress?: (s: string) => voi
     ...(exact || pre < 10 ? [{ level: 'warn' as const, title: 'Мало лет до события', text: `Двойник подобран по ${count(pre, 'году', 'годам', 'годам')} из ${count(donors.length, 'страны', 'стран', 'стран')}. Чем меньше лет и больше стран, тем легче подогнать случайные колебания, и после события двойник уходит сам по себе. Возьмите ряд длиннее или меньше похожих стран.` }] : []),
     ...(!quiet ? [{ level: 'warn' as const, title: 'Разрыв был и до события', text: `Если назначить событие на ${years[early]} год, страна уже отходит от двойника сильнее обычного (${pText(calm!.p)}). Значит, разрыв после настоящего события мог появиться и без него.` }] : []),
     ...(!steady ? [{ level: 'warn' as const, title: 'Вывод зависит от одной страны', text: `Если убрать из двойника одну из стран, разрыв в ${last} году меняет знак.` }] : []),
-    ...(donors.length < 19 ? [{ level: 'warn' as const, title: 'Мало стран для сравнения', text: `При ${count(donors.length, 'стране', 'странах', 'странах')} p-value не может быть меньше ${fmt(1 / (donors.length + 1), 2)}, какой бы разрыв ни получился.` }] : []),
+    ...(rivals < donors.length ? [{ level: rivals < 19 ? ('warn' as const) : ('info' as const), title: 'Часть стран в плацебо не вошла', text: `У ${count(donors.length - rivals, 'страны', 'стран', 'стран')} из ${fmt(donors.length, 0)} двойник совпал с показателем во все годы, например из-за общей валюты. Отношение ошибок у них не определено, поэтому p-value посчитан по остальным.` }] : []),
+    ...(rivals < 19 ? [{ level: 'warn' as const, title: 'Мало стран для сравнения', text: `При ${count(rivals, 'стране', 'странах', 'странах')} p-value не может быть меньше ${fmt(1 / (rivals + 1), 2)}, какой бы разрыв ни получился.` }] : []),
     { level: 'info', title: 'Разрыв это ещё не причина', text: `Метод показывает, что ${who.n} разошлась с похожими странами после ${event.year - 1} года. Всё остальное, что случилось с ней в те же годы, тоже попало в разрыв. Если событие задело и страны двойника, разрыв искажён: уберите их из сравнения.` },
   ];
 
@@ -181,7 +190,6 @@ export function control(f: Frame, spec: ModelSpec, progress?: (s: string) => voi
   const twin = [...plain(fit.twin)].map((v) => v / shown.div);
   const x = years.map(String);
   const close = fake.filter((p) => p.fit.before <= 2 * fit.before);
-  const pct = (g: number) => (relative ? Math.expm1(g) * 100 : g);
   const edge = (t: number, q: number) => {
     const s = close.map((p) => p.fit.gap[t]).sort((a, b) => a - b);
     const k = (s.length - 1) * q;
@@ -193,7 +201,7 @@ export function control(f: Frame, spec: ModelSpec, progress?: (s: string) => voi
   const paths: TaskOut['paths'] = [
     { title: `${relative ? Y.label : label}: ${who.n} и двойник${shown.label ? `, ${shown.label}` : ''}`, x, y: shown.v, lo: shown.v, hi: shown.v, mark: String(event.year), name: who.n, also: [{ label: 'двойник', y: twin }] },
     {
-      title: `Разрыв с двойником${relative ? ', %' : Y.unit?.startsWith('%') ? ', п. п.' : ''}`,
+      title: `Разрыв с двойником${relative ? ', %' : pace ? ', лог. п.' : Y.unit?.startsWith('%') ? ', п. п.' : ''}`,
       x,
       y: gaps,
       lo: band ? gaps.map((_, t) => edge(t, 0.05)) : gaps,
@@ -208,7 +216,7 @@ export function control(f: Frame, spec: ModelSpec, progress?: (s: string) => voi
     rows: used.map((d) => ({ id: d.iso, label: country(d.iso).n, country: d.iso })),
     cols: [
       { id: 'w', label: 'Вес', unit: { k: 'share' }, what: 'Доля страны в двойнике' },
-      { id: 'gap', label: `Разрыв в ${last} году без неё`, unit: relative || Y.unit?.startsWith('%') ? { k: relative ? 'percent' : 'pp' } : { k: 'num' }, what: 'Если убрать страну и собрать двойника заново' },
+      { id: 'gap', label: `Разрыв в ${last} году без неё`, unit: relative ? { k: 'percent' } : pace ? { k: 'num', label: 'лог. п.' } : Y.unit?.startsWith('%') ? { k: 'pp' } : { k: 'num' }, what: 'Если убрать страну и собрать двойника заново' },
     ],
     y: Float64Array.from(used.flatMap((d, k) => [d.w, pct(ends[k])])),
     sort: 'w',
@@ -231,10 +239,12 @@ export function control(f: Frame, spec: ModelSpec, progress?: (s: string) => voi
     paths,
     notes,
     formulas: [
-      { title: 'Двойник', f: eq(sub(id('Ŷ'), row(num('1'), id('t'))), sum(id('j'), row(sub(id('w'), id('j')), sub(id('Y'), id('jt'))))) },
+      shift
+        ? { title: 'Двойник', f: eq(sub(id('Ŷ'), row(num('1'), id('t'))), row(sub(id('Ȳ'), num('1')), op('+'), sum(id('j'), row(sub(id('w'), id('j')), paren(row(sub(id('Y'), id('jt')), op('−'), sub(id('Ȳ'), id('j')))))))) }
+        : { title: 'Двойник', f: eq(sub(id('Ŷ'), row(num('1'), id('t'))), sum(id('j'), row(sub(id('w'), id('j')), sub(id('Y'), id('jt'))))) },
       { title: 'Разрыв', f: eq(sub(id('τ'), id('t')), row(sub(id('Y'), row(num('1'), id('t'))), op('−'), sub(id('Ŷ'), row(num('1'), id('t'))))) },
     ],
-    where: [['Y', low(label)], ['1', who.n], ['j', 'номер донора'], ['w_j', 'вес донора: не меньше нуля, в сумме единица'], ['τ_t', 'разрыв со своим двойником'], ['t', 'год']],
+    where: [['Y', low(label)], ['1', who.n], ['j', 'номер донора'], ['w_j', 'вес донора: не меньше нуля, в сумме единица'], ...(shift ? [['Ȳ', 'среднее за годы до события'] as [string, string]] : []), ['τ_t', 'разрыв со своим двойником'], ['t', 'год']],
     text: plainText,
     refs: ['abadie2010', 'abadie2021', ...(shift ? ['ferman2021'] : [])],
     calc: `Двойник из ${count(used.length, 'страны', 'стран', 'стран')}: ${used.slice(0, 3).map((d) => `${country(d.iso).n} ${fmt(d.w * 100, 0)}${NBSP}%`).join(', ')}${used.length > 3 ? ' и другие' : ''}`,

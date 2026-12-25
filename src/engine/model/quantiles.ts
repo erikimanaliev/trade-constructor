@@ -92,8 +92,8 @@ export function process(f: Frame, m: Fitted, coefs: Coef[]): NonNullable<ModelRe
       return []; // на краю бывает слишком мало наблюдений, такой квантиль пропускаем
     }
   });
-  return coefs.map((x) => {
-    const own = runs.filter(({ o }) => o.names.includes(x.name));
+  return coefs.filter((x) => !m.quant!.loose.includes(x.name)).map((x) => {
+    const own = runs.filter(({ o }) => o.names.includes(x.name) && !o.loose.includes(x.name));
     const k = (o: (typeof runs)[number]['o']) => o.names.indexOf(x.name);
     return { title: `${x.label}: коэффициент на разных квантилях`, over: 'Квантиль', x: own.map(({ tau }) => at(tau)), y: own.map(({ o }) => o.beta[k(o)]), lo: own.map(({ o }) => o.ci[k(o)][0]), hi: own.map(({ o }) => o.ci[k(o)][1]) };
   });
@@ -109,6 +109,8 @@ export function quantileNotes(f: Frame, fits: Fitted[]): Note[] {
       text: `Квантиль 0,1 это не самые маленькие ${what}, а ${what}, у которых показатель гораздо ниже обычного при таких же значениях переменных. Квантиль 0,9 это те, у кого он гораздо выше. ${f.kind === 'pairs' ? 'Пары без торговли в расчёт с логарифмом не входят.' : ''}`.trim(),
     },
   ];
+  const loose = [...new Set(list.flatMap((m) => m.quant!.loose.map((x) => m.d.labels.get(x) ?? 'Константа')))];
+  if (loose.length) out.push({ level: 'stop', title: 'Оценка не единственная', text: `${and(loose.map((x) => `«${x}»`))}: одинаково хорошо подходит целый отрезок коэффициентов, поэтому число в таблице лишь одно из многих, а ошибок и значимости у него нет. Так бывает, когда показатель принимает мало разных значений. Возьмите другой квантиль или обычную регрессию.` });
   const few = list.filter((m) => Math.min(m.quant!.tau, 1 - m.quant!.tau) * m.out.n < 10 * m.out.k);
   if (few.length) out.push({ level: 'warn', title: 'На краю мало наблюдений', text: `Квантиль ${and(few.map((m) => at(m.quant!.tau)))}: по одну сторону от него меньше 10 наблюдений на каждый из ${count(Math.max(...few.map((m) => m.out.k)), 'параметра', 'параметров', 'параметров')}. Ошибки там ненадёжны, возьмите квантиль ближе к середине.` });
   return out;

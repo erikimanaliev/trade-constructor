@@ -98,7 +98,7 @@ export interface SynthFit {
   /** Средняя ошибка до события и среднее расхождение после: корень из среднего квадрата */
   before: number;
   after: number;
-  /** after / before: насколько расхождение выросло */
+  /** after / before: насколько расхождение выросло. NaN, если двойник совпал со страной все годы: делить нечего на нечего */
   ratio: number;
 }
 
@@ -115,7 +115,9 @@ export function synth(y: Vec, X: Vec[], pre: number, shift = false): SynthFit {
   const gap = y.map((v, t) => v - twin[t]);
   const before = rms(gap.subarray(0, pre));
   const after = rms(gap.subarray(pre));
-  return { w, twin, gap, before, after, ratio: after / before };
+  // Разница меньше точности вычислений это ноль
+  const size = [y, ...X].reduce((m, v) => v.reduce((s, x) => Math.max(s, Math.abs(x)), m), 0) * 1e-10;
+  return { w, twin, gap, before, after, ratio: before > size ? after / before : after > size ? Infinity : NaN };
 }
 
 export interface Placebo {
@@ -127,8 +129,10 @@ export interface Placebo {
 /** То же самое для каждого донора, как будто событие было у него. Сама страна из доноров исключена. */
 export const placebos = (X: Vec[], pre: number, shift = false): Placebo[] => X.map((x, j) => ({ j, fit: synth(x, X.filter((_, k) => k !== j), pre, shift) }));
 
-/** Доля стран, вместе с самой страной, у которых расхождение выросло не меньше, чем у неё */
+/** Доля стран, вместе с самой страной, у которых расхождение выросло не меньше, чем у неё. Страны без определённого отношения не считаются */
 export const rank = (own: SynthFit, others: Placebo[]) => {
-  const place = 1 + others.filter((o) => o.fit.ratio >= own.ratio).length;
-  return { place, of: others.length + 1, p: place / (others.length + 1) };
+  const known = others.filter((o) => !Number.isNaN(o.fit.ratio));
+  if (Number.isNaN(own.ratio)) return { place: NaN, of: known.length + 1, p: NaN };
+  const place = 1 + known.filter((o) => o.fit.ratio >= own.ratio).length;
+  return { place, of: known.length + 1, p: place / (known.length + 1) };
 };

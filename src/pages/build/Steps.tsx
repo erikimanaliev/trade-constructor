@@ -5,7 +5,7 @@ import { Icon } from '@/ui/icons';
 import { List } from '@/ui/pick/List';
 import { NumberPick } from '@/ui/pick/Number';
 import { Setting } from '@/ui/Setting';
-import { kindOf, topOf } from '@/ui/view';
+import { kindOf, picked, topOf } from '@/ui/view';
 import { Rows } from './Rows';
 import { wishOf } from './wish';
 
@@ -82,13 +82,14 @@ export function ChartRows({ recipe, out, onView }: ChartProps) {
   const many = out.table && out.table.rows.length > 1;
   const cut = many || (kind === 'bar' && out.columns && out.columns.rows.length > 3);
   const total = out.table?.rows.length ?? out.columns?.rows.length ?? 0;
-  const top = Math.min(total, view.rows?.length ?? topOf(view, kind));
+  const mine = out.table ? picked(out.table, view).length : 0;
+  const top = Math.min(total, mine || topOf(view, kind));
   const canLog = (kind === 'line' && out.table && out.table.y.every((v) => !(v <= 0))) || kind === 'scatter';
   return (
     <>
       {cut && (
-        <Setting label="На графике" value={view.rows?.length ? `Выбрано вручную: ${view.rows.length}` : top >= total ? `Все строки: ${total}` : `Крупнейшие ${top} из ${total}`} width={400}>
-          {() => (out.table ? <Rows out={out} view={view} kind={kind} onView={onView} /> : <NumberPick label="Сколько строк" value={Math.min(total, view.top ?? 15)} min={3} max={Math.min(40, total)} onChange={(v) => onView({ top: v }, 'top')} />)}
+        <Setting label="На графике" value={mine ? `Выбрано вручную: ${mine}` : top >= total ? `Все строки: ${total}` : `Крупнейшие ${top} из ${total}`} width={400}>
+          {() => (out.table ? <Rows out={out} view={view} kind={kind} onView={onView} /> : <NumberPick label="Сколько строк" value={Math.min(total, topOf(view, 'bar'))} min={3} max={Math.min(40, total)} onChange={(v) => onView({ top: v }, 'top')} />)}
         </Setting>
       )}
       {canLog && (

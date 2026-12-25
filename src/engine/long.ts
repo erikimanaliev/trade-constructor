@@ -1,9 +1,9 @@
 import { and, count, fmt, NBSP } from './format';
-import type { Note } from './outcome';
+import type { Note, SourceId } from './outcome';
 import type { Recipe } from './recipe';
 import { countryLabel, expandCountries, HEADINGS, LONG_HEADINGS } from './refs';
 import { NotAvailable, type Store } from './data/store';
-import type { Reporting } from './data/reporting';
+import { absent, absentNote, type Reporting } from './data/reporting';
 import { better, betterFor } from './swap';
 
 /**
@@ -40,16 +40,14 @@ const INSIDE: Record<string, [string, number]> = {
   SXM: ['CUW', 2010],
   BES: ['CUW', 2010],
 };
-/** Территории, которых в BACI просто нет: в эти годы ни одной записи ни у кого, хотя торговля была */
-const ABSENT: Record<string, [number, number][]> = {
-  PSE: [[1995, 1999]],
-  SMR: [[1995, 1999]],
-  ASM: [[1995, 1999]],
-  GUM: [[1995, 1999]],
-  MYT: [[1995, 1999], [2014, 9999]],
-  BLM: [[1995, 2012]],
+/** Чья торговля записана на эту страну вместе с её собственной, пока соседей не считали отдельно */
+const HOSTS: Record<string, { to: number; what: string }> = {
+  BEL: { to: 1998, what: 'Бельгия вместе с Люксембургом' },
+  ZAF: { to: 1999, what: 'Южноафриканский таможенный союз: ещё Ботсвана, Намибия, Лесото и Эсватини' },
+  SRB: { to: 2005, what: 'Сербия и Черногория' },
+  SDN: { to: 2011, what: 'Судан вместе с Южным Суданом' },
+  CUW: { to: 2010, what: 'Нидерландские Антильские острова целиком' },
 };
-const absent = (iso: string, year: number): boolean => !!ABSENT[iso]?.some(([a, b]) => year >= a && year <= b);
 const inside = (iso: string, year: number): boolean => iso in INSIDE && year <= INSIDE[iso][1];
 /** О торговле этой территории в этом году ничего не известно: пустая клетка это пропуск, а не ноль */
 export const within = (iso: string, year: number): boolean => inside(iso, year) || absent(iso, year);
@@ -57,6 +55,7 @@ export const within = (iso: string, year: number): boolean => inside(iso, year) 
 export function longStore(store: Store): Store {
   const at = (path: string) => (path.startsWith('baci/') ? `baci/long/${path.slice(5)}` : path);
   return {
+    long: true,
     json: async <T,>(path: string) => {
       const v = await store.json<T>(at(path));
       // Отчёты в старых кодах в этот ряд входят, поэтому old здесь не нужен
@@ -95,6 +94,14 @@ export function checkGoods(r: Recipe): void {
         to > MAIN_FROM ? [{ label: `Начать с ${MAIN_FROM} года`, years: [Math.max(from, MAIN_FROM), to] }] : [],
       )
     : new NotAvailable(`Кода ${lost} в справочнике 2012 года уже нет, он есть только в кодах 1992 года.`, `Выберите другой товар или посчитайте по длинному ряду.`, [{ label: 'Взять длинный ряд', years: [from, to], long: true }]);
+}
+
+let wider: Set<string> | undefined;
+/** Коды из шести знаков, чью позицию между 1992 и 2012 годами поделили иначе: имя 2012 года к ним не подходит */
+export function WIDER(): Set<string> {
+  if (wider) return wider;
+  const now = new Map(HEADINGS.map((h) => [h.code, h.six.join()]));
+  return (wider = new Set(LONG_HEADINGS.flatMap((h) => (now.has(h.code) && now.get(h.code) !== h.six.join() ? h.six : []))));
 }
 
 const yearsIn = (r: Recipe) => (r.mode === 'indicator' ? r.p : r.mode === 'formula' ? r.sheet : r.model.sample).years;
@@ -186,8 +193,8 @@ async function retired(store: Store, r: Recipe): Promise<Note[]> {
   ];
 }
 
-/** Что нужно знать о расчёте по длинному ряду. store здесь уже длинный. */
-export async function longNotes(store: Store, r: Recipe): Promise<Note[]> {
+/** Что нужно знать о расчёте по длинному ряду. store здесь уже длинный, sources: чьи данные взял расчёт. */
+export async function longNotes(store: Store, r: Recipe, sources: SourceId[]): Promise<Note[]> {
   const out: Note[] = [];
   const years = yearsIn(r);
   const list = whoIn(r);
@@ -217,13 +224,22 @@ export async function longNotes(store: Store, r: Recipe): Promise<Note[]> {
       text: `${and(part.map((i) => `${countryLabel(i)} (по ${INSIDE[i][1]} год внутри ${countryLabel(INSIDE[i][0], 'g')})`))}. Отдельных данных за эти годы нет.`,
       swap: better(years, part.flatMap((i) => span.filter((y) => inside(i, y)))),
     });
-  const gone = list.filter((iso) => span.some((y) => absent(iso, y)));
-  if (gone.length)
+  out.push(...absentNote(list, years));
+  // Торговля в эти годы общая, а ВВП и население Всемирный банк даёт по одной стране
+  const hosts = Object.entries(HOSTS).filter(([iso, h]) => list.includes(iso) && years[0] <= h.to);
+  if (hosts.length)
     out.push({
-      level: 'info',
-      title: 'За часть лет данных нет совсем',
-      text: `${and(gone.map((i) => `${countryLabel(i)} (${ABSENT[i].filter(([a, b]) => a <= years[1] && b >= years[0]).map(([a, b]) => (b === 9999 ? `с ${a} года` : `по ${b} год`)).join(' и ')})`))}: в BACI за эти годы нет ни одной записи. Это пропуск, а не ноль.`,
-      swap: better(years, gone.flatMap((i) => span.filter((y) => absent(i, y)))),
+      level: sources.includes('wb') ? 'warn' : 'info',
+      title: 'Торговля этих стран раньше считалась вместе с соседями',
+      text: `${hosts.map(([iso, h]) => `${countryLabel(iso)} по ${h.to} год это ${h.what}`).join('; ')}. ВВП, население и другие числа Всемирного банка относятся только к самой стране, поэтому отношение торговли к ним за эти годы завышено.`,
+      swap: better(years, hosts.flatMap(([, h]) => span.filter((y) => y <= h.to))),
+    });
+  const wide = goodsIn(r).filter((g) => WIDER().has(g));
+  if (wide.length)
+    out.push({
+      level: 'warn',
+      title: 'У этих кодов в 1992 году был другой состав',
+      text: `${and(wide.slice(0, 4))}: в новых редакциях справочника позицию разделили иначе. В длинном ряду под старым кодом идут и товары, которые теперь считаются отдельно: например, литий-ионные аккумуляторы входят в 850780. Название товара из шести знаков в списке относится к кодам 2012 года.`,
     });
   out.push({
     level: 'info',

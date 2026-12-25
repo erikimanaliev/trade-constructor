@@ -1,6 +1,10 @@
 /** Код, который повторяет прогноз и его проверку вне сайта. В таблице CSV лежит один ряд по месяцам. */
-export function forecastCode({ y, hold, seasonal }: { y: string; hold: number; seasonal: boolean }): { py: string; r: string; stata: string } {
+export function forecastCode({ y, hold, seasonal, ln, div, unit }: { y: string; hold: number; seasonal: boolean; ln: boolean; div: number; unit: string }): { py: string; r: string; stata: string } {
   const text = (l: string[]) => `${l.join('\n')}\n`;
+  /** Как на сайте: логарифм возвращается экспонентой, большие суммы делятся на тысячи, миллионы или миллиарды */
+  const back = (v: string, exp = 'exp') => `${ln ? `${exp}(${v})` : v}${div === 1 ? '' : ` / ${div}`}`;
+  const plain = `Прогноз в единицах сайта${unit ? `, ${unit}` : ''}${ln ? '. Расчёт шёл в логарифмах, после экспоненты это медиана' : ''}`;
+  const errors = ln ? 'в логарифмах, 0,05 это примерно 5 %' : 'в единицах ряда из таблицы';
   const s = seasonal ? '(0, 1, 1, 12)' : '(0, 0, 0, 0)';
   return {
     py: text([
@@ -29,9 +33,11 @@ export function forecastCode({ y, hold, seasonal }: { y: string; hold: number; s
       '',
       'p, f = forecast(y)',
       'print("параметры", p)',
-      'print(pd.DataFrame(np.column_stack([f.predicted_mean, f.conf_int(alpha=0.05)]), columns=["mean", "lo95", "hi95"]))',
+      `# ${plain}`,
+      `print(pd.DataFrame(${back('np.column_stack([f.predicted_mean, f.conf_int(alpha=0.05)])', 'np.exp')}, columns=["mean", "lo95", "hi95"]))`,
       '',
       'n = len(y)',
+      `# Ошибки проверки ${errors}`,
       'e = {h: [] for h in STEPS}  # модель, последний месяц, год назад',
       'for o in range(n - HOLD - 11, n):',
       '    m = forecast(y[:o])[1].predicted_mean',
@@ -65,9 +71,12 @@ export function forecastCode({ y, hold, seasonal }: { y: string; hold: number; s
       `model <- function(y) Arima(y, order = c(0, 1, 1)${seasonal ? ', seasonal = c(0, 1, 1)' : ''}, method = "ML")`,
       'm <- model(y)',
       'print(m)',
-      'print(forecast(m, h = 12))',
+      'f <- forecast(m, h = 12, level = 95)',
+      `# ${plain}`,
+      `print(${back('cbind(mean = f$mean, lo95 = f$lower[, 1], hi95 = f$upper[, 1])')})`,
       '',
       'n <- length(y); v <- as.numeric(y)',
+      `# Ошибки проверки ${errors}`,
       'e <- list() # ошибки: модель, последний месяц, год назад',
       'for (o in (n - hold - 11):(n - 1)) {',
       '  f <- as.numeric(forecast(model(ts(v[1:o], start = start(y), frequency = 12)), h = 12)$mean)',
@@ -93,6 +102,7 @@ export function forecastCode({ y, hold, seasonal }: { y: string; hold: number; s
       `arima ${y}, arima(0,1,1)${seasonal ? ' sarima(0,1,1,12)' : ''} noconstant`,
       'tsappend, add(12)',
       'predict f, y dynamic(tm(`=string(t[_N-11], "%tm")\'))',
+      ...(ln || div !== 1 ? [`* ${plain}`, `replace f = ${back('f')}`] : []),
       'list month t f in -12/L',
     ]),
   };

@@ -2,7 +2,7 @@ import { chiTail } from './dist';
 import {
   checkAll, cholesky, type Crit, fromRows, inverse, leastSquares, logDet, type Matrix, multiply, ols, SeriesError, symEigen, tooShort, transpose, trend as line, zeros, ones,
 } from './matrix';
-import { lag, wholeLags } from './series';
+import { alive, lag, wholeLags } from './series';
 import { adf, diff, type LagRule, mackinnonCrit, mackinnonP, type Trend, trendColumns } from './unitroot';
 
 /**
@@ -120,7 +120,7 @@ function reduce(series: ArrayLike<number>[], { det = 'const', lags = 1, exog = [
   const short = [
     ...past,
     ...(det === 'const' || det === 'rtrend' || det === 'trend' ? [ones(n)] : []),
-    ...exog.map((c) => Float64Array.from(c).slice(from)),
+    ...alive(exog, from),
     ...(det === 'trend' ? [line(n, from + 1)] : []),
   ];
   const level = [...ys.map((y) => lag(y, 1, from)), ...(det === 'rconst' ? [ones(n)] : det === 'rtrend' ? [line(n, from)] : [])];
