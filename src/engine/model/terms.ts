@@ -30,7 +30,14 @@ export function termCode(data: DataKind, t: Term): string {
   if (t.d) s = `d_${s}`;
   if (t.lag) s = `l${t.lag}_${s}`;
   if (t.by) s = `${s}_x_${termCode(data, t.by)}`;
-  return s;
+  return s.length > 32 ? `${s.slice(0, 27)}_${short(s)}` : s;
+}
+
+/** Stata не принимает имён длиннее 32 знаков: хвост заменяется четырьмя знаками, которые зависят от полного имени */
+function short(s: string): string {
+  let h = 7;
+  for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 1679616;
+  return h.toString(36).padStart(4, '0');
 }
 
 /** Все простые переменные, которые нужны, чтобы посчитать эту. */

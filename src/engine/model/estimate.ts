@@ -199,6 +199,13 @@ function turns(f: Frame, d: Design, out: FitOut, col: ModelColumn): Map<string, 
   return res;
 }
 
+/** Более давние прошлые значения того же показателя в динамической панели */
+const olderLags = (m: Fitted, out: FitOut) =>
+  out.names.flatMap((name, k) => {
+    const t = m.d.terms.get(name);
+    return t && name !== m.gmm!.past && (t.lag ?? 0) > 1 && sameTerm({ ...t, lag: 0 }, { ...m.col.y, lag: 0 }) ? [{ lag: t.lag!, beta: out.beta[k], se: out.se[k] }] : [];
+  });
+
 export function toColumn(f: Frame, m: Fitted, names: Record<string, string>): FitColumn {
   const { d, out, col } = m;
   // Первые разности читаются как изменения, даже если переменные выбраны в уровнях
@@ -221,7 +228,7 @@ export function toColumn(f: Frame, m: Fitted, names: Record<string, string>): Fi
     if (!t) return [{ ...base, label: 'Константа' }];
     const turn = m.turns.get(name);
     const squared = turn ? { linear: false, turn: turnText(turn, out.p[k], f, t.v), ends: turn.ends } : linear.has(name) ? { linear: true } : undefined;
-    return [{ ...base, label: d.labels.get(name)!, say: (m.gmm?.past === name ? sayPast({ ...base, label: '' }) : m.quant ? sayQuantile(ctx, t, { beta: out.beta[k], p: out.p[k] }, m.quant.tau) : partner(t) && out.p[k] < 0.1 ? `Читается вместе с произведением: это влияние только при «${low(termLabel(f.kind, partner(t)!, names))}» = 0, а при других значениях оно другое.` : col.method === 'fd' && (t.d || col.y.d) ? `Коэффициент ${sig(out.beta[k])} (${pText(out.p[k])}) связывает изменения изменений: переменная уже взята как изменение, а метод вычитает прошлый год ещё раз.` : sayCoef(ctx, step(t), { beta: out.beta[k], p: out.p[k] }, squared)) || undefined }];
+    return [{ ...base, label: d.labels.get(name)!, say: (m.gmm?.past === name ? sayPast({ ...base, label: '' }, olderLags(m, out)) : m.quant ? sayQuantile(ctx, t, { beta: out.beta[k], p: out.p[k] }, m.quant.tau) : partner(t) && out.p[k] < 0.1 ? `Читается вместе с произведением: это влияние только при «${low(termLabel(f.kind, partner(t)!, names))}» = 0, а при других значениях оно другое.` : col.method === 'fd' && (t.d || col.y.d) ? `Коэффициент ${sig(out.beta[k])} (${pText(out.p[k])}) связывает изменения изменений: переменная уже взята как изменение, а метод вычитает прошлый год ещё раз.` : sayCoef(ctx, step(t), { beta: out.beta[k], p: out.p[k] }, squared)) || undefined }];
   });
   const stats: { label: string; value: string }[] = [{ label: 'Наблюдений', value: fmt(out.n, 0) }];
   const add = (label: string, value: string | undefined) => value !== undefined && stats.push({ label, value });

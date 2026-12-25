@@ -5,7 +5,7 @@ import type { FeKey, ModelSpec, Term } from '../recipe';
 import { DEPTH } from './dynamic';
 import { FE_NAME, SE_NAME, tauOf, type Fitted } from './estimate';
 import type { Frame } from './frame';
-import { low, termLabel } from './terms';
+import { low, sameTerm, termLabel } from './terms';
 import type { DataKind } from './types';
 import { variable } from './vars';
 
@@ -19,7 +19,7 @@ export function symbol(kind: DataKind, t: Term, single: boolean): F {
   const [base, full] = v.sym ?? [(v.code ?? v.id).replace(/_/g, '').toUpperCase(), INDEX[kind]];
   // год в индексе не нужен, если он один
   const idx = single ? full.replace('t', '') : full;
-  const lagged = t.lag && idx.includes('t') ? row(...(idx.length > 1 ? [id(idx.replace('t', '')), op(',')] : []), id('t'), op('−'), num(String(t.lag))) : id(idx);
+  const lagged = t.lag && full.includes('t') ? row(...(full.length > 1 ? [id(full.replace('t', '')), op(',')] : []), id('t'), op('−'), num(String(t.lag))) : id(idx);
   let f: F = idx ? sub(id(base), lagged) : id(base);
   if (t.ln) f = row(op('ln'), f);
   if (t.sq) f = sup(paren(f), num('2'));
@@ -30,11 +30,14 @@ export function symbol(kind: DataKind, t: Term, single: boolean): F {
 
 const EFFECT: Record<FeKey, [string, string]> = { i: ['π', 'i'], j: ['χ', 'j'], t: ['λ', 't'], c: ['α', 'i'], it: ['π', 'it'], jt: ['χ', 'jt'], ij: ['μ', 'ij'] };
 
+/** Переменные в том виде, в каком они вошли в оценку: без повторов и без убранных */
+const regressors = (m: Fitted) => m.col.x.filter((t, k, a) => t.v !== 'season' && !sameTerm(t, m.col.y) && a.findIndex((u) => sameTerm(u, t)) === k && !dropped(m, t));
+
 export function equation(f: Frame, m: Fitted): F {
   const single = f.kind === 'pairs' && f.span[0] === f.span[1];
   const idx = single ? 'ij' : INDEX[f.kind];
   const plus = (a: F[]) => a.flatMap((x, k) => (k ? [op('+'), x] : [x]));
-  const xs = m.col.x.filter((t) => t.v !== 'season' && !dropped(m, t));
+  const xs = regressors(m);
   const { method } = m.col;
   if (method === 'be' || method === 'fd') {
     // Уравнение для средних по стране или для изменений к прошлому году
@@ -70,7 +73,7 @@ function firstStep(f: Frame, m: Fitted): F[] {
   const single = f.kind === 'pairs' && f.span[0] === f.span[1];
   const idx = single ? 'ij' : INDEX[f.kind];
   const swapped = (m.out.first ?? []).map((x) => m.d.terms.get(x.name)!);
-  const others = m.col.x.filter((t) => t.v !== 'season' && !dropped(m, t) && !swapped.includes(t));
+  const others = regressors(m).filter((t) => !swapped.some((s) => sameTerm(s, t)));
   const right = [...m.d.z.map((z) => m.d.terms.get(z.name)!), ...others].map((t, k) => row(sub(id('δ'), num(String(k + 1))), symbol(f.kind, t, single)));
   if (!m.fe.length) right.unshift(sub(id('δ'), num('0')));
   if (m.col.x.some((t) => t.v === 'season')) right.push(sub(id('θ'), id('m')));
@@ -79,7 +82,7 @@ function firstStep(f: Frame, m: Fitted): F[] {
   return swapped.map((t) => eq(symbol(f.kind, t, single), row(...right.flatMap((x, k) => (k ? [op('+'), x] : [x])))));
 }
 
-const dropped = (m: Fitted, t: Term) => m.out.dropped.some((n) => m.d.terms.get(n) === t);
+const dropped = (m: Fitted, t: Term) => m.out.dropped.some((n) => m.d.terms.has(n) && sameTerm(m.d.terms.get(n)!, t));
 
 export function describe(f: Frame, spec: ModelSpec, fits: Fitted[], names: Record<string, string>): MethodText {
   const seen = new Set<string>();
@@ -106,8 +109,9 @@ export function describe(f: Frame, spec: ModelSpec, fits: Fitted[], names: Recor
   const effects = [...new Set(fits.flatMap((m) => m.fe))];
   for (const k of effects) where.set(`${EFFECT[k][0]}_${EFFECT[k][1]}`, `фиксированный эффект: ${FE_NAME[f.kind][k]}`);
   if (f.kind === 'pairs') where.set(single ? 'i, j' : 'i, j, t', single ? 'экспортёр и импортёр' : 'экспортёр, импортёр и год');
-  else if (f.kind === 'panel') where.set('i, t', 'страна и год');
-  else where.set('t', 'месяц');
+  if (single && fits.some((m) => [m.col.y, ...m.col.x].some((t) => t.lag))) where.set('t', `${f.span[0]} год`);
+  if (f.kind === 'panel') where.set('i, t', 'страна и год');
+  if (f.kind === 'series') where.set('t', 'месяц');
   if (fits.some((m) => m.col.method === 'gmm')) where.set('α_i', 'постоянное отличие страны, оно исчезает в разностях');
   if (fits.some((m) => m.col.method === 'qr')) where.set('Q', 'условный квантиль: ниже этого уровня лежит указанная доля наблюдений с такими же переменными');
   if (fits.some((m) => m.col.method === 're')) where.set(f.kind === 'pairs' ? 'u_ij' : 'u_i', `случайный эффект: постоянное отличие ${f.kind === 'pairs' ? 'пары' : 'страны'}, не связанное с переменными`);
@@ -143,7 +147,7 @@ function literature(f: Frame, fits: Fitted[]): string[] {
 
 const HOW: Record<string, string> = {
   ols: 'Метод наименьших квадратов подбирает коэффициенты так, чтобы сумма квадратов отклонений была наименьшей.',
-  ppml: 'PPML (псевдомаксимальное правдоподобие Пуассона) оценивает модель в исходных долларах, поэтому нулевая торговля остаётся в расчёте, а разный разброс у крупных и мелких наблюдений не смещает коэффициенты.',
+  ppml: 'PPML (псевдомаксимальное правдоподобие Пуассона) оценивает саму величину, а не её логарифм, поэтому нули остаются в расчёте, а разный разброс у крупных и мелких наблюдений не смещает коэффициенты.',
   iv: 'Двухшаговый МНК: сначала переменную, которая сама зависит от результата, предсказывают инструментами, потом в модель ставят предсказание.',
   re: 'Модель со случайными эффектами считает постоянные отличия стран или пар случайными и не связанными с переменными. Из каждого числа вычитается доля θ среднего по стране, поэтому работают и изменения во времени, и различия между странами. θ получена по методу Свами и Ароры. Если у стран разное число лет, пакет plm в R берёт другую формулу для разброса, поэтому его числа немного отличаются. Сайт считает как xtreg в Stata и linearmodels в Python.',
   be: 'Модель «между странами» сравнивает средние за все годы, а изменения во времени не использует. Каждая страна или пара это одно наблюдение с одинаковым весом.',
@@ -151,6 +155,15 @@ const HOW: Record<string, string> = {
   gmm: 'Динамическая панель: справа стоит прошлое значение самого показателя. Постоянные отличия стран исчезают в разностях соседних лет, а прошлое значение заменяют инструменты: уровни показателя двухлетней и большей давности (Ареллано и Бонд). Системный вариант добавляет уравнение в уровнях, где инструментами служат прошлые изменения (Бланделл и Бонд). Расчёт в два шага.',
   qr: 'Квантильная регрессия описывает не среднее, а выбранный уровень показателя при данных значениях переменных: квантиль 0,5 это медиана, 0,1 уровень, ниже которого лежит десятая часть наблюдений. Псевдо-R² по Кенкеру и Мачадо сравнивает модель с одной константой.',
 };
+
+/** Как посчитаны стандартные ошибки одного столбца */
+function errorsOf(f: Frame, m: Fitted): string {
+  const { se: s, lags } = m.col;
+  if (s === 'cluster') return `Стандартные ошибки сгруппированы (${and(m.cluster.map((k) => FE_NAME[f.kind][k]!))}): внутри группы ошибки могут быть связаны между собой как угодно. Поправка на малое число групп как в fixest и pyfixest.`;
+  if (s === 'hac') return `Стандартные ошибки Ньюи-Веста, окно ${lags ?? 'по правилу 4(T/100)^(2/9)'}. ${lags === 0 ? 'При нулевом окне учитывается только разный разброс, а связь соседних месяцев нет: это то же, что ошибки HC1.' : 'Учитывают разный разброс и связь соседних месяцев. Если в рядах есть пропуски, соседними считаются соседние наблюдения, а не календарные месяцы.'}`;
+  if (s === 'dk') return `Стандартные ошибки Дрисколла-Края, окно ${lags ?? 'по правилу 4(T/100)^(2/9)'}: учитывают общие для всех стран потрясения${lags === 0 ? '' : ' и связь соседних лет. Соседними считаются годы, которые есть в выборке, даже если между ними пропуск'}. Значимость берётся по распределению Стьюдента с n − k степенями свободы, как в пакете linearmodels. Некоторые программы берут число лет минус один, и тогда p немного другое.`;
+  return `Стандартные ошибки ${SE_NAME[s]}.`;
+}
 
 function steps(f: Frame, spec: ModelSpec, fits: Fitted[], names: Record<string, string>): string[] {
   const out: string[] = [];
@@ -181,19 +194,20 @@ function steps(f: Frame, spec: ModelSpec, fits: Fitted[], names: Record<string, 
   const effects = [...new Set(fits.flatMap((m) => m.fe))];
   if (effects.length)
     out.push(
-      `Фиксированные эффекты (${and(effects.map((k) => FE_NAME[f.kind][k]!))}) убирают всё, что у этой группы постоянно, даже если мы этого не измеряем. Они вычитаются из переменных перед оценкой, результат такой же, как с отдельной переменной на каждую группу.`,
+      `Фиксированные эффекты (${and(effects.map((k) => FE_NAME[f.kind][k]!))}) убирают всё, что у этой группы постоянно, даже если мы этого не измеряем. ${fits.every((m) => !m.fe.length || !['ppml', 'qr'].includes(m.col.method)) ? 'Они вычитаются из переменных перед оценкой, результат такой же, как с отдельной переменной на каждую группу.' : fits.some((m) => m.fe.length && m.col.method === 'qr') ? 'В квантильной регрессии у каждой группы своя переменная: просто вычесть средние здесь нельзя.' : 'В PPML они оцениваются вместе с коэффициентами, шаг за шагом: один раз вычесть средние здесь нельзя.'}`,
     );
   if (fits.some((m) => m.col.method === 're'))
     out.push('Тест Хаусмана сравнивает случайные эффекты с фиксированными. Обычный вариант верен при независимых ошибках с одним разбросом. Устойчивый добавляет в модель средние переменных по стране или паре и проверяет, что они лишние, с ошибками, сгруппированными по стране или паре.');
   if (fits.some((m) => m.gmm)) out.push('Стандартные ошибки динамической панели сгруппированы по странам и исправлены по Виндмейеру: без этой поправки двухшаговый расчёт показывает их слишком маленькими. Значимость берётся по нормальному распределению.');
   if (fits.some((m) => m.quant)) out.push(`Стандартные ошибки квантильной регрессии: плотность ошибок около нуля оценена гауссовым ядром с окном Холла и Шизера${fits.some((m) => m.quant && m.col.se === 'cluster') ? ', вклады наблюдений сложены по группам (Паренте и Сантос Силва)' : ''}. Равенство коэффициентов на двух квантилях проверяет тест Вальда с общей ковариацией обеих оценок.`);
-  for (const s of new Set(fits.filter((m) => !m.gmm && !(m.quant && m.col.se !== 'cluster')).map((m) => m.col.se))) {
-    const m = fits.find((x) => x.col.se === s)!;
-    if (s === 'cluster') out.push(`Стандартные ошибки сгруппированы (${and(m.cluster.map((k) => FE_NAME[f.kind][k]!))}): внутри группы ошибки могут быть связаны между собой как угодно. Поправка на малое число групп как в fixest и pyfixest.`);
-    else if (s === 'hac') out.push(`Стандартные ошибки Ньюи-Веста: учитывают разный разброс и связь соседних месяцев, окно ${m.col.lags ?? 'по правилу 4(T/100)^(2/9)'}.`);
-    else if (s === 'dk') out.push('Стандартные ошибки Дрисколла-Края: учитывают общие для всех стран потрясения и связь соседних лет. Значимость берётся по распределению Стьюдента с n − k степенями свободы, как в пакете linearmodels. Некоторые программы берут число лет минус один, и тогда p немного другое.');
-    else out.push(`Стандартные ошибки ${SE_NAME[s]}.`);
-  }
+  // Одинаковые ошибки описываем один раз, а если у столбцов они разные, называем столбцы
+  const kinds = new Map<string, number[]>();
+  fits.forEach((m, k) => {
+    if (m.gmm || (m.quant && m.col.se !== 'cluster')) return;
+    const text = errorsOf(f, m);
+    kinds.set(text, [...(kinds.get(text) ?? []), k + 1]);
+  });
+  for (const [text, list] of kinds) out.push(kinds.size > 1 ? `${list.length > 1 ? 'Столбцы' : 'Столбец'} ${and(list.map(String))}. ${text}` : text);
   if (fits.some((m) => m.turns.size > 0 && !m.quant)) out.push('Форму U или перевёрнутую U проверяет тест Линда и Мелума: наклон у нижнего и у верхнего края данных должен значимо отличаться от нуля и иметь разные знаки.');
   const lost = fits.map((m) => m.d.lost.reduce((s, l) => s + l.n, 0) + f.lost.reduce((s, l) => s + l.n, 0));
   if (Math.max(...lost) > 0) out.push(`Из-за пропусков, нулей под логарифмом и отбора в столбцы не вошло ${and(fits.map((_, k) => fmt(lost[k], 0)))} строк.`);

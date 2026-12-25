@@ -1,6 +1,6 @@
 import type { ColumnsResult, ModelResult } from '../outcome';
 import type { ModelSpec } from '../recipe';
-import { and, money } from '../format';
+import { and, money, NBSP } from '../format';
 import { BY_ISO, countryLabel, expandCountries, FOCUS } from '../refs';
 import { USD } from '../unit';
 import type { Fitted } from './estimate';
@@ -81,6 +81,6 @@ export function shortfall(f: Frame, spec: ModelSpec, t: ColumnsResult | undefine
     const gap = t.y[i * t.cols.length + 2];
     return gap < 0 && t.y[i * t.cols.length + 3] < 0.9 ? [`${r.country === me ? `экспорту ${countryLabel(r.item!, 'to')}` : `импорту из ${countryLabel(r.country!, 'g')}`} (${money(-gap, 'usd')})`] : [];
   });
-  if (!low.length) return [`${countryLabel(me)}: ни с одним крупным партнёром торговля не ниже модели.`];
+  if (!low.length) return [`${countryLabel(me)}: ни с одним крупным партнёром торговля не отстаёт от модели больше чем на 10${NBSP}%.`];
   return [`Больше всего до уровня модели в ${f.span[1]} году не хватало ${and(low.slice(0, 3))}.`];
 }

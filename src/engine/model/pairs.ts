@@ -28,6 +28,9 @@ export const isoSet = (list?: string[]): Set<string> | null => {
 const UNKNOWN_TIES = new Set(['ASM', 'BES', 'CUW', 'GUM', 'IOT', 'LIE', 'MCO', 'MYT', 'SXM', 'VAT']);
 const TIES = new Set(['lang', 'lang9', 'comcol']);
 
+/** У этих пар CEPII оставляет поле об общем колонизаторе пустым, а в подготовленном файле там ноль */
+const UNKNOWN_SIBLINGS = new Set(['CHN-HKG', 'HKG-CHN', 'CHN-TWN', 'TWN-CHN', 'ISR-PSE', 'PSE-ISR']);
+
 /** Последний год, за который CEPII сообщает о соглашениях */
 export const FTA_LAST = 2021;
 const FTA_FIRST = 1995;
@@ -159,6 +162,7 @@ export async function loadPairs(store: Store, spec: ModelSpec, need: Set<string>
   const pairCol = (name: string) => {
     const c = P[name] as ArrayLike<number | null> | undefined;
     if (!c) throw new NotAvailable(`В файле гравитационных данных нет столбца ${name}`);
+    if (name === 'sibling') return each((r) => (UNKNOWN_SIBLINGS.has(`${isos[I[r]]}-${isos[J[r]]}`) ? NaN : (c[U[r]] ?? NaN)));
     if (!TIES.has(name)) return each((r) => c[U[r]] ?? NaN);
     return each((r) => (UNKNOWN_TIES.has(isos[I[r]]) || UNKNOWN_TIES.has(isos[J[r]]) ? NaN : (c[U[r]] ?? NaN)));
   };
@@ -254,7 +258,7 @@ export async function loadPairs(store: Store, spec: ModelSpec, need: Set<string>
   };
 
   /** Страны, которые важны для вопроса: о них говорим, если они молчали */
-  const key = [...new Set([from, to, ef, et].flatMap((x) => (x && x.size <= 30 ? [...x] : [])).concat(FOCUS))].filter((iso) => isos.includes(iso));
+  const key = [...new Set([from, to, ef, et].flatMap((x) => (x && x.size <= 30 ? [...x] : [])).concat(FOCUS))].filter((iso) => isos.includes(iso) && (!from || !to || from.has(iso) || to.has(iso)));
   const span = Array.from({ length: last - first + 1 }, (_, t) => first + t);
   const silent = key.map((iso) => ({ iso, list: silentYears(reporting, iso, span) })).filter((x) => x.list.length);
 
