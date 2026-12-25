@@ -7,7 +7,7 @@
 </picture>
 </a>
 
-<a href="https://erikimanaliev.github.io/trade-constructor/?lang=en"><img src=".github/assets/open-en.svg" height="82" alt="Open the site"></a>
+<a href="https://erikimanaliev.github.io/trade-constructor/?lang=en"><img src=".github/assets/button-en.svg" height="82" alt="Open the site"></a>
 
 [Русский](README.md) &nbsp;·&nbsp; **English**
 
