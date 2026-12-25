@@ -106,6 +106,7 @@
  "Банк России и цены Brent (EIA); расчёт в R, пакет urca": "Bank of Russia and Brent prices (EIA); calculated in R, urca package",
  "Тест границ ARDL, F": "ARDL bounds test, F",
  "Банк России и цены Brent (EIA); расчёт в R, прямой расчёт": "Bank of Russia and Brent prices (EIA); calculated in R directly",
+ "Банк России и цены Brent (EIA); расчёт на Python, прямой расчёт": "Bank of Russia and Brent prices (EIA); calculated in Python directly",
  "Тест Энгла-Грейнджера, t": "Engle–Granger test, t",
  "Росстат и ФТС с {0} года не публикуют подробную торговлю России, поэтому сверить российские числа по товарам и странам с российским источником нельзя.": "Rosstat and the Federal Customs Service have not published Russia's detailed trade since {0}, so Russian numbers by product and country cannot be checked against a Russian source.",
  "Торговлю России с Беларусью после {0} года: ни одна из сторон не передаёт отчёты в ООН.": "Trade between Russia and Belarus after {0}: neither side submits reports to the UN.",
