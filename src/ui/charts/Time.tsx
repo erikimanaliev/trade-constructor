@@ -71,9 +71,9 @@ function areaPath(x: number[], y: number[], b: number[]): string {
 
 const LINES = 9;
 /** В подсказку помещается девять строк. Выбранный ряд среди них всегда: иначе непонятно, что откроется по нажатию. */
-function brief<T extends { id: string }>(list: T[], near: string | null): T[] {
+function brief<T extends { id: string }>(list: T[], near: string | null, max = LINES): T[] {
   const i = list.findIndex((r) => r.id === near);
-  return i < LINES ? list.slice(0, LINES) : [...list.slice(0, LINES - 1), list[i]];
+  return i < max ? list.slice(0, max) : [...list.slice(0, max - 1), list[i]];
 }
 
 /** Ряды по времени: линии, области друг на друге и доли от целого. */
@@ -293,7 +293,7 @@ export function TimeChart({ title, axis, series, unit, kind, log, marks = NO_MAR
   const single = loud.length === 1;
   const xt = timeTicks(axis, plot.x1 - plot.x0);
   const unitText = sc.label && u.k !== 'index' ? sc.label : '';
-  const spoken = focusT === null ? '' : `${period(axis.labels[focusT], true)}: ${readout(focusT).slice(0, 6).map((r) => `${r.label} ${r.value}`).join(', ')}`;
+  const spoken = focusT === null ? '' : `${period(axis.labels[focusT], true)}: ${brief(readout(focusT), near, 6).map((r) => `${r.label} ${r.value}`).join(', ')}`;
 
   return (
     <ChartFrame title={title} say={spoken} onStep={step} onEnter={() => hover !== null && pick(hover, near ?? loud[0].id)} onLeave={() => setHover(null)}>

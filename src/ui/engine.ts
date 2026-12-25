@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DATA } from '@/config';
 import { INDICATOR } from '@/engine/catalog';
 import { connect } from '@/engine/client';
@@ -68,7 +68,10 @@ export function useOutcome(recipe: Recipe | null, delay = 0): Live {
     // key описывает рецепт полностью
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, again, delay]);
-  return { ...state, retry: () => setAgain((n) => n + 1) };
+  // Название на числа не влияет, поэтому меняется сразу, без пересчёта
+  const title = recipe && state.of && runKey(state.of) === key ? recipe.title || state.out?.auto : undefined;
+  const out = useMemo(() => (state.out && title && title !== state.out.title ? { ...state.out, title } : state.out), [state.out, title]);
+  return { ...state, out, retry: () => setAgain((n) => n + 1) };
 }
 
 /** Как получилось число в выбранной точке. */

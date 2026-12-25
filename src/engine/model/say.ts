@@ -91,6 +91,10 @@ export function sayCoef(c: SayContext, t: Term, e: Estimate, squared?: { linear:
   if (e.p >= 0.1) return `Связь не доказана: коэффициент при «${low(variable(c.data, t.v).label)}» нельзя отличить от нуля (${pText(e.p)}).`;
   const weak = e.p >= 0.05 ? ' Значимо только на уровне 10 %.' : '';
   if (squared?.linear) return `Читается вместе с квадратом этой же переменной.${weak}`;
+  if (t.sq && !squared) {
+    const v = variable(c.data, t.v);
+    return `Здесь стоит только квадрат, без самой переменной: чем больше «${low(v.label)}» по модулю, тем ${e.beta > 0 ? 'выше' : 'ниже'} ${low(c.names?.[c.y.v] ?? variable(c.data, c.y.v).label)}, и каждый следующий шаг меняет ответ сильнее. Одним числом такой эффект не выразить. Обычно вместе с квадратом ставят и саму переменную.${weak}`;
+  }
   if (squared) return `${curve(e.beta > 0, squared.ends)}${squared.turn ? ` ${squared.turn}` : ''}${weak}`;
 
   const y = c.y;

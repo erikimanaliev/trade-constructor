@@ -115,10 +115,16 @@ export function align(op: string, a: Unit, b: Unit): [number, number] {
   return [a.k === 'share' && inPercent(b) ? 100 : 1, b.k === 'share' && inPercent(a) ? 100 : 1];
 }
 
+/** Разница двух долей: на экране те же сотые, но это процентные пункты, а не проценты */
+export const SHARE_GAP: Unit = { k: 'share', label: 'п. п.' };
+const gapOf = (u: Unit) => u.k === 'share' && u.label === SHARE_GAP.label;
+
 /** Единица результата арифметического действия. ca и cb: значения частей, если это просто числа. */
 export function combine(op: string, a: Unit, b: Unit, cb?: number, ca?: number): Unit {
   const lost = bare(a) && bare(b) ? NUM : MIXED;
   if (op === '+' || op === '-') {
+    if (a.k === 'share' && b.k === 'share') return op === '-' ? (gapOf(b) && !gapOf(a) ? a : SHARE_GAP) : gapOf(a) ? b : a;
+    if (op === '-' && a.k === 'percent' && b.k === 'percent') return { k: 'pp' };
     if (same(a, b)) return a;
     if ((inPercent(a) || a.k === 'share') && (inPercent(b) || b.k === 'share')) return { k: 'percent' };
     return plain(b) ? a : plain(a) ? b : lost;

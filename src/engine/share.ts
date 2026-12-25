@@ -22,6 +22,9 @@ export function decodeRecipe(code: string): Recipe | null {
 type Any = Record<string, unknown>;
 const obj = (x: unknown): x is Any => typeof x === 'object' && x !== null && !Array.isArray(x);
 const str = (x: unknown): x is string => typeof x === 'string' && x.length < 2000;
+/** Формулу человек пишет сам, и она бывает длинной: предел такой же, как у поля ввода */
+export const EXPR_MAX = 10_000;
+const expr = (x: unknown): x is string => typeof x === 'string' && x.length <= EXPR_MAX;
 const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const strs = (x: unknown): x is string[] => Array.isArray(x) && x.length <= 300 && x.every(str);
 const maybe = (x: unknown, ok: (x: unknown) => boolean) => x === undefined || ok(x);
@@ -31,14 +34,14 @@ const oneOf = (...list: string[]) => (x: unknown) => list.includes(x as string);
 
 function block(x: unknown): x is Block {
   if (!obj(x) || !str(x.id)) return false;
-  if (x.kind === 'calc') return str(x.expr) && maybe(x.name, str);
+  if (x.kind === 'calc') return expr(x.expr) && maybe(x.name, str);
   if (x.kind === 'series') return str(x.code);
   if (x.kind === 'macro') return str(x.who) && str(x.code);
   if (x.kind === 'reported') return str(x.who) && str(x.partner) && strs(x.products) && oneOf('x', 'm')(x.flow) && oneOf('total', 'product')(x.by) && oneOf('year', 'month')(x.freq);
   return x.kind === 'trade' && str(x.who) && oneOf('x', 'm', 'turnover', 'balance')(x.flow) && [x.partners, x.exceptPartners, x.products, x.exceptProducts].every(strs) && oneOf('total', 'partner', 'product')(x.by) && [2, 4, 6].includes(x.level as number);
 }
 
-const sheet = (x: unknown): x is Sheet => obj(x) && strs(x.countries) && years(x.years) && flag(x.long) && Array.isArray(x.blocks) && x.blocks.length <= 20 && x.blocks.every(block) && str(x.expr);
+const sheet = (x: unknown): x is Sheet => obj(x) && strs(x.countries) && years(x.years) && flag(x.long) && Array.isArray(x.blocks) && x.blocks.length <= 20 && x.blocks.every(block) && expr(x.expr);
 const term = (x: unknown): x is Term => obj(x) && str(x.v) && maybe(x.lag, num) && maybe(x.by, term);
 const column = (x: unknown): x is ModelColumn =>
   obj(x) && term(x.y) && Array.isArray(x.x) && x.x.length <= 40 && x.x.every(term) && oneOf('ols', 'ppml', 'iv', 're', 'be', 'fd', 'gmm', 'qr')(x.method) && maybe(x.tau, (v) => num(v) && v > 0 && v < 1) && maybe(x.gmm, (g) => obj(g) && maybe(g.depth, (v) => num(v) && v >= 1 && v <= 10)) && strs(x.fe) && str(x.se) && maybe(x.cluster, strs) && maybe(x.lags, num) && maybe(x.instruments, (i) => Array.isArray(i) && i.every(term)) && maybe(x.endogenous, strs);

@@ -4,6 +4,8 @@ import type { Control, Indicator } from '@/engine/catalog/types';
 import { SERIES_BY_ID } from '@/engine/data/series';
 import { capital } from '@/engine/format';
 import { withYears } from '@/engine/long';
+import type { Outcome } from '@/engine/outcome';
+import { show } from '@/engine/unit';
 import type { Params, Recipe, View } from '@/engine/recipe';
 import { applySwap, type Swap } from '@/engine/swap';
 import { PRESET } from '@/presets';
@@ -22,7 +24,7 @@ import { ControlRow, controlName } from './build/Controls';
 import { FormulaSteps } from './build/FormulaSteps';
 import { useRecipe } from './build/history';
 import { ModelSteps } from './build/ModelSteps';
-import { Result } from './build/Result';
+import { firstPoint, Result } from './build/Result';
 import { ChartRows, More, Trail } from './build/Steps';
 
 const MODES = [
@@ -100,7 +102,7 @@ export function Build({ rest }: { rest: string }) {
   }, [undo, redo]);
 
   const preset = recipe.preset ? PRESET.get(recipe.preset) : undefined;
-  const number = headline(live.out, at);
+  const number = headline(live.error ? null : live.out, recipe, at);
   return (
     <main className="wrap build" data-tab={stacked ? tab : undefined}>
       <div className="bar">
@@ -205,7 +207,11 @@ function IndicatorSteps({ recipe, change, live, onView }: { recipe: IndicatorRec
 }
 
 /** Одно число для вкладки «Результат», чтобы видеть его, меняя настройки. */
-function headline(out: ReturnType<typeof useOutcome>['out'], _at: Point | null): string {
-  if (!out?.table?.rows.length) return '';
-  return out.say[0]?.match(/[−-]?\d[\d\s\u00a0]*(?:,\d+)?(?:[\s\u00a0]?%|[\s\u00a0](?:млрд|млн|трлн|тыс\.)[\s\u00a0]?[₽$])?/)?.[0].trim() ?? '';
+function headline(out: Outcome | null, recipe: Recipe, at: Point | null): string {
+  const t = out?.table;
+  if (!t) return '';
+  const cell = (p: Point | null) => (p ? t.y[t.rows.findIndex((r) => r.id === p.row) * t.axis.labels.length + t.axis.labels.indexOf(p.period)] : NaN);
+  const known = at && t.axis.labels.includes(at.period) && t.rows.some((r) => r.id === at.row) ? at : firstPoint(out, recipe);
+  const v = cell(known);
+  return Number.isFinite(v) ? show(v, t.unit) : '';
 }

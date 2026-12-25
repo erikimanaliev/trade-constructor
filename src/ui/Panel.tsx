@@ -78,6 +78,9 @@ export function Panel({ open, onClose, anchor, title, width = 340, instant, alig
       if (!el.contains(t) && !anchor.current?.contains(t)) close.current();
     };
     const move = () => put();
+    // Escape закрывает и тогда, когда фокус оказался вне листа
+    const esc = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && !el.contains(document.activeElement) && close.current();
+    document.addEventListener('keydown', esc);
     document.addEventListener('pointerdown', out, true);
     addEventListener('scroll', move, { passive: true, capture: true });
     addEventListener('resize', move);
@@ -85,6 +88,7 @@ export function Panel({ open, onClose, anchor, title, width = 340, instant, alig
     const was = root.style.overflow;
     if (phone) root.style.overflow = 'hidden';
     return () => {
+      document.removeEventListener('keydown', esc);
       document.removeEventListener('pointerdown', out, true);
       removeEventListener('scroll', move, true);
       removeEventListener('resize', move);
@@ -101,7 +105,7 @@ export function Panel({ open, onClose, anchor, title, width = 340, instant, alig
     if (e.key !== 'Tab') return;
     const list = [...box.current!.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.offsetParent);
     const [a, z] = [list[0], list[list.length - 1]];
-    if (e.shiftKey && document.activeElement === a) (e.preventDefault(), z?.focus());
+    if (e.shiftKey && (document.activeElement === a || !list.includes(document.activeElement as HTMLElement))) (e.preventDefault(), z?.focus());
     else if (!e.shiftKey && document.activeElement === z) (e.preventDefault(), a?.focus());
   };
 

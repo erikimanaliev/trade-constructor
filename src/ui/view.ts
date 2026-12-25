@@ -32,7 +32,7 @@ export function kindsOf(out: Outcome): ChartKind[] {
   if (t.axis.labels.length < 2) return ['bar', 'table'];
   let negative = false;
   for (const v of t.y) if (v < 0) negative = true;
-  const parts = t.rows.length > 1 && !negative && ADD.has(t.unit.k) && (t.dim === 'partner' || t.dim === 'product' || t.dim === 'part');
+  const parts = t.rows.length > 1 && !negative && ADD.has(t.unit.k) && !t.unit.label && (t.dim === 'partner' || t.dim === 'product' || t.dim === 'part');
   const several = new Set(t.rows.map((r) => r.country ?? '')).size > 1;
   return ['line', ...(parts && !several ? (['area', 'share'] as const) : []), 'bar', ...(t.rows.length > 1 ? (['heat'] as const) : []), 'table'];
 }
@@ -63,6 +63,9 @@ export function barsOf(c: ColumnsResult, view: View): { col: number; rows: numbe
   if (c.bar) return { col, rows: all.slice(0, top) };
   return { col, rows: all.sort((a, b) => Math.abs(val(b)) - Math.abs(val(a))).slice(0, top).sort((a, b) => val(b) - val(a)) };
 }
+
+/** Строки, которые человек отметил сам и которые ещё есть в ответе. Убрал товар из расчёта, и отметка о нём пропадает. */
+export const picked = (t: TableResult, view: View): string[] => (view.rows ?? []).filter((id) => t.rows.some((r) => r.id === id));
 
 export interface Chosen {
   /** Номера строк таблицы в порядке показа */

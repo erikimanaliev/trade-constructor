@@ -7,7 +7,7 @@ import { seriesCodes, sourceLines } from '@/export/sources';
 import { PRESET } from '@/presets';
 import type { Point } from '@/ui/charts/common';
 import { useBaci, usePossible, useReporting, useSources } from '@/ui/data';
-import { indicator, type Fault, type Live } from '@/ui/engine';
+import { indicator, runKey, type Fault, type Live } from '@/ui/engine';
 import { Explain } from '@/ui/Explain';
 import { Icon } from '@/ui/icons';
 import { MethodView } from '@/ui/MethodView';
@@ -64,7 +64,9 @@ export function Result({ recipe, live, at, onAt, onView, onBack, onSwap, swapped
   const row = out.table?.rows.find((r) => r.id === point?.row);
   const preset = recipe.preset ? PRESET.get(recipe.preset) : undefined;
   const explained = of && (of.mode === 'formula' || (of.mode === 'indicator' && !!indicator(of.id)?.sheet));
-  const notes = preset?.careful ? [{ level: 'warn' as const, title: 'Чего этот расчёт не доказывает', text: preset.careful }, ...out.notes] : out.notes;
+  // Оговорка пресета с моделью говорит о его столбцах: как только модель изменили, она уже о другом расчёте
+  const same = !!preset && (recipe.mode === 'model' ? runKey(recipe) === runKey(preset.recipe) : recipe.mode === 'indicator' && preset.recipe.mode === 'indicator' ? recipe.id === preset.recipe.id : recipe.mode === preset.recipe.mode);
+  const notes = same && preset.careful ? [{ level: 'warn' as const, title: 'Чего этот расчёт не доказывает', text: preset.careful }, ...out.notes] : out.notes;
 
   const m = out.model;
   const doubts = m?.tests.filter((t) => t.ok === false).length ?? 0;

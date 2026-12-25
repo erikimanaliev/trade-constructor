@@ -4,6 +4,7 @@ import { totals, width } from './data/grid';
 import { readMacroIndex } from './data/macro';
 import { LoadError, NotAvailable, type Store } from './data/store';
 import { capital, count, fmt, NBSP } from './format';
+import type { Node } from './lang';
 import { explain, symbolic, type Explained } from './lang/explain';
 import { runModel } from './model';
 import { EMPTY, offerOnce, sheetNotes } from './notes';
@@ -68,12 +69,12 @@ export async function runRecipe(store: Store, r: Recipe, progress?: Progress): P
 async function calculate(store: Store, r: Recipe, progress?: Progress): Promise<Done> {
   if (r.mode === 'model') {
     const o = await runModel(store, r.model, progress);
-    return { outcome: r.title ? { ...o, title: r.title } : o };
+    return { outcome: { ...o, auto: o.title, title: r.title || o.title } };
   }
-  if (r.mode === 'formula') return fromSheet(store, r.sheet, { title: r.title || `Своя формула: ${r.sheet.expr}` }, progress);
+  if (r.mode === 'formula') return fromSheet(store, r.sheet, { title: r.title || `Своя формула: ${r.sheet.expr}`, auto: `Своя формула: ${r.sheet.expr}` }, progress);
   const ind = indicatorOf(r.id);
   const p = paramsOf(ind, r.p);
-  if (ind.sheet) return fromSheet(store, { ...ind.sheet(p), ...(p.long ? { long: true } : {}) }, { title: r.title || titleOf(ind, p), ind, p }, progress);
+  if (ind.sheet) return fromSheet(store, { ...ind.sheet(p), ...(p.long ? { long: true } : {}) }, { title: r.title || titleOf(ind, p), auto: titleOf(ind, p), ind, p }, progress);
   progress?.('Загружаю данные и считаю');
   const s = await ind.compute!(store, p).catch((e: unknown) => {
     const year = yearMissing(e);
@@ -85,6 +86,7 @@ async function calculate(store: Store, r: Recipe, progress?: Progress): Promise<
   return {
     outcome: {
       title: r.title || titleOf(ind, p),
+      auto: titleOf(ind, p),
       say: said,
       notes: none && !s.notes.some((x) => x.level === 'stop') ? [EMPTY, ...s.notes] : s.notes,
       steps: { data: { text: '' }, filter: { text: '' }, calc: { text: '' }, view: { text: rowsText(s) }, ...s.steps },
@@ -125,7 +127,20 @@ const rowsText = (s: { table?: TableResult; columns?: ColumnsResult }) => {
 
 const span = ([a, b]: [number, number]) => (a === b ? String(a) : `${a}–${b}`);
 
-async function fromSheet(store: Store, sheet: Sheet, about: { title: string; ind?: Indicator; p?: Params }, progress?: Progress): Promise<Done> {
+const BACKWARD = new Set(['ЛАГ', 'РАЗНОСТЬ', 'РОСТ', 'СКОЛЬЗ', 'CAGR', 'ФИШЕР', 'ЛАСПЕЙРЕС', 'ПААШЕ', 'СОПОСТ', 'ФИЗОБЪЁМ']);
+/** Сами данные есть, а ответа нет, потому что ряд короче отрезка, на который смотрит назад «РОСТ» или «ЛАГ» */
+function startsLate(run: SheetRun): boolean {
+  let back = false;
+  const walk = (x: Node): void => {
+    if (x.t === 'call') (back ||= BACKWARD.has(x.f)), x.args.forEach(walk);
+    else if (x.t === 'bin') (walk(x.a), walk(x.b));
+    else if (x.t === 'neg' || x.t === 'pct') walk(x.a);
+  };
+  [run.root, ...Object.values(run.calc)].forEach(walk);
+  return back && run.runs.some((r) => Object.values(r.env).some((v) => v.y.some(Number.isFinite)));
+}
+
+async function fromSheet(store: Store, sheet: Sheet, about: { title: string; auto: string; ind?: Indicator; p?: Params }, progress?: Progress): Promise<Done> {
   const run = await runSheet(store, sheet, progress);
   const [notes, macro] = await Promise.all([sheetNotes(store, sheet, run), readMacroIndex(store).catch(() => undefined)]);
   const { ind, p } = about;
@@ -148,13 +163,15 @@ async function fromSheet(store: Store, sheet: Sheet, about: { title: string; ind
         refs: [],
       };
   const damage = await damageOf(store, run, sheet.years);
-  const main = ind?.say ? [] : sayTable(table, damage.broken, damage.absent);
+  const alone = table.axis.kind !== 'none' && table.y.every(Number.isNaN) && startsLate(run);
+  const main = ind?.say ? [] : alone ? [table.axis.kind === 'month' ? 'Сравнивать не с чем: для такого расчёта нужны и более ранние месяцы. Начните ряд раньше.' : 'Сравнивать не с чем: для такого расчёта нужен и более ранний год. Начните ряд раньше.'] : sayTable(table, damage.broken, damage.absent);
   const said = ind?.say?.({ table, broken: damage.broken }, p!) ?? [...main, ...(await evenOut(store, sheet, table, damage, main))];
   return {
     sheet,
     run,
     outcome: {
       title: about.title,
+      auto: about.auto,
       say: said,
       notes: [...(ind ? [...own(ind, p!, table), ...(ind.notes?.(run, p!) ?? [])] : []), ...notes],
       steps: sheetSteps(sheet, run, words),

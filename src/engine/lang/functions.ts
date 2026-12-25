@@ -217,7 +217,7 @@ export const yearHow = (word: string): 'sum' | 'mean' | null => (/^(сум|sum)/
 
 export const FUNCTIONS: Fn[] = [
   { name: 'СУММА', alias: ['SUM'], group: 'rows', sign: 'СУММА(A)', what: 'Складывает строки: всех партнёров или все товары. Несколько блоков складывает поэлементно.', min: 1, max: 9, run: pooled('СУММА', sum, tally) },
-  { name: 'ДОЛЯ', alias: ['SHARE'], group: 'rows', sign: 'ДОЛЯ(A; [B])', what: 'Доля каждой строки в сумме строк. Со вторым блоком: доля A в B.', min: 1, max: 2, run: (a) => {
+  { name: 'ДОЛЯ', alias: ['SHARE'], group: 'rows', sign: 'ДОЛЯ(A; [B])', what: 'Доля каждой строки в сумме строк. Со вторым блоком: доля A в B. Если среди строк есть отрицательные, доли бывают меньше нуля и больше 100 %.', min: 1, max: 2, run: (a) => {
     const v = table(a[0], 'ДОЛЯ');
     return zip([v, a[1] === undefined ? collapse(rows(v, 'ДОЛЯ'), tally(sum), v.unit, true) : table(a[1], 'ДОЛЯ')], (x, y) => (y === 0 ? NaN : x / y), { k: 'share' });
   } },
@@ -338,9 +338,9 @@ export const FUNCTIONS: Fn[] = [
     return v.dim === 'total' ? single(axis, rest, v.unit) : { axis, dim: v.dim, items: v.items, unit: v.unit, rest, y: Float64Array.from(v.items.flatMap((_, i) => yearly(v.y.subarray(i * w, (i + 1) * w)))) };
   } },
 
-  { name: 'HHI', alias: ['ХХИ'], group: 'conc', sign: 'HHI(A)', what: 'Индекс Херфиндаля-Хиршмана от 0 до 10 000: сумма квадратов долей в процентах.', min: 1, max: 1, run: agg('HHI', shares((s) => herfindahl(s) * 10000), { k: 'hhi' }) },
-  { name: 'HHIН', alias: ['HHIN'], group: 'conc', sign: 'HHIН(A; [n])', what: 'HHI без влияния числа строк: 0, когда все равны, 10 000, когда всё у одного.', min: 1, max: 2, run: sized('HHIН', (s, n) => (n > 1 ? ((herfindahl(s) - 1 / n) / (1 - 1 / n)) * 10000 : NaN), { k: 'hhi' }) },
-  { name: 'CR', alias: ['КК'], group: 'conc', sign: 'CR(A; 3)', what: 'Доля нескольких крупнейших строк, в процентах.', min: 2, max: 2, run: (a) => {
+  { name: 'HHI', alias: ['ХХИ'], group: 'conc', sign: 'HHI(A)', what: 'Индекс Херфиндаля-Хиршмана от 0 до 10 000: сумма квадратов долей в процентах. Доли считаются среди положительных строк: отрицательные, например отрицательное сальдо, не участвуют.', min: 1, max: 1, run: agg('HHI', shares((s) => herfindahl(s) * 10000), { k: 'hhi' }) },
+  { name: 'HHIН', alias: ['HHIN'], group: 'conc', sign: 'HHIН(A; [n])', what: 'HHI без влияния числа строк: 0, когда все равны, 10 000, когда всё у одного. Отрицательные строки не участвуют.', min: 1, max: 2, run: sized('HHIН', (s, n) => (n > 1 ? ((herfindahl(s) - 1 / n) / (1 - 1 / n)) * 10000 : NaN), { k: 'hhi' }) },
+  { name: 'CR', alias: ['КК'], group: 'conc', sign: 'CR(A; 3)', what: 'Доля нескольких крупнейших строк, в процентах. Считается среди положительных строк.', min: 2, max: 2, run: (a) => {
     const n = whole(a[1], 3, 'CR', 'число строк');
     return collapse(rows(a[0], 'CR'), shares((s) => sum([...s].sort((x, y) => y - x).slice(0, n)) * 100), { k: 'percent' }, true);
   } },

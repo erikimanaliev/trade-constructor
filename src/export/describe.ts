@@ -21,7 +21,7 @@ const UNIT: Partial<Record<Unit['k'], string>> = {
   people: 'человек',
   count: 'штук',
 };
-export const unitText = (u: Unit) => (u.k === 'money' ? MONEY[u.cur ?? 'usd'] : (u.label ?? UNIT[u.k] ?? 'без единицы измерения'));
+export const unitText = (u: Unit) => (u.k === 'money' ? MONEY[u.cur ?? 'usd'] : u.k === 'share' && u.label ? 'разность долей: 1 % в ячейке это 1 процентный пункт' : (u.label ?? UNIT[u.k] ?? 'без единицы измерения'));
 
 export const DIM: Record<Dimension, string> = { total: 'Показатель', partner: 'Партнёр', product: 'Товар', country: 'Страна', part: 'Составляющая' };
 

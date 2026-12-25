@@ -1,12 +1,13 @@
 import { useDeferredValue, useMemo, useState } from 'react';
 import type { Outcome } from '@/engine/outcome';
 import type { ChartKind, View } from '@/engine/recipe';
+import { period } from '@/engine/format';
 import { scaleOf, show } from '@/engine/unit';
 import { Icon } from '@/ui/icons';
 import { useArrows } from '@/ui/pick/List';
 import { NumberPick } from '@/ui/pick/Number';
 import { Segmented } from '@/ui/Segmented';
-import { choose, lastPeriod, topOf } from '@/ui/view';
+import { choose, picked, topOf } from '@/ui/view';
 
 const MAX = 20;
 
@@ -16,15 +17,17 @@ export function Rows({ out, view, kind, onView }: { out: Outcome; view: View; ki
   const [q, setQ] = useState('');
   const query = useDeferredValue(q).trim().toLowerCase();
   const nav = useArrows();
-  const manual = !!view.rows?.length;
+  const mine = picked(t, view);
+  const manual = mine.length > 0;
   const w = t.axis.labels.length;
-  const at = lastPeriod(t);
+  // Числа рядом со строками за тот же период, что и на графике
+  const at = choose(t, view, kind).at;
   const sc = useMemo(() => scaleOf(t.y, t.unit), [t]);
   const order = useMemo(() => {
     const v = (i: number) => (Number.isFinite(t.y[i * w + at]) ? t.y[i * w + at] : -Infinity);
     return t.rows.map((_, i) => i).sort((a, b) => v(b) - v(a));
   }, [t, w, at]);
-  const on = new Set(manual ? view.rows : choose(t, view, kind).rows.map((i) => t.rows[i].id));
+  const on = new Set(manual ? mine : choose(t, view, kind).rows.map((i) => t.rows[i].id));
   const list = query ? order.filter((i) => t.rows[i].label.toLowerCase().includes(query)) : order;
   const flip = (id: string) => {
     const next = on.has(id) ? [...on].filter((x) => x !== id) : [...on, id];
@@ -60,7 +63,8 @@ export function Rows({ out, view, kind, onView }: { out: Outcome; view: View; ki
                 <button key={r.id} type="button" role="option" data-row className="row" aria-selected={on.has(r.id)} disabled={!on.has(r.id) && on.size >= MAX} onClick={() => flip(r.id)}>
                   <span className="row-text">
                     <span>{r.label}</span>
-                    <small>{Number.isFinite(v) ? show(v, t.unit, sc) : 'нет данных'}</small>
+                    <small>{Number.isFinite(v) ? show(v, t.unit, sc) : 'нет данных'}
+                      {w > 1 && `, ${period(t.axis.labels[at])}`}</small>
                   </span>
                   <Icon name="check" className="row-check" />
                 </button>
