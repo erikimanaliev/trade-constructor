@@ -1,7 +1,7 @@
 import type { Cov, FitInput, FitOut } from './api';
 import { chiTail, fTail } from './dist';
 import { demeaned, report, residual, sample, scales, spread, squares, within, type Sample } from './fit';
-import { absorbed, apply, covariance, cross, invert, jointZero, quad, spreadOf, type Matrix, type Vec } from './regression';
+import { absorbed, apply, covariance, cross, invert, jointZero, pick, quad, spreadOf, times, type Matrix, type Vec } from './regression';
 
 /** Предсказание y по столбцам Z, для которых уже есть (Z'Z)^-1 */
 function project(y: Vec, Z: Vec[], inv: Matrix): Vec {
@@ -32,6 +32,8 @@ export function iv(input: FitInput, s: Sample = sample(input)): FitOut {
   if (outer.length < need) throw new Error(outer.length ? 'Инструментов меньше, чем переменных, которые они заменяют' : 'Инструменты полностью выражаются через другие переменные или эффекты');
 
   const { keep, inv } = invert(cross(hats, hats), scales(s.X, s.fe));
+  // Если сами переменные различимы, а их предсказания нет, коэффициентов из этих инструментов не получить
+  if (keep.length < invert(cross(X, X), scales(s.X, s.fe)).keep.length) throw new Error('Инструменты не различают переменные модели: коэффициенты по ним оценить нельзя. Возьмите другие инструменты или больше стран и лет');
   const names = keep.map((a) => s.X[a].name);
   const Xk = keep.map((a) => X[a]);
   const Hk = keep.map((a) => hats[a]);
@@ -56,19 +58,39 @@ export function iv(input: FitInput, s: Sample = sample(input)): FitOut {
   const errors = (columns: Vec[], u: Vec, bread: Matrix) => covariance({ X: columns, u, bread, fe: s.fe, rows: s.used }, input.cov, false);
   const inner = keep.filter((a) => inside(s.X[a].name));
   const first = inner.map((a) => {
-    const g = apply(ZZ, cross(Z, [X[a]]).map((r) => r[0]));
-    const c = errors(Z, residual(X[a], Z, g), ZZ);
+    // Несколько заменяемых переменных: из этой сначала убирается то, что объясняют остальные
+    const others = keep.filter((b) => b !== a);
+    let own = X[a];
+    if (inner.length > 1) {
+      const H = others.map((b) => hats[b]);
+      own = residual(own, others.map((b) => X[b]), apply(invert(cross(H, H)).inv, cross(H, [own]).map((r) => r[0])));
+    }
+    const g = apply(ZZ, cross(Z, [own]).map((r) => r[0]));
+    const c = errors(Z, residual(own, Z, g), ZZ);
     const w = jointZero(g, c.vcov, outer, c.df);
-    return { name: s.X[a].name, f: w?.stat ?? NaN, p: w?.p ?? NaN };
+    if (inner.length > 1) {
+      const q = outer.length - inner.length + 1;
+      const f = w ? (w.stat * outer.length) / q : NaN;
+      return { name: s.X[a].name, f, p: w ? fTail(f, q, c.df) : NaN };
+    }
+    const eff = input.cov.kind === 'classic' ? undefined : effective(pick(ZZ, outer), pick(c.vcov, outer), outer.map((q) => g[q]));
+    return { name: s.X[a].name, f: w?.stat ?? NaN, p: w?.p ?? NaN, ...(eff === undefined ? {} : { eff }) };
   });
   const extra = outer.length - inner.length;
   return {
     ...out,
     first,
+    tools: outer.length,
     hat: new Map(inner.map((a) => [s.X[a].name, hats[a]])),
     ...(extra > 0 ? { overid: overid(y, Xk, Z, ZZ, e, input.cov, s, extra) } : {}),
     endogeneity: exogenous(y, Xk, inner.map((a) => X[a].map((v, r) => v - hats[a][r])), errors, s),
   };
+}
+
+/** Эффективная F: π'Aπ / след(V·A), где A = (Z'Z) инструментов после вычитания остальных переменных */
+function effective(inv: Matrix, V: Matrix, g: number[]): number {
+  const A = invert(inv).inv;
+  return quad(A, g) / times(V, A).reduce((s, row, a) => s + row[a], 0);
 }
 
 /**

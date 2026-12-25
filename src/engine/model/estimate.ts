@@ -9,9 +9,9 @@ import { quantile, type QuantileOut } from '../stats/quantile';
 import { design, groupIds, type Design } from './design';
 import { dynamic, gmmStats, sayPast, type Dynamic } from './dynamic';
 import { sayQuantile } from './quantiles';
-import type { Frame } from './frame';
+import { prev, values, type Frame } from './frame';
 import { pText, sayCoef, sig, type SayContext } from './say';
-import { low } from './terms';
+import { low, sameTerm, termLabel } from './terms';
 import type { DataKind } from './types';
 import { variable } from './vars';
 
@@ -116,15 +116,15 @@ export function estimate(f: Frame, col: ModelColumn, names: Record<string, strin
       fe: fe.filter((k) => k !== 't').map((k) => ({ name: k, id: groupIds(f, d, k) })),
       cov: covOf(f, d, col),
     });
-    return { d, out, title, col, fe, cluster: clusterOf(f, col), turns: turns(d, out), panel: out };
+    return { d, out, title, col, fe, cluster: clusterOf(f, col), turns: turns(f, d, out, col), panel: out };
   }
   if (col.method === 'gmm') {
     const gmm = dynamic(f, d, col);
-    return { d, out: gmm.out, title, col, fe, cluster: clusterOf(f, col), turns: turns(d, gmm.out), gmm };
+    return { d, out: gmm.out, title, col, fe, cluster: clusterOf(f, col), turns: turns(f, d, gmm.out, col), gmm };
   }
   if (col.method === 'qr') {
     const quant = quantile({ y: d.y, x: d.x, tau: tauOf(col), fe: fe.map((k) => ({ name: k, id: groupIds(f, d, k) })), cov: covOf(f, d, col) });
-    return { d, out: quant, title, col, fe, cluster: clusterOf(f, col), turns: turns(d, quant), quant };
+    return { d, out: quant, title, col, fe, cluster: clusterOf(f, col), turns: turns(f, d, quant, col), quant };
   }
   const endog = new Set(col.endogenous ?? []);
   const out = fit({
@@ -135,7 +135,7 @@ export function estimate(f: Frame, col: ModelColumn, names: Record<string, strin
     cov: covOf(f, d, col),
     ...(col.method === 'iv' ? { endog: d.x.filter((x) => endog.has(x.name) || endog.has(d.terms.get(x.name)!.v)).map((x) => x.name), z: d.z } : {}),
   });
-  return { d, out, title, col, fe, cluster: clusterOf(f, col), turns: turns(d, out) };
+  return { d, out, title, col, fe, cluster: clusterOf(f, col), turns: turns(f, d, out, col) };
 }
 
 const at = (v: Int32Array, rows: Int32Array) => Int32Array.from(rows, (r) => v[r]);
@@ -149,12 +149,12 @@ export function vifOf(f: Frame, m: Fitted): { label: string; v: number }[] {
   };
   const X = (m.panel?.X ?? m.d.x.map((c) => ({ name: c.name, v: Float64Array.from(m.out.used, (r) => c.v[r]) }))).filter((c) => m.out.names.includes(c.name));
   if (X.filter((c) => plain(c.name)).length < 2) return [];
-  const fe = m.panel ? [] : m.fe.map((k) => ((id) => Int32Array.from(m.out.used, (r) => id[r]))(groupIds(f, m.d, k)));
+  const fe = m.panel ? (m.panel.fe ?? []) : m.fe.map((k) => ((id) => Int32Array.from(m.out.used, (r) => id[r]))(groupIds(f, m.d, k)));
   return vif(X, fe).filter((x) => plain(x.name)).map((x) => ({ label: m.d.labels.get(x.name)!, v: x.v }));
 }
 
 /** Квадрат без первой степени не читается, а вместе они дают точку, где кривая поворачивает. */
-function turns(d: Design, out: FitOut): Map<string, Turn> {
+function turns(f: Frame, d: Design, out: FitOut, col: ModelColumn): Map<string, Turn> {
   const res = new Map<string, Turn>();
   out.names.forEach((name, b) => {
     const t = d.terms.get(name);
@@ -169,14 +169,23 @@ function turns(d: Design, out: FitOut): Map<string, Turn> {
     const g2 = b1 / (2 * b2 * b2);
     const se = Math.sqrt(g1 * g1 * out.vcov[a][a] + 2 * g1 * g2 * out.vcov[a][b] + g2 * g2 * out.vcov[b][b]);
     const back = (v: number) => (t.ln ? Math.exp(v) : v);
-    const v = d.x.find((c) => c.name === linear)!.v;
+    // Поворот измеряется в уровнях переменной, поэтому и край данных ищем среди уровней, даже если в модели стоят изменения,
+    // а у метода «между» среди средних по стране
+    const means = col.method === 'be' ? (out as PanelOut).X.find((c) => c.name === linear)?.v : undefined;
+    let level: ArrayLike<number>;
+    if (means) level = means;
+    else {
+      const v = values(f, { v: t.v, ...(t.ln ? { ln: true } : {}), ...(t.lag ? { lag: t.lag } : {}) });
+      const back = t.d || col.method === 'fd' ? prev(f, 1) : undefined;
+      level = [...new Set(Array.from(out.used, (q) => d.rows[q]).flatMap((r) => (back && back[r] >= 0 ? [r, back[r]] : [r])))].map((r) => v[r]).filter(Number.isFinite);
+    }
     let below = 0;
     let low = Infinity;
     let high = -Infinity;
-    for (const r of out.used) {
-      if (v[r] < x) below++;
-      low = Math.min(low, v[r]);
-      high = Math.max(high, v[r]);
+    for (let r = 0; r < level.length; r++) {
+      if (level[r] < x) below++;
+      low = Math.min(low, level[r]);
+      high = Math.max(high, level[r]);
     }
     // наклон у края данных; у U он должен быть ниже нуля слева и выше нуля справа, у перевёрнутой наоборот
     const end = (at: number, sign: number) => {
@@ -185,7 +194,7 @@ function turns(d: Design, out: FitOut): Map<string, Turn> {
       const p = tTwoSided(slope / s, out.df) / 2;
       return slope * sign > 0 ? p : 1 - p;
     };
-    res.set(name, { linear: linear!, at: back(x), lo: back(x - 1.959963984540054 * se), hi: back(x + 1.959963984540054 * se), below: below / out.used.length, ends: [end(low, -Math.sign(b2)), end(high, Math.sign(b2))] });
+    res.set(name, { linear: linear!, at: back(x), lo: back(x - 1.959963984540054 * se), hi: back(x + 1.959963984540054 * se), below: below / level.length, ends: [end(low, -Math.sign(b2)), end(high, Math.sign(b2))] });
   });
   return res;
 }
@@ -196,6 +205,15 @@ export function toColumn(f: Frame, m: Fitted, names: Record<string, string>): Fi
   const step = (t: Term): Term => (col.method === 'fd' ? { ...t, d: true } : t);
   const ctx: SayContext = { data: f.kind, method: col.method, y: step(col.y), names };
   const linear = new Set([...m.turns.values()].map((t) => t.linear));
+  /** Переменная стоит ещё и в произведении: её собственный коэффициент это влияние только при нуле у второй */
+  const partner = (t: Term): Term | undefined => {
+    const bare = (u: Term) => ({ ...u, by: undefined });
+    for (const u of col.x) if (u.by && !t.by) {
+      if (sameTerm(bare(u), t)) return u.by;
+      if (sameTerm(u.by, t)) return bare(u);
+    }
+    return undefined;
+  };
   const coefs: Coef[] = out.names.flatMap((name, k): Coef[] => {
     const t = d.terms.get(name);
     if (t?.v.startsWith('season.') || (!t && name !== 'const')) return [];
@@ -203,7 +221,7 @@ export function toColumn(f: Frame, m: Fitted, names: Record<string, string>): Fi
     if (!t) return [{ ...base, label: 'Константа' }];
     const turn = m.turns.get(name);
     const squared = turn ? { linear: false, turn: turnText(turn, out.p[k], f, t.v), ends: turn.ends } : linear.has(name) ? { linear: true } : undefined;
-    return [{ ...base, label: d.labels.get(name)!, say: (m.gmm?.past === name ? sayPast({ ...base, label: '' }) : m.quant ? sayQuantile(ctx, t, { beta: out.beta[k], p: out.p[k] }, m.quant.tau) : sayCoef(ctx, step(t), { beta: out.beta[k], p: out.p[k] }, squared)) || undefined }];
+    return [{ ...base, label: d.labels.get(name)!, say: (m.gmm?.past === name ? sayPast({ ...base, label: '' }) : m.quant ? sayQuantile(ctx, t, { beta: out.beta[k], p: out.p[k] }, m.quant.tau) : partner(t) && out.p[k] < 0.1 ? `Читается вместе с произведением: это влияние только при «${low(termLabel(f.kind, partner(t)!, names))}» = 0, а при других значениях оно другое.` : col.method === 'fd' && (t.d || col.y.d) ? `Коэффициент ${sig(out.beta[k])} (${pText(out.p[k])}) связывает изменения изменений: переменная уже взята как изменение, а метод вычитает прошлый год ещё раз.` : sayCoef(ctx, step(t), { beta: out.beta[k], p: out.p[k] }, squared)) || undefined }];
   });
   const stats: { label: string; value: string }[] = [{ label: 'Наблюдений', value: fmt(out.n, 0) }];
   const add = (label: string, value: string | undefined) => value !== undefined && stats.push({ label, value });
@@ -226,9 +244,14 @@ export function toColumn(f: Frame, m: Fitted, names: Record<string, string>): Fi
   if (f.kind !== 'series') add('Фиксированные эффекты', m.fe.length ? m.fe.map((k) => FE_NAME[f.kind][k] ?? k).join(', ') : 'нет');
   if (d.season) add('Сезонные переменные', 'да');
   add('Стандартные ошибки', seText(f, m));
-  if (out.first?.length) for (const x of out.first) add(out.first.length > 1 ? `F первого шага: ${low(d.labels.get(x.name) ?? x.name)}` : 'F первого шага', fmt(x.f, 1));
+  const F = (v: number) => (Number.isFinite(v) ? fmt(v, v < 0.05 ? 3 : 1) : 'не определена');
+  if (out.first?.length)
+    for (const x of out.first) {
+      add(out.first.length > 1 ? `Условная F первого шага: ${low(d.labels.get(x.name) ?? x.name)}` : 'F первого шага', F(x.f));
+      if (x.eff !== undefined) add('Эффективная F', F(x.eff));
+    }
   if (col.method === 'iv') {
-    add('Инструментов', fmt(d.z.length, 0));
+    add('Инструментов', fmt(out.tools ?? d.z.length, 0));
     if (out.overid) add(`Тест ${col.se === 'classic' ? 'Саргана' : 'Хансена'}`, pText(out.overid.p));
     if (out.endogeneity) add('Тест Дарбина-Ву-Хаусмана', pText(out.endogeneity.p));
   }

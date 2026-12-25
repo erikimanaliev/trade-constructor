@@ -81,6 +81,7 @@ export function gmm(p: GmmInput): GmmOut {
     return { m, level: own.map(([, r]) => r), diff: own.flatMap(([t, r]) => (use[m.get(t - 1) ?? -1] ? [[r, m.get(t - 1)!] as const] : [])) };
   });
   const live = rows.filter((g) => (system ? g.level.length : g.diff.length));
+  if (system && !live.some((g) => g.diff.length)) throw new Error('Нет ни одной пары соседних лет без пропусков: уравнений в разностях не остаётся, и системный GMM превращается в обычный метод инструментов. Возьмите больше лет');
   if (live.length < 2) throw new Error('Нет стран с двумя соседними годами без пропусков: разности посчитать не из чего');
   const eqYears = [...new Set(live.flatMap((g) => (system ? g.level : g.diff.map((d) => d[0])).map((r) => time[r])))].sort((a, b) => a - b);
   // Базовый год: без него годовые переменные не сливаются с константой

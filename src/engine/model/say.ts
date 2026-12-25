@@ -44,6 +44,9 @@ export interface SayContext {
   names?: Record<string, string>;
 }
 
+/** Сколько процентов даёт рост переменной на 1 %. Большой коэффициент это уже не проценты: −101 значит −63 %, а не −101 % */
+const elastic = (b: number) => (Math.abs(b) < 5 ? b : (1.01 ** b - 1) * 100);
+
 /** Единица сдвига y, если y не в логарифме */
 export function inUnits(c: SayContext, v: number): string {
   const y = variable(c.data, c.y.v);
@@ -101,12 +104,20 @@ export function sayCoef(c: SayContext, t: Term, e: Estimate, squared?: { linear:
   }
   const v = variable(c.data, t.v);
   const x = subject(c, t);
+  // Коэффициент модели с логарифмом говорит о среднем геометрическом: у обычного среднего знак бывает другим
+  const mean = y.ln && c.method !== 'ppml' ? 'в среднем (геометрическом)' : 'в среднем';
+  const ago = t.lag ? ` Считается по состоянию ${t.lag}${NBSP}${t.lag === 1 ? AGO[c.data][0] : AGO[c.data][1]} назад.` : '';
+  if (v.dummy && !t.d && y.d) {
+    // Слева изменение, поэтому сдвигается темп, а не уровень
+    const pace = relative ? `${e.beta > 0 ? '+' : '−'}${sig(Math.abs(e.beta * 100))}${NBSP}лог.${NBSP}п.` : `${e.beta > 0 ? '+' : '−'}${inUnits(c, e.beta)}`;
+    return `${t.v === 'event' ? (c.names?.event ? `«${c.names.event}»` : 'Событие') : `«${v.label}»`}: изменение показателя «${Y}» ${during[c.data]} в среднем сдвигается на ${dot(pace)} Это сдвиг темпа, а не разовое изменение уровня.${ago}${weak}`;
+  }
   if (v.dummy && !t.d) {
     const effect = relative ? shiftText(e.beta) : `${moreLess(e.beta > 0)} на ${inUnits(c, e.beta)}`;
     if (t.v === 'event')
-      return `${c.names?.event ? `«${c.names.event}»` : 'Событие'}: ${Y}${c.data === 'pairs' ? ' выбранных пар' : c.data === 'panel' ? ' выбранных стран' : ''} в среднем ${effect}, чем было бы по модели без события.${weak}`;
+      return `${c.names?.event ? `«${c.names.event}»` : 'Событие'}: ${Y}${c.data === 'pairs' ? ' выбранных пар' : c.data === 'panel' ? ' выбранных стран' : ''} ${mean} ${effect}, чем было бы по модели без события.${ago}${weak}`;
     const lead = v.when ?? `Если есть «${v.label}»,`;
-    return `${lead} ${Y} в среднем ${effect} при прочих равных.${weak}`;
+    return `${lead} ${Y} ${mean} ${effect} при прочих равных.${ago}${weak}`;
   }
   const size = v.size ?? 1;
   const step = v.step ?? 'на 1';
@@ -114,13 +125,13 @@ export function sayCoef(c: SayContext, t: Term, e: Estimate, squared?: { linear:
   if (t.d || y.d) {
     const signed = (n: string, up: boolean) => `${up ? '+' : '−'}${n}`;
     const left = t.d ? `Если ${x} ${during[c.data]} растёт ${t.ln ? `на 1${NBSP}%` : step}` : `Если ${x} больше ${t.ln ? `на 1${NBSP}%` : step}`;
-    const shift = relative ? (t.ln ? e.beta : (Math.exp(e.beta * size) - 1) * 100) : t.ln ? e.beta * Math.log(1.01) : e.beta * size;
+    const shift = relative ? (t.ln ? elastic(e.beta) : (Math.exp(e.beta * size) - 1) * 100) : t.ln ? e.beta * Math.log(1.01) : e.beta * size;
     const right = relative ? `${signed(sig(Math.abs(shift)), shift > 0)}${NBSP}%` : signed(inUnits(c, shift), shift > 0);
     return `${left}, ${Y} ${y.d ? `${during[c.data]} ` : ''}в среднем меняется на ${right.replace(/\.$/, '')}.${weak}`;
   }
   if (v.id === 'trend') return `С каждым ${c.data === 'series' ? 'месяцем' : 'годом'} ${Y} в среднем ${relative ? shiftText(e.beta) : `${moreLess(e.beta > 0)} на ${inUnits(c, e.beta)}`} при прочих равных.${weak}`;
   // эластичность читается прямо по коэффициенту: 1 % к b %
-  if (relative && t.ln) return `Если ${x} больше на 1${NBSP}%, ${Y} в среднем ${moreLess(e.beta > 0)} на ${sig(Math.abs(e.beta))}${NBSP}% при прочих равных.${weak}`;
+  if (relative && t.ln) return `Если ${x} больше на 1${NBSP}%, ${Y} в среднем ${moreLess(e.beta > 0)} на ${sig(Math.abs(elastic(e.beta)))}${NBSP}% при прочих равных.${weak}`;
   if (relative) return `Если ${x} больше ${step}, ${Y} в среднем ${shiftText(e.beta * size)} при прочих равных.${weak}`;
   if (t.ln) return `Если ${x} больше на 10${NBSP}%, ${Y} в среднем ${moreLess(e.beta > 0)} на ${inUnits(c, e.beta * Math.log(1.1))} при прочих равных.${weak}`;
   return `Если ${x} больше ${step}, ${Y} в среднем ${moreLess(e.beta > 0)} на ${inUnits(c, e.beta * size)} при прочих равных.${weak}`;

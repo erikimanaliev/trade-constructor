@@ -2,7 +2,7 @@ import type { Column, FitInput, FitOut } from './api';
 import { lnGamma } from './dist';
 import { Absorber, groups, prune, type Groups } from './hdfe';
 import { iv } from './iv';
-import { absorbed, apply, covariance, cross, invert, jointZero, table, type Matrix, type Vec } from './regression';
+import { absorbed, apply, covariance, cross, invert, jointZero, positive, table, times, type Matrix, type Vec } from './regression';
 
 /** Точность вычитания эффектов: групповые средние остатка к разбросу столбца */
 const TIGHT = 1e-11;
@@ -10,8 +10,15 @@ const TIGHT = 1e-11;
 /** Регрессия по договору api.ts: МНК, PPML или 2SLS, любое число фиксированных эффектов, любая ковариация. */
 export function fit(input: FitInput): FitOut {
   const s = sample(input);
+  steady(s);
   if (input.method === 'iv') return iv(input, s);
   return input.method === 'ols' ? ols(input, s) : ppml(input, s);
+}
+
+/** Если y не меняется, ошибки и значимость не определены: на экран вышел бы шум округления. */
+export function steady(s: Sample): void {
+  if (s.level && spread(s.y) <= 1e-22 * squares(s.y)) throw new Error('Зависимая переменная у всех наблюдений одинаковая: объяснять нечего. Возьмите другую выборку или переменную');
+  if (s.fe.length && squares(demeaned(s.y, s.fe)) <= 1e-20 * squares(s.y)) throw new Error('Фиксированные эффекты полностью описывают зависимую переменную: объяснять нечего. Уберите часть эффектов');
 }
 
 /** Строки, которые остались в расчёте, и столбцы на них. */
@@ -80,7 +87,12 @@ export const spread = (x: Vec, w?: Vec): number => {
 };
 
 /** Исходный разброс столбца: по нему видно, осталось ли что-то после вычитания эффектов. */
-export const scales = (X: Column[], fe: Groups[], w?: Vec) => X.map((c) => (fe.length ? spread(c.v, w) : cross([c.v], [c.v], w)[0][0]));
+export const scales = (X: Column[], fe: Groups[], w?: Vec) =>
+  X.map((c) => {
+    const all = cross([c.v], [c.v], w)[0][0];
+    // У постоянного столбца разброс это шум округления: он не должен пройти проверку
+    return fe.length ? Math.max(spread(c.v, w), 1e-14 * all) : all;
+  });
 
 export function residual(y: Vec, X: Vec[], beta: number[]): Vec {
   const e = y.slice();
@@ -93,9 +105,8 @@ export function residual(y: Vec, X: Vec[], beta: number[]): Vec {
 export const squares = (v: Vec) => v.reduce((s, x) => s + x * x, 0);
 
 /** Столбцы за вычетом эффектов и отсев тех, что выражаются через предыдущие. */
-export function within(X: Column[], fe: Groups[]): { X: Vec[]; keep: number[]; inv: Matrix } {
+export function within(X: Column[], fe: Groups[], size = scales(X, fe)): { X: Vec[]; keep: number[]; inv: Matrix } {
   const n = X[0]?.v.length ?? 0;
-  const size = scales(X, fe);
   const all = X.map((c) => c.v.slice());
   if (fe.length) {
     const a = new Absorber(fe, n);
@@ -119,6 +130,8 @@ interface Solved {
   u: Vec;
   bread: Matrix;
   w?: Vec;
+  /** Средние, вычтенные из столбцов: первый столбец тогда константа, и в конце её надо вернуть к нулю переменных */
+  mean?: number[];
   fitted: Vec;
   resid: Vec;
   ll: number;
@@ -135,7 +148,17 @@ export function report(input: FitInput, s: Sample, m: Solved): FitOut {
   const normal = input.method === 'ppml';
   const k = m.X.length + absorbed(s.fe);
   if (n <= k) throw new Error(`Наблюдений (${n}) не больше, чем параметров (${k}): оценить ошибки нельзя`);
-  const c = covariance({ X: m.X, u: m.u, bread: m.bread, w: m.w, fe: s.fe, rows: s.used }, input.cov, normal);
+  const c = covariance({ X: m.X, u: m.u, bread: m.bread, w: m.w, fe: s.fe, rows: s.used }, input.cov, normal, true);
+  const J = m.mean && m.names.map((_, a) => m.names.map((_, b) => (a === b ? 1 : a === 0 ? -m.mean![b] : 0)));
+  if (J) {
+    c.vcov = times(times(J, c.vcov), J.map((_, a) => J.map((row) => row[a])));
+  }
+  if (input.cov.kind === 'cluster' && input.cov.by.length > 1) c.vcov = positive(c.vcov);
+  for (const part of c.solo ?? []) {
+    const own = J ? apply(J, part) : part;
+    const top = Math.max(...own.map((v, a) => (v * v) / (c.vcov[a][a] || 1)));
+    own.forEach((v, a) => (v * v) / (c.vcov[a][a] || 1) > 1e-12 * top && c.vcov.forEach((row, b) => (row[a] = c.vcov[a][b] = NaN)));
+  }
   const slopes = m.names.flatMap((name, a) => (name === CONST ? [] : [a]));
   return {
     ...table(m.names, m.beta, c),
@@ -168,10 +191,16 @@ export const gaussian = (n: number, ssr: number) => (-n / 2) * (Math.log((2 * Ma
 
 function ols(input: FitInput, s: Sample): FitOut {
   const n = s.y.length;
-  const { X, keep, inv } = within(s.X, s.fe);
+  // Без эффектов из переменных вычитаются средние. Иначе у ВВП или населения вместе с их квадратом теряется точность,
+  // и переменная, которую можно оценить, выглядит лишней
+  const mean = !s.fe.length && input.constant !== false && s.X[0]?.name === CONST ? s.X.map((c, a) => (a ? c.v.reduce((t, v) => t + v, 0) / n : 0)) : undefined;
+  const raw = mean ? s.X.map((c, a) => ({ name: c.name, v: a ? c.v.map((v) => v - mean[a]) : c.v })) : s.X;
+  const { X, keep, inv } = within(raw, s.fe, mean && scales(s.X, []).map((v, a) => (a ? Math.max(spread(s.X[a].v), 1e-14 * v) : v)));
   const y = demeaned(s.y, s.fe);
   const beta = apply(inv, cross(X, [y]).map((r) => r[0]));
   const e = residual(y, X, beta);
+  const shift = mean && keep.map((a) => mean[a]);
+  if (shift) beta[0] -= beta.reduce((t, b, a) => t + b * shift[a], 0);
   const ssr = squares(e);
   return report(input, s, {
     names: keep.map((a) => s.X[a].name),
@@ -179,6 +208,7 @@ function ols(input: FitInput, s: Sample): FitOut {
     X,
     u: e,
     bread: inv,
+    ...(shift ? { mean: shift } : {}),
     fitted: s.y.map((v, r) => v - e[r]),
     resid: e,
     ll: gaussian(n, ssr),
@@ -319,12 +349,20 @@ function correlation(a: Vec, b: Vec): number {
  * там, где торговля есть, и неотрицательна там, где её нет.
  */
 export function rectify(s: Sample): number[] {
+  for (const tol of [1e-4, 1e-5]) {
+    const found = straight(s, tol);
+    if (found) return found;
+  }
+  return [];
+}
+
+/** Одна попытка с весом положительных строк 1/tol². null, если найденная комбинация на них нулю не равна: это не разделение. */
+function straight(s: Sample, tol: number): number[] | null {
   const { y, fe } = s;
   const n = y.length;
   let zeros = 0;
   for (let r = 0; r < n; r++) if (y[r] === 0) zeros++;
   if (!zeros || (!fe.length && s.X.length < 2)) return [];
-  const tol = 1e-4;
   const heavy = (n - zeros) / tol ** 2;
   const w = y.map((v) => (v > 0 ? heavy : 1));
   const absorber = fe.length ? new Absorber(fe, n).weigh(w) : undefined;
@@ -339,7 +377,12 @@ export function rectify(s: Sample): number[] {
     absorber?.demean(d, spread(u), 1e-7);
     const e = residual(d, X, apply(inv, cross(X, [d], w).map((row) => row[0])));
     const fitted = u.map((v, r) => (y[r] > 0 || Math.abs(v - e[r]) < tol ? 0 : v - e[r]));
-    if (fitted.every((v) => v >= 0)) return [...fitted.keys()].filter((r) => fitted[r] > 0);
+    if (fitted.every((v) => v >= 0)) {
+      const top = fitted.reduce((t, v) => Math.max(t, v), 0);
+      const off = y.reduce((t, v, r) => (v > 0 ? Math.max(t, Math.abs(u[r] - e[r])) : t), 0);
+      if (off > 1e-6 * top) return null;
+      return [...fitted.keys()].filter((r) => fitted[r] > 0);
+    }
     fitted.forEach((v, r) => {
       if (y[r] === 0) u[r] = Math.max(v, 0);
     });

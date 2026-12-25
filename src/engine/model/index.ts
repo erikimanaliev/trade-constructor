@@ -20,6 +20,8 @@ import { loadPanel } from './panel';
 import { compare, process, quantileNotes } from './quantiles';
 import { hinge, hingeNote, main, sayHinge, type Hinge } from './robust';
 import { pText } from './say';
+import { fit } from '../stats/fit';
+import { jointZero } from '../stats/regression';
 import { breuschGodfrey } from '../stats/series';
 import { checkOf, lines, runCheck, spurious, type Check } from './tasks';
 import { low, parts, reach, sameTerm, termLabel } from './terms';
@@ -84,11 +86,13 @@ export async function runModel(store: Store, spec: ModelSpec, progress?: Progres
   const last = fits[fits.length - 1];
   const tests: TestResult[] = [];
   const paths: ModelResult['paths'] = [];
-  const withEvent = [...fits].reverse().find((m) => !m.panel && m.col.x.some((t) => t.v === 'event' && !t.by));
+  /** Проверка относится к одному столбцу: если их несколько, называем его */
+  const own = (m: Fitted, t: TestResult): TestResult => (fits.length > 1 ? { ...t, name: `${t.name}, столбец ${fits.indexOf(m) + 1}` } : t);
+  const withEvent = [...fits].reverse().find((m) => !m.panel && !m.gmm && m.col.x.some((t) => t.v === 'event' && !t.by));
   const study = withEvent && eventStudy(f, spec, withEvent, names);
   if (study) {
     paths.push(study.path);
-    if (study.test) tests.push(study.test);
+    if (study.test) tests.push(own(withEvent, study.test));
   }
   const held: Held[] = [];
   for (const [k, m] of fits.entries()) {
@@ -99,12 +103,13 @@ export async function runModel(store: Store, spec: ModelSpec, progress?: Progres
     }
   }
   const fake = f.kind === 'series' ? fits.map((m) => spurious(f, spec, m.col)) : [];
-  if (f.kind === 'series') tests.push(memory(last));
+  const auto = f.kind === 'series' && memory(last);
+  if (auto) tests.push(own(last, auto));
   const random = [...fits].reverse().find((m) => m.col.method === 're');
   const chosen = random && hausmanTests(f, random);
-  if (chosen) tests.push(...chosen.tests);
+  if (chosen) tests.push(...chosen.tests.map((t) => own(random!, t)));
   const gmm = [...fits].reverse().find((m) => m.gmm);
-  if (gmm) tests.push(...gmmTests(gmm));
+  if (gmm) tests.push(...gmmTests(gmm).map((t) => own(gmm, t)));
   const quantiles = compare(f, fits, cols);
   if (quantiles) tests.push(...quantiles.tests);
   if (last.quant) {
@@ -145,18 +150,36 @@ export async function runModel(store: Store, spec: ModelSpec, progress?: Progres
 }
 
 /** Осталась ли в остатках месячной модели связь с прошлым годом: от этого зависит, каким ошибкам верить */
-function memory(m: Fitted): TestResult {
+const YEAR = 12;
+function memory(m: Fitted): TestResult | null {
   const take = (v: Float64Array) => Float64Array.from(m.out.used, (r) => v[r]);
-  const x = [new Float64Array(m.out.n).fill(1), ...m.d.x.filter((c) => m.out.names.includes(c.name)).map((c) => take(c.v))];
-  const { lm, p } = breuschGodfrey(m.out.resid, x, 12);
-  const safe = m.col.se === 'hac';
+  const cols = m.d.x.filter((c) => m.out.names.includes(c.name));
+  const base = { id: 'bg', h0: 'остатки не связаны со своими значениями за прошлые 12 месяцев' };
+  let found: Pick<TestResult, 'name' | 'stat' | 'statName'> & { p: number };
+  try {
+    if (m.col.method === 'iv') {
+      // С инструментами обычная вспомогательная регрессия смешивает связь с прошлым и связь остатков с самой переменной.
+      // Поэтому прошлые остатки добавляются в ту же модель с инструментами (Godfrey, 1994)
+      const e = m.out.resid;
+      const cut = (v: Float64Array) => take(v).slice(YEAR);
+      const past = Array.from({ length: YEAR }, (_, l) => ({ name: `past_${l + 1}`, v: Float64Array.from({ length: e.length - YEAR }, (_, r) => e[r + YEAR - 1 - l]) }));
+      const again = fit({ y: cut(m.d.y), x: [...cols.map((c) => ({ name: c.name, v: cut(c.v) })), ...past], method: 'iv', endog: [...m.out.hat!.keys()], z: m.d.z.map((c) => ({ name: c.name, v: cut(c.v) })), cov: { kind: 'classic' } });
+      const w = jointZero(again.beta, again.vcov, past.map((c) => again.names.indexOf(c.name)).filter((a) => a >= 0), again.df);
+      if (!w || w.df1 < YEAR) return null;
+      found = { name: 'Автокорреляция остатков, тест Годфри для модели с инструментами', stat: w.stat, statName: `F(${w.df1}, ${fmt(w.df2, 0)})`, p: w.p };
+    } else {
+      const { lm, p } = breuschGodfrey(m.out.resid, [new Float64Array(m.out.n).fill(1), ...cols.map((c) => take(c.v))], YEAR);
+      found = { name: 'Автокорреляция остатков, тест Бройша-Годфри', stat: lm, statName: 'χ²(12)', p };
+    }
+  } catch {
+    // Месяцев слишком мало для двенадцати лагов: сама регрессия от этого хуже не становится
+    return { ...base, name: 'Автокорреляция остатков, тест Бройша-Годфри', stat: NaN, statName: 'χ²(12)', p: null, say: 'Не считается: для проверки связи с двенадцатью прошлыми месяцами наблюдений мало.', ok: null };
+  }
+  const { p } = found;
+  const safe = m.col.se === 'hac' && m.col.lags !== 0;
   return {
-    id: 'bg',
-    name: 'Автокорреляция остатков, тест Бройша-Годфри',
-    h0: 'остатки не связаны со своими значениями за прошлые 12 месяцев',
-    stat: lm,
-    statName: 'χ²(12)',
-    p,
+    ...base,
+    ...found,
     say: p >= 0.05 ? 'Связь с прошлым не обнаружена.' : safe ? 'Остатки связаны с прошлым. Ошибки Ньюи-Веста, которые здесь выбраны, это учитывают.' : 'Остатки связаны с прошлым, поэтому выбранные стандартные ошибки занижены или завышены. Возьмите ошибки Ньюи-Веста.',
     ok: p >= 0.05 ? true : safe ? null : false,
   };
@@ -222,8 +245,8 @@ function headline(cols: FitColumn[], fits: Fitted[], f: Frame, held: Held[], stu
   const c = cols[cols.length - 1];
   const out = main(f, m, c).map((x) => (x.say!.startsWith('Связь не видна') ? `«${x.label}»: ${low(x.say!)}` : x.say!));
   for (const { m: of, h } of held) if (of === m && h.breaks) out.push(sayHinge(f, m, h));
-  if (study?.test && !study.test.ok) out.push(`Расхождения были ещё до события (${pText(study.test.p!)}), поэтому весь рост событию приписывать нельзя.`);
-  if (cols.length > 1 && out.length) out.push(`Это по последнему столбцу (${c.method}${m.fe.length ? ' с эффектами' : ''}).`);
+  if (study?.test && !study.test.ok) out.push(study.against ? `Расхождения были ещё до события (${pText(study.test.p!)}), поэтому всё изменение событию приписывать нельзя.` : `Показатель менялся ещё до события (${pText(study.test.p!)}), поэтому всё изменение событию приписывать нельзя.`);
+  if (cols.length > 1 && out.length) out.push(`Это по последнему столбцу (${c.method}${m.fe.length ? ' с эффектами' : ''}${new Set(cols.map((x) => x.y)).size > 1 ? `, зависимая переменная «${c.y}»` : ''}).`);
   return out;
 }
 
@@ -231,7 +254,13 @@ function stepInfo(f: Frame, spec: ModelSpec, fits: Fitted[]): Outcome['steps'] {
   const n = fits.map((m) => m.out.n);
   const inSample = f.inside.reduce((s, v) => s + v, 0);
   const what = f.kind === 'pairs' ? 'пара стран за год' : f.kind === 'panel' ? 'страна за год' : 'месяц';
-  const lost = [...f.lost, ...[...fits].sort((a, b) => a.out.n - b.out.n)[0].d.lost];
+  const least = [...fits].sort((a, b) => a.out.n - b.out.n)[0];
+  const lost = [
+    ...f.lost,
+    ...least.d.lost,
+    ...(least.out.singletons ? [{ why: 'одни в своей группе эффектов', n: least.out.singletons }] : []),
+    ...(least.out.separated ? [{ why: 'нули, которые модель предсказывает точно', n: least.out.separated }] : []),
+  ];
   const gone: StepInfo = {
     text: lost.length
       ? `Не вошло: ${lost.slice(0, 3).map((l) => `${fmt(l.n, 0)} (${l.why})`).join(', ')}${lost.length > 3 ? ` и ещё ${fmt(lost.slice(3).reduce((s, l) => s + l.n, 0), 0)}` : ''}`

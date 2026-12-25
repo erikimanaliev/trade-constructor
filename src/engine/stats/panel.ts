@@ -28,8 +28,10 @@ export interface PanelInput {
 
 export interface PanelOut extends FitOut {
   units: number;
-  /** Переменные в том виде, в каком шла оценка: средние у be, изменения у fd. По ним считается VIF */
+  /** Переменные в том виде, в каком шла оценка: средние у be, изменения у fd, без доли среднего у re. По ним считается VIF */
   X: Column[];
+  /** Эффекты, которые вычитались из этих переменных */
+  fe?: Int32Array[];
   /** re: разброс случайного эффекта, обычной ошибки, доля эффекта в общем разбросе, наименьшая и наибольшая θ */
   re?: { su: number; se: number; rho: number; theta: [number, number] };
   /** re: квадраты корреляций предсказания с фактом внутри, между и в целом, как в Stata */
@@ -142,7 +144,7 @@ function random(p: PanelInput, g: Groups): PanelOut {
     fitted,
     resid: p.y.map((v, r) => v - fitted[r]),
     units: g.size,
-    X: p.x,
+    X: w.x.map((c) => ({ name: c.name, v: quasi(c.v, g, T, w.theta) })),
     re: { su: Math.sqrt(w.s2u), se: Math.sqrt(w.s2e), rho: w.s2u / total, theta: [Math.min(...w.theta), Math.max(...w.theta)] },
     r2s: { within: corr2(demeaned(fitted, [g]), demeaned(p.y, [g])), between: corr2(means(fitted, g, T), means(p.y, g, T)), overall: corr2(fitted, p.y) },
   };
@@ -157,7 +159,7 @@ function between(p: PanelInput, g: Groups): PanelOut {
   if (p.cov.kind === 'dk') throw new Error('Ошибки Дрисколла-Края здесь не подходят: времени в этой модели уже нет');
   const X = p.x.map((c) => ({ name: c.name, v: means(c.v, g, T) }));
   const out = fit({ y: means(p.y, g, T), x: X, method: 'ols', cov: covAt(p.cov, first) });
-  return { ...out, used: at32(first, out.used), units: g.size, X };
+  return { ...out, used: at32(first, out.used), units: g.size, X: X.map((c) => ({ name: c.name, v: Float64Array.from(out.used, (r) => c.v[r]) })) };
 }
 const at32 = (v: Int32Array, rows: Int32Array) => Int32Array.from(rows, (r) => v[r]);
 
@@ -178,7 +180,7 @@ function difference(p: PanelInput): PanelOut {
   const fe = [...(p.years ? [{ name: 't', id: at32(p.time, rows) }] : []), ...(p.fe ?? []).map((f) => ({ name: f.name, id: Int32Array.from(rows, (r) => f.id[r]) }))];
   const X = p.x.map((c) => ({ name: c.name, v: d(c.v) }));
   const out = fit({ y: d(p.y), x: X, method: 'ols', constant: false, fe, cov: covAt(p.cov, rows) });
-  return { ...out, X, used: at32(rows, out.used), units: new Set(Array.from(out.used, (r) => p.unit[rows[r]])).size };
+  return { ...out, X: X.map((c) => ({ name: c.name, v: Float64Array.from(out.used, (r) => c.v[r]) })), fe: fe.map((f) => at32(Int32Array.from(f.id), out.used)), used: at32(rows, out.used), units: new Set(Array.from(out.used, (r) => p.unit[rows[r]])).size };
 }
 
 // ---------- Тест Хаусмана ----------
