@@ -16,6 +16,8 @@ for (n in todo) {
   if (!identical(r, 'ok')) bad <- c(bad, n)
   # какие столбцы посчитаны без fixest
   own <- if (!part) seq_along(site) else { h <- grep('^# .*На сайте наблюдений', src); which(sapply(seq_along(h), function(i) !any(grepl('feols|fepois', src[h[i]:(if (i < length(h)) h[i + 1] else length(src))])))) }
+  # Системный GMM код для R честно не повторяет: в plm другие инструменты
+  h <- grep('^# .*На сайте наблюдений', src); own <- own[!sapply(own, function(i) any(grepl('^# Системный вариант в пакете plm', src[h[i]:(if (i < length(h)) h[i + 1] else length(src))])))]
   for (i in seq_along(got)) { s <- site[[own[i]]]; g <- got[[i]]; rownames(g)[rownames(g) == '(Intercept)'] <- 'const'; w <- c(0, 0, 0); miss <- c()
     for (k in s$coefs) { if (!(k$name %in% rownames(g))) { miss <- c(miss, k$name); next }; x <- g[k$name, ];
       w <- pmax(w, c(off(x$b, k$beta), off(x$se, k$se), off(x$p, k$p, FALSE))) }
