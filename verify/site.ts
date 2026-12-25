@@ -12,6 +12,7 @@ import { INDICATOR } from '../src/engine/catalog';
 import { loadFrame } from '../src/engine/model';
 import { estimate } from '../src/engine/model/estimate';
 import { eventStudy } from '../src/engine/model/event';
+import { potential } from '../src/engine/model/gravity';
 import { hausmanTests } from '../src/engine/model/hausman';
 import type { ModelSpec } from '../src/engine/recipe';
 import { runRecipe } from '../src/engine/run';
@@ -103,11 +104,13 @@ async function models() {
       writeFileSync(join(OUT, 'models', `${id}.csv`), lines.join('\n'));
       const ev: any = spec.event && !m.panel && spec.data !== 'series' ? eventStudy(f, spec, m, {}) : null;
       const hm: any = col.method === 're' ? hausmanTests(f, m) : null;
+      const gaps = ['be', 'fd', 're'].includes(col.method) ? undefined : potential(f, spec, m);
       const { names, beta, se, p, n: size, k: vars, r2, r2within, r2pseudo, first, overid, endogeneity } = out;
       res[id] = {
         data: spec.data, col: { ...col, cluster: m.cluster }, xs: d.x.map((c: any) => c.name), zs: d.z.map((c: any) => c.name), hat: out.hat ? [...out.hat.keys()] : [],
         names, beta, se, p, n: size, k: vars, df: Number.isFinite(out.df) ? out.df : 'Inf', r2, r2within, r2pseudo, first, overid, dwh: endogeneity,
         ev: ev && { years: ev.years, base: ev.base, names: ev.out.names, beta: ev.out.beta, se: ev.out.se, test: ev.test },
+        gaps: gaps && { from: gaps.rows.map((r: any) => r.country), to: gaps.rows.map((r: any) => r.item), y: gaps.y },
         hausman: hm && hm.tests.map((t: any) => ({ id: t.id, stat: t.stat, p: t.p })),
       };
     }

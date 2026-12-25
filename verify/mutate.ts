@@ -2,7 +2,7 @@
  * Проверка самой проверки. Портит формулы сайта по одной (плюс на минус, «больше» на «больше или равно», n - 1 на n)
  * и смотрит, изменилось ли после этого хоть одно число из тех, что сверяет второй расчёт. Не изменилось: такую ошибку скрипт пропустит.
  *
- *   npx tsx verify/mutate.ts [сколько ошибок, по умолчанию 200] [номер набора] [часть пути к файлу]
+ *   npx tsx verify/mutate.ts [сколько ошибок, по умолчанию 200] [номер набора] [часть пути к файлу или места через запятую: stats/iv.ts:127,calc/margins.ts:39]
  *
  * Сами исходники не трогает: работает с копиями в .verify/mutants. Отчёт: .verify/mutants.md
  */
@@ -69,7 +69,7 @@ function all(): Mutant[] {
         continue;
       }
       for (const file of files) {
-        if (!file.includes(ONLY)) continue;
+        if (!ONLY.includes(':') && !file.includes(ONLY)) continue;
         const lines = readFileSync(join(ROOT, 'src/engine', file), 'utf8').split('\n');
         let say = '';
         lines.forEach((text, line) => {
@@ -77,6 +77,7 @@ function all(): Mutant[] {
           if (say) return void (text.startsWith(`${say}}`) && (say = ''));
           const talk = /^(\s+)say\(.*\{$/.exec(text);
           if (talk) return void (say = talk[1]);
+          if (ONLY.includes(':') && !ONLY.split(',').includes(`${file}:${line + 1}`)) return;
           const formula = /\b(expr|sheet):/.test(text);
           // Комментарии, типы и строки с русским текстом чисел не считают. Формулы показателей записаны по-русски, их берём
           if (/^\s*(\/?\*|\/\/|import|export type|type |interface )/.test(text) || (/[а-яё]/i.test(text) && !formula)) return;
@@ -104,12 +105,12 @@ const tsx = join(ROOT, 'node_modules/tsx/dist/cli.mjs');
 const vitest = join(ROOT, 'node_modules/vitest/vitest.mjs');
 const METHODS = /METHODS = "([^"]+)"/.exec(readFileSync(join(ROOT, 'verify/run.py'), 'utf8'))![1].split(' ');
 
-/** Числа, которые сверяет второй расчёт, и ничего больше */
+/** Числа, которые сверяет второй расчёт, и ничего больше. Таблицы режем по столбцам: рядом с миллиардами долларов сдвиг доли иначе не заметен */
 function numbers(dir: string, name: string): any {
   const j = JSON.parse(readFileSync(join(dir, '.verify/site', name), 'utf8'));
-  if (name === 'indicators.json') return j.map((s: any) => ({ error: s.error, rows: s.rows?.map((r: any) => r.id), y: s.y }));
+  if (name === 'indicators.json') return j.map((s: any) => ({ error: s.error, rows: s.rows?.map((r: any) => r.id), y: s.cols ? s.cols.map((_: string, k: number) => s.y.filter((_: number, n: number) => n % s.cols.length === k)) : s.y }));
   if (name === 'formulas.json') return Object.values(j.answers).map((s: any) => ({ error: s.error, y: s.y }));
-  if (name.startsWith('models')) return Object.values(j).map((s: any) => ({ names: s.names, beta: s.beta, se: s.se, p: s.p, n: s.n, first: s.first, overid: s.overid, dwh: s.dwh, ev: s.ev, hausman: s.hausman }));
+  if (name.startsWith('models')) return Object.values(j).map((s: any) => ({ names: s.names, beta: s.beta, se: s.se, p: s.p, n: s.n, first: s.first, overid: s.overid, dwh: s.dwh, ev: s.ev, hausman: s.hausman, gaps: s.gaps }));
   return j;
 }
 /** Отличие крупнее того, что второй расчёт прощает из-за округления. Возвращает место, где оно нашлось */
