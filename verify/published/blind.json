@@ -1,0 +1,488 @@
+{
+"baci": "202601",
+"note": "Посчитано отдельным чатом, который не открывал сайт и код. Формулы из статей, часть по памяти",
+"items": [
+[
+"margins",
+{
+"countries": [
+"KAZ"
+],
+"years": [
+2023,
+2023
+],
+"level": 6,
+"variant": "ext"
+},
+"KAZ",
+"2023",
+0.9516761072998652,
+"Hummels, Klenow (2005): эталон — остальной мир без самой страны"
+],
+[
+"margins",
+{
+"countries": [
+"KAZ"
+],
+"years": [
+2023,
+2023
+],
+"level": 6,
+"variant": "int"
+},
+"KAZ",
+"2023",
+0.0043562022346558165,
+"Hummels, Klenow (2005): эталон — остальной мир без самой страны"
+],
+[
+"theil-parts",
+{
+"countries": [
+"KAZ"
+],
+"years": [
+2023,
+2023
+],
+"level": 6
+},
+"ext",
+"2023",
+0.27855541753221214,
+"Cadot, Carrère, Strauss-Kahn (2011)"
+],
+[
+"theil-parts",
+{
+"countries": [
+"KAZ"
+],
+"years": [
+2023,
+2023
+],
+"level": 6
+},
+"int",
+"2023",
+5.083156077228044,
+"Cadot, Carrère, Strauss-Kahn (2011)"
+],
+[
+"trade-costs",
+{
+"countries": [
+"DEU"
+],
+"years": [
+2023,
+2023
+],
+"partner": "FRA"
+},
+"DEU",
+"2023",
+0.619999818181701,
+"Novy (2013), сигма 8, внутренняя торговля — ВВП минус вывоз"
+],
+[
+"intensity",
+{
+"countries": [
+"CHN"
+],
+"years": [
+2023,
+2023
+],
+"partner": "KAZ",
+"variant": "wits"
+},
+"CHN",
+"2023",
+1.8892780002424896,
+"WITS"
+],
+[
+"intensity",
+{
+"countries": [
+"CHN"
+],
+"years": [
+2023,
+2023
+],
+"partner": "KAZ",
+"variant": "own"
+},
+"CHN",
+"2023",
+1.711523995013874,
+"Kojima, Yamazawa: мировой ввоз без самой страны"
+],
+[
+"introversion",
+{
+"countries": [
+"u:eaeu"
+],
+"years": [
+2023,
+2023
+]
+},
+"u:eaeu",
+"2023",
+0.7074677535299769,
+"Iapadre (2006)"
+],
+[
+"orientation",
+{
+"countries": [
+"RUS"
+],
+"years": [
+2023,
+2023
+],
+"partner": "u:eaeu",
+"products": [
+"87"
+]
+},
+"87",
+"2023",
+31.883095410799104,
+"Yeats (1998)"
+],
+[
+"distance",
+{
+"countries": [
+"CHL"
+],
+"years": [
+2023,
+2023
+]
+},
+"CHL",
+"2023",
+13963.424574641747,
+"средняя с весами по стоимости"
+],
+[
+"iit",
+{
+"countries": [
+"CHN"
+],
+"years": [
+2023,
+2023
+],
+"partner": "RUS",
+"variant": "gl"
+},
+"CHN",
+"2023",
+0.013956832372755391,
+"Grubel, Lloyd (1975)"
+],
+[
+"iit",
+{
+"countries": [
+"CHN"
+],
+"years": [
+2023,
+2023
+],
+"partner": "RUS"
+},
+"same",
+"2023",
+0.0004919101408462949,
+"Greenaway, Hine, Milner (1995), границы 0,85 и 1,15"
+],
+[
+"miit",
+{
+"countries": [
+"CHN"
+],
+"years": [
+2018,
+2023
+],
+"partner": "RUS",
+"lag": 5,
+"level": 6
+},
+"CHN",
+"2023",
+0.014364644289862172,
+"Brülhart (1994), индекс A"
+],
+[
+"price-gap",
+{
+"countries": [
+"RUS"
+],
+"years": [
+2023,
+2023
+],
+"partner": "CHN",
+"products": [
+"270900"
+],
+"variant": "sum"
+},
+"RUS",
+"2023",
+114.41607347096362,
+"отношение средних цен"
+],
+[
+"complementarity",
+{
+"countries": [
+"KAZ"
+],
+"years": [
+2023,
+2023
+],
+"partner": "RUS",
+"level": 6
+},
+"KAZ",
+"2023",
+10.7176778639547,
+"Michaely (1996)"
+],
+[
+"krugman",
+{
+"countries": [
+"KAZ"
+],
+"years": [
+2023,
+2023
+],
+"level": 6,
+"variant": "krugman"
+},
+"KAZ",
+"2023",
+1.4959715394649848,
+"Krugman (1991)"
+],
+[
+"lafay",
+{
+"countries": [
+"KAZ"
+],
+"years": [
+2023,
+2023
+],
+"level": 2
+},
+"27",
+"2023",
+19.88676140398096,
+"Lafay (1992)"
+],
+[
+"nrca",
+{
+"countries": [
+"RUS"
+],
+"years": [
+2023,
+2023
+],
+"level": 2
+},
+"27",
+"2023",
+83.02875978639632,
+"Yu, Cai, Leung (2009)"
+],
+[
+"potential",
+{
+"countries": [
+"KAZ"
+],
+"years": [
+2023,
+2023
+],
+"partner": "CHN",
+"level": 4,
+"products": [
+"7403"
+]
+},
+"7403",
+"2023",
+1538259.3410000005,
+"ITC Trade Map"
+],
+[
+"rca",
+{
+"countries": [
+"RUS"
+],
+"years": [
+2023,
+2023
+],
+"level": 2
+},
+"27",
+"2023",
+4.2269455572275945,
+"Balassa (1965)"
+],
+[
+"rsca",
+{
+"countries": [
+"RUS"
+],
+"years": [
+2023,
+2023
+],
+"level": 2
+},
+"27",
+"2023",
+0.6173673557333141,
+"Laursen (1998)"
+],
+[
+"arca",
+{
+"countries": [
+"RUS"
+],
+"years": [
+2023,
+2023
+],
+"level": 2
+},
+"27",
+"2023",
+46.52492816895627,
+"Hoen, Oosterhaven (2006); мир вместе с самой страной"
+],
+[
+"vollrath",
+{
+"countries": [
+"RUS"
+],
+"years": [
+2023,
+2023
+],
+"level": 2,
+"variant": "rxa"
+},
+"27",
+"2023",
+9.936144647713274,
+"Vollrath (1991)"
+],
+[
+"vollrath",
+{
+"countries": [
+"RUS"
+],
+"years": [
+2023,
+2023
+],
+"level": 2,
+"variant": "rta"
+},
+"27",
+"2023",
+9.88524082222279,
+"Vollrath (1991)"
+],
+[
+"vollrath",
+{
+"countries": [
+"RUS"
+],
+"years": [
+2023,
+2023
+],
+"level": 2,
+"variant": "rc"
+},
+"27",
+"2023",
+5.273996284293167,
+"Vollrath (1991)"
+],
+[
+"hhi",
+{
+"countries": [
+"RUS"
+],
+"years": [
+2023,
+2023
+],
+"flow": "x",
+"variant": "norm"
+},
+"RUS",
+"2023",
+1306.57699601055,
+"Hirschman, Herfindahl"
+],
+[
+"gini",
+{
+"countries": [
+"RUS"
+],
+"years": [
+2023,
+2023
+],
+"flow": "x",
+"by": "partner"
+},
+"RUS",
+"2023",
+0.8709014457627933,
+"Gini"
+]
+]
+}

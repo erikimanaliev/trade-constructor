@@ -1,32 +1,66 @@
 name: Проверка расчётов
 
 # Каждое число сайта считается второй раз другим кодом, на Python и R, из исходных данных. Подробно: verify/README.md.
-# Сайт эта проверка не меняет. Итог виден на странице запуска: одна строка, если всё сошлось, иначе список расхождений
+# Её ждёт публикация сайта (deploy.yml): если числа не сошлись, сайт остаётся на прошлой версии. Итог виден на странице запуска: одна строка, если всё сошлось, иначе список расхождений
 on:
   pull_request:
-    paths: &paths ["src/engine/**", "src/presets/**", "data/**", "verify/**", "scripts/dump-code.ts", "scripts/node-store.ts", "pipeline/crosscheck/run_code.*", "tests/fixtures/**", "package-lock.json", ".github/workflows/verify.yml"]
-  push:
-    branches: [main]
-    paths: *paths
-  # Обновления данных вносит робот, а его коммиты проверку не запускают. Поэтому ещё раз в неделю, в понедельник в 7:41 по Москве
+    paths: ["src/engine/**", "src/presets/**", "data/**", "verify/**", "scripts/dump-code.ts", "scripts/node-store.ts", "pipeline/crosscheck/run_code.*", "tests/fixtures/**", "package-lock.json", ".github/workflows/verify.yml"]
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+      known:
+        description: Не считать заново то, что уже сошлось
+        type: boolean
+        default: false
+  # Дважды в неделю, в 7:41 по Москве: ловит то, что меняется без нас (новые версии пакетов R), и не даёт GitHub забыть исходные архивы, он хранит их неделю
   schedule:
-    - cron: "41 4 * * 1"
+    - cron: "41 4 * * 1,5"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: verify-${{ github.ref }}
+  group: verify-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
+  seen:
+    name: Менялись ли расчёты
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      print: ${{ steps.print.outputs.print }}
+      hit: ${{ steps.mark.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      # Отпечаток всего, от чего зависят числа. Дата последней проверки источников на числа не влияет
+      - id: print
+        run: |
+          print=$(git ls-tree -r HEAD -- src/engine src/presets data verify scripts/dump-code.ts scripts/node-store.ts pipeline/crosscheck/run_code.py pipeline/crosscheck/run_code.R tests/fixtures package-lock.json .github/workflows/verify.yml | grep -v 'data/sources.json$' | sha256sum | cut -c1-40)
+          echo "print=$print" >> "$GITHUB_OUTPUT"
+      - id: mark
+        if: inputs.known
+        uses: actions/cache/restore@v6
+        with:
+          path: verified.txt
+          key: verified-${{ steps.print.outputs.print }}
+          lookup-only: true
+
   verify:
     name: Пересчитать и сравнить
+    needs: seen
+    if: needs.seen.outputs.hit != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -84,3 +118,10 @@ jobs:
             .verify/log
             .verify/report.md
           include-hidden-files: true
+
+      # Отметка «эти числа сошлись»: следующая публикация с теми же расчётами и данными проверку не повторит
+      - run: cp .verify/report.md verified.txt
+      - uses: actions/cache/save@v6
+        with:
+          path: verified.txt
+          key: verified-${{ needs.seen.outputs.print }}

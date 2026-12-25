@@ -9,6 +9,7 @@ import hashlib
 import json
 import shutil
 import tarfile
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -22,7 +23,19 @@ PIN = json.loads((ROOT / "data/baci.json").read_text("utf8"))
 
 
 def fetch(url: str, to: Path) -> None:
+    """Сайт CEPII иногда отказывает серверам GitHub, а через минуту отвечает. Поэтому пробуем пять раз с паузами."""
     print(f"скачиваю {url}", flush=True)
+    for pause in (30, 60, 120, 240, 0):
+        try:
+            return once(url, to)
+        except (OSError, RuntimeError) as e:  # отказ сервера, обрыв связи, неполный файл
+            if not pause:
+                raise
+            print(f"  не вышло ({e}), повторю через {pause} с", flush=True)
+            time.sleep(pause)
+
+
+def once(url: str, to: Path) -> None:
     part = to.with_suffix(".part")
     with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "trade-constructor-verify/1.0"}), timeout=120) as r, part.open("wb") as f:
         shutil.copyfileobj(r, f, 1 << 22)

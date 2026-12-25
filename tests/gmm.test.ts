@@ -32,6 +32,8 @@ describe('динамическая панель против pydynpd и plm', ()
     if (extra) {
       expect(o.extra!.df).toBe(extra.df);
       near(o.extra!.stat, extra.stat, 1e-5);
+      // Хвосты хи-квадрат из scipy.stats.chi2.sf
+      near(o.extra!.p, { 1: 0.8798880843760267, 2: 0.8293777046276821, 14: 0.2593874362382293 }[extra.df]!, 1e-5);
     } else expect(o.extra).toBeNull();
   });
 

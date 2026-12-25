@@ -1,6 +1,6 @@
 """Сравнивает каждый показатель сайта со вторым расчётом.
 
-python verify/indicators.py flows|complex|simple|other [часть ключа]
+python verify/indicators.py flows|complex|simple|simple-1|simple-2|other [часть ключа]
 """
 
 from __future__ import annotations
@@ -126,9 +126,13 @@ def main(part: str, only: str = "") -> None:
     import other
     import simple
 
+    # Простые показатели считаются дольше всех, поэтому их можно разделить пополам: simple-1 и simple-2
+    whole, part = part, part.split("-")[0]
     run = {"flows": flows, "complex": complicated, "simple": simple.check, "other": other.check}[part]
-    report = Report(part)
+    report = Report(whole)
     todo = [s for s in load(WORK / "site/indicators.json") if part_of(s) == part and only in s["key"]]
+    if whole != part:
+        todo = todo[int(whole[-1]) - 1 :: 2]
     for s in sorted(todo, key=lambda s: bool(s["p"].get("long"))):
         if "error" in s:
             report.add(s["key"], 0, [], f"сайт отказался считать: {s['error']}")

@@ -1,0 +1,41 @@
+name: Проверка самой проверки
+
+# Портит формулы сайта по одной и смотрит, ловит ли это verify. Сайт и репозиторий не меняет, нужна, чтобы видеть слабые места.
+# Раз в месяц, каждый раз другие 200 мест: номер набора это номер запуска
+on:
+  schedule:
+    - cron: "23 3 7 * *"
+  workflow_dispatch:
+    inputs:
+      count:
+        description: Сколько мест испортить
+        default: "200"
+
+permissions:
+  contents: read
+
+jobs:
+  mutate:
+    name: Испортить и поймать
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Достать куски BACI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$(jq -r .tag data/baci.json)" --pattern "$(jq -r .asset data/baci.json)" --output baci.tar
+          jq -r '"\(.sha256)  baci.tar"' data/baci.json | sha256sum --check -
+          mkdir .baci
+          tar -xf baci.tar -C .baci && rm baci.tar
+      - name: Испортить формулы
+        env:
+          COUNT: ${{ inputs.count || '200' }}
+        run: npx tsx verify/mutate.ts "$COUNT" "$GITHUB_RUN_NUMBER"
+      - run: cat .verify/mutants.md >> "$GITHUB_STEP_SUMMARY"

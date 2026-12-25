@@ -47,11 +47,15 @@ for(id in names(R)){ r<-R[[id]]; c<-r$col; if(c$method=='re') next # случа�
     s<-sqrt(diag(V)); names(s)<-gsub('`','',names(coef(g))); o$se<-s[nm]; o$b2<-setNames(coef(g),gsub('`','',names(coef(g))))[nm]; o$p<-2*pt(-abs(o$b2/o$se),n-k); o$b<-o$b2 }
   o$r2<-if(m=='ppml') NULL else as.numeric(r2(f,'r2')); if(m=='ppml') o$pr2<-as.numeric(r2(f,'pr2')); if(length(fe)&&m!='ppml'&&m!='iv') o$wr2<-as.numeric(r2(f,'wr2'))
   if(m=='iv'&&c$se %in% c('classic')){ g<-ivreg(as.formula(paste('y ~',paste(c(q(en),if(length(ex))q(ex)),collapse='+'),fd,'|',paste(c(q(zz),if(length(ex))q(ex)),collapse='+'),fd)),data=d); D_<-summary(g,diagnostics=TRUE)$diagnostics; o$diag<-D_ }
+  # Таблица «Факт против модели»: предсказание за последний год выборки в долларах
+  if(length(r$gaps)){ u<-obs(f); v<-if(m=='iv') d$y[u]-resid(f) else predict(f); if(m!='ppml') v<-exp(v); at<-u[d$year[u]==max(d$year[u])]; k<-match(paste(unlist(r$gaps$from),unlist(r$gaps$to)),paste(d$exporter,d$importer)[at]); w<-match(at,u)[k]
+    g<-matrix(num(r$gaps$y),nrow=4); fact<-if(m=='ppml') d$y[u] else exp(d$y[u]); o$gap<-if(anyNA(w)) Inf else max(rel(g[1,],fact[w]),rel(g[2,],v[w]),rel(g[4,],fact[w]/v[w]),max(abs(g[3,]-(fact[w]-v[w])))/max(abs(fact[w]))) }
   o } }, error=function(e) {note(id,0,1,paste('R не посчитал:',conditionMessage(e)));NULL})
  if(is.null(set)) next
  ord<-match(nm,unlist(r$names)); sb<-num(r$beta)[ord]; ss<-num(r$se)[ord]; sp<-num(r$p)[ord]
  e<-c(b=rel(sb,set$b),se=rel(ss,set$se),p=if(!is.null(set$p)) max(abs(sp-set$p)) else 0,n=abs(r$n-set$n)); if(!is.null(set$r2)&&length(r$r2)&&m!='iv'&&m!='fd') e['r2']<-abs(num(r$r2)-set$r2); if(!is.null(set$wr2)&&length(r$r2within)) e['wr2']<-abs(num(r$r2within)-set$wr2); if(!is.null(set$pr2)) e['pr2']<-abs(num(r$r2pseudo)-set$pr2)
- lim<-c(b=1e-5,se=1e-4,p=1e-4,n=0,r2=1e-6,wr2=1e-6,pr2=1e-6); miss<-e[!(is.finite(e)&e<=lim[names(e)])]
+ if(!is.null(set$gap)) e['gap']<-set$gap
+ lim<-c(gap=1e-5,b=1e-5,se=1e-4,p=1e-4,n=0,r2=1e-6,wr2=1e-6,pr2=1e-6); miss<-e[!(is.finite(e)&e<=lim[names(e)])]
  note(id,3*length(nm)+length(e)-3,length(miss),if(length(miss)) paste('отличие от R:',paste(names(miss),signif(miss,2),collapse=', ')) else '')
 }
 finish(paste0('models-',part))
