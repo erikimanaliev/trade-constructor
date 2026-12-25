@@ -3,7 +3,7 @@ import { eq, frac, id, num, op, paren, row, sub, sum, sup, text, type F } from '
 import { fmt, NBSP } from '../format';
 import { show, type Unit } from '../unit';
 import { evaluate, type Env } from './evaluate';
-import { print, refs, type Node } from './parse';
+import { print, type Node } from './parse';
 
 /** Объяснение одного числа: формула с настоящими числами, шаги и строки, из которых оно сложилось. */
 export interface Step {
@@ -138,8 +138,10 @@ const RANK: Record<string, number> = { '+': 1, '-': 1, '*': 2 };
 /** Нужны ли скобки вокруг части формулы внутри действия outer. Справа от минуса они нужны и сумме: A − (B + C). */
 const low = (x: Node, outer: string, right = false): boolean => {
   if (x.t === 'neg') return right;
-  if (x.t !== 'bin') return false;
-  const own = RANK[x.op] ?? (x.op === '/' || x.op === '^' ? 3 : 0);
+  // Эти функции записываются действиями: ΔA это A − A прошлого года, поэтому скобки нужны и им
+  const act = x.t === 'call' ? (x.f === 'РАЗНОСТЬ' ? '-' : x.f === 'РОСТ' || x.f === 'ИНДЕКС' || x.f === 'HHI' ? '*' : null) : x.t === 'bin' ? x.op : null;
+  if (!act) return false;
+  const own = act === '*' ? 2 : act === '-' ? 1 : RANK[act] ?? (act === '/' || act === '^' ? 3 : 0);
   return own < (RANK[outer] ?? 3) || (right && outer === '-' && own === 1);
 };
 
@@ -159,7 +161,11 @@ function columnSum(v: Val, label: string): number {
 }
 
 /** Считается ли часть формулы по месяцам. */
-const monthly = (n: Node, env: Env): boolean => !(n.t === 'call' && n.f === 'ПОГОДАМ') && [...refs(n)].some((r) => env[r]?.axis.kind === 'month');
+const monthly = (n: Node, env: Env): boolean => {
+  if (n.t === 'ref') return env[n.id]?.axis.kind === 'month';
+  if (n.t === 'call') return n.f !== 'ПОГОДАМ' && n.args.some((x) => monthly(x, env));
+  return n.t === 'bin' ? monthly(n.a, env) || monthly(n.b, env) : (n.t === 'neg' || n.t === 'pct') && monthly(n.a, env);
+};
 /** Год пишется слитно: 2021, а не 2 021 */
 const plainNum = (v: number) => num(Number.isInteger(v) && v >= 1900 && v <= 2100 ? String(v) : fmt(v, 6));
 

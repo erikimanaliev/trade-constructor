@@ -374,7 +374,7 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
   const rest = q.by === 'total' ? y : Float64Array.from({ length: size }, (_, t) => (outside(t) || mute(t) ? NaN : 0));
   const label = (id: string) => (q.by === 'partner' ? (BY_ISO.get(id)?.n ?? id) : q.by === 'product' ? productLabel(id) : 'Всего');
   const unit = q.weight ? { k: 'tons' as const } : USD;
-  return { axis: yearAxis(from, to), dim: q.by, items: ids.map((id) => ({ id, label: label(id) })), y, unit, rest, gaps, rows, counted, ...(cover ? { cover } : {}) };
+  return { axis: yearAxis(from, to), dim: q.by, items: ids.map((id) => ({ id, label: label(id) })), y, unit, rest, gaps, rows, counted, ...(q.by === 'partner' && picked.length ? { named: true } : {}), ...(cover ? { cover } : {}) };
 }
 
 /** Мировая торговля за вычетом потоков между странами названных пар. */
@@ -445,19 +445,30 @@ export async function loadTrade(store: Store, b: TradeBlock, ctx: Ctx): Promise<
   return b.by === 'partner' ? mergeUnions(g, picked) : g;
 }
 
-/** Партнёр «u:cis» это СНГ одной строкой: складываем строки участников. */
+/** Партнёр «u:cis» это СНГ одной строкой: складываем строки участников. Страна входит только в одну строку: названная отдельно в группу уже не входит. */
 function mergeUnions(g: Grid, partners: string[]): Grid {
   const unions = partners.filter((p) => p.startsWith('u:'));
   if (!unions.length) return g;
   const own = new Set(expandCountries(partners.filter((p) => !p.startsWith('u:'))));
+  const taken = new Set(own);
+  // Меньшая группа целиком, у большей остаются остальные: иначе одна поставка попала бы в сумму дважды
+  const members = new Map(
+    [...unions].sort((a, b) => expandCountries([a]).length - expandCountries([b]).length).map((u) => {
+      const all = expandCountries([u]);
+      const left = all.filter((i) => !taken.has(i));
+      left.forEach((i) => taken.add(i));
+      return [u, { left: new Set(left), label: left.length < all.length ? `${countryLabel(u)}, остальные страны` : countryLabel(u) }];
+    }),
+  );
   const w = width(g);
   const rows = new Map<string, { label: string; y: Float64Array }>();
   g.items.forEach((it, i) => {
     const y = g.y.subarray(i * w, (i + 1) * w);
     if (own.has(it.id)) rows.set(it.id, { label: it.label, y });
     for (const u of unions) {
-      if (!expandCountries([u]).includes(it.id)) continue;
-      const r = rows.get(u) ?? { label: countryLabel(u), y: new Float64Array(w).fill(NaN) };
+      const m = members.get(u)!;
+      if (!m.left.has(it.id)) continue;
+      const r = rows.get(u) ?? { label: m.label, y: new Float64Array(w).fill(NaN) };
       y.forEach((v, t) => !Number.isNaN(v) && (r.y[t] = (Number.isNaN(r.y[t]) ? 0 : r.y[t]) + v));
       rows.set(u, r);
     }

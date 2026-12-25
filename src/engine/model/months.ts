@@ -34,7 +34,7 @@ export async function loadMonths(store: Store, spec: ModelSpec, need: Set<string
     early.set(t.v, Math.min(early.get(t.v) ?? Infinity, t.lag ?? 0));
     if (t.by) look(t.by);
   };
-  for (const c of spec.cols) for (const t of [c.y, ...c.x, ...(c.instruments ?? [])]) look(t);
+  for (const c of spec.cols ?? []) for (const t of [c.y, ...c.x, ...(c.instruments ?? [])]) look(t);
   for (const [id, s] of got) {
     const a = s.from + s.v.findIndex((v) => v !== null);
     const b = s.from + s.v.length - 1 - [...s.v].reverse().findIndex((v) => v !== null);

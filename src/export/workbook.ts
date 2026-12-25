@@ -4,7 +4,7 @@ import { date as day, fmt, period, plural } from '@/engine/format';
 import { toPlain } from '@/engine/formula';
 import { normalizeId, print, refs, type Node } from '@/engine/lang';
 import { excelFormula, excelPriceSums, HOLE, type ExcelContext, type PriceSheet, type Sheets } from '@/engine/lang/excel';
-import { priceSums } from '@/engine/lang/functions';
+import { CUT, priceSums } from '@/engine/lang/functions';
 import type { ColumnsResult, Outcome, TableResult } from '@/engine/outcome';
 import type { Recipe, View } from '@/engine/recipe';
 import type { CountryRun, SheetRun } from '@/engine/sheetrun';
@@ -105,7 +105,7 @@ function dataSheets(run: SheetRun, paper: Paper, used: Set<string>, cap: number)
       row += total ? 1 : items.length + (summed ? 3 : 1);
     }
   }
-  const ctx = runs.map((r, k): ExcelContext => ({ sheets: places[k], env: r.env, memo: r.memo, prices: new Map() }));
+  const ctx = runs.map((r, k): ExcelContext => ({ sheets: places[k], env: r.env, memo: r.memo, prices: new Map(), calc: new Set(Object.keys(run.calc)) }));
   const prices = priceSheet(run, ctx, used);
 
   for (const id of ids) {
@@ -141,7 +141,7 @@ function dataSheets(run: SheetRun, paper: Paper, used: Set<string>, cap: number)
           const y = r === undefined ? v.rest[t] : v.y[r * w + t];
           const c = lead.length + 1 + t;
           if (Number.isNaN(y)) {
-            s.set(row, c, { v: r === undefined ? null : HOLE, s: EMPTY });
+            s.set(row, c, r === undefined ? { v: null, s: EMPTY } : calc ? { ...put(x.id, t, y), v: HOLE } : { v: HOLE, s: EMPTY });
             grey = true;
           } else if (r !== undefined) {
             const cell = put(x.id, t, y);
@@ -215,10 +215,11 @@ function rowOrder(runs: CountryRun[], ids: string[], shared: (id: string) => boo
 function writer(node: Node | undefined, ctx: ExcelContext | undefined, style: Look, cells: number): (item: string, t: number, v: number) => Cell {
   let heavy: boolean | undefined;
   return (item, t, v) => {
-    if (Number.isNaN(v)) return { v: null, s: EMPTY };
     const x = node && ctx && !heavy ? excelFormula(node, ctx, item, t) : null;
     if (x) heavy ??= reads(x.f) * cells > WORK;
-    return x && !heavy ? { v, f: x.f, ...(x.array ? { array: true } : {}), s: style.live } : { v, s: style.fixed };
+    // Ответа нет, но формула есть: исправят данные, и он появится
+    if (Number.isNaN(v)) return x && !heavy ? { v: HOLE, f: `IFERROR(${x.f},"${HOLE}")`, ...(x.array ? { array: true } : {}), s: { ...style.live, ...EMPTY } } : { v: null, s: EMPTY };
+    return x && !heavy ? { v, f: `IFERROR(${x.f},"${HOLE}")`, ...(x.array ? { array: true } : {}), s: style.live } : { v, s: style.fixed };
   };
 }
 
@@ -246,7 +247,7 @@ function priceSheet(run: SheetRun, ctx: ExcelContext[], used: Set<string>): Shee
     for (const x of fits) {
       const [a, b, c] = x.args as [Extract<Node, { t: 'ref' }>, Extract<Node, { t: 'ref' }>, Node | undefined];
       const kind = PRICE[x.f];
-      const cut = c?.t === 'num' ? c.v : Infinity;
+      const cut = c?.t === 'num' ? c.v : CUT;
       const key = `${kind}|${a.id}|${b.id}|${cut}`;
       if (!done.has(key)) done.set(key, priceBlock(pen, r, ctx[k], x, a.id, b.id, kind, cut, run.runs.length > 1));
       ctx[k].prices!.set(x, done.get(key)!);
@@ -285,31 +286,27 @@ function priceBlock(pen: Pen, r: CountryRun, ctx: ExcelContext, x: Node, a: stri
   let index = 100;
   labels.forEach((l, t) => {
     const c = column(3 + t);
-    // «н/д» в столбце сломало бы перемножение: тогда стоят готовые числа
-    const whole = !t || [v, q].every((x) => x.items.every((_, i) => !Number.isNaN(x.y[i * labels.length + t - 1]) && !Number.isNaN(x.y[i * labels.length + t])));
-    const cell = (y: number, f: string, s: Cell['s']): Cell => (Number.isFinite(y) ? { v: y, ...(whole ? { f } : {}), s } : { v: null, s: EMPTY });
+    // «н/д» в столбце сломало бы перемножение: тогда текст в формуле заменяется нулём, а она становится формулой массива
+    const holes = v.items.length <= 3000 || [v, q].some((x) => x.items.some((_, i) => Number.isNaN(x.y[i * labels.length + t - 1]) || Number.isNaN(x.y[i * labels.length + t])));
+    const money = (y: number, f: string): Cell => ({ v: y, f, ...(holes ? { array: true } : {}), s: big });
+    const cell = (y: number, f: string, s: Cell['s']): Cell => ({ v: Number.isFinite(y) ? y : HOLE, f: `IFERROR(${f},"${HOLE}")`, s });
     if (!t) {
       rows.forEach(([name, , list]) => list.push(name.startsWith('Индекс,') ? { v: 100, s: look('#,##0.0').live } : { v: null }));
       return;
     }
     const y = known[t];
-    const f = excelPriceSums(range(pv, labels[t - 1]), range(pv, l), range(pq, labels[t - 1]), range(pq, l), cut);
-    // Нет ни одного сопоставимого товара или в периоде стоит «н/д»: складывать нечего
-    if (!y.p0q0) {
-      rows.forEach(([, , list]) => list.push({ v: null, s: EMPTY }));
-      index = NaN;
-      return;
-    }
+    const col = (p: typeof pv, l: string) => (holes ? `IF(ISNUMBER(${range(p, l)}),${range(p, l)},0)` : range(p, l));
+    const f = excelPriceSums(col(pv, labels[t - 1]), col(pv, l), col(pq, labels[t - 1]), col(pq, l), cut, range(pv, l));
     const L = y.p1q0 / y.p0q0;
     const P = y.p1q1 / y.p0q1;
     const link = kind === 'L' ? L : kind === 'P' ? P : Math.sqrt(L * P);
     index *= link;
     const list = [
-      cell(y.p0q0, f.p0q0, big),
-      cell(y.p1q0, f.p1q0, big),
-      cell(y.p0q1, f.p0q1, big),
-      cell(y.p1q1, f.p1q1, big),
-      cell(y.all, f.all, big),
+      money(y.p0q0, f.p0q0),
+      money(y.p1q0, f.p1q0),
+      money(y.p0q1, f.p0q1),
+      money(y.p1q1, f.p1q1),
+      money(y.all, f.all),
       cell(L, `${c}${at.p1q0}/${c}${at.p0q0}`, ratio),
       cell(P, `${c}${at.p1q1}/${c}${at.p0q1}`, ratio),
       ...(fisher ? [cell(link, `SQRT(${c}${at.L}*${c}${at.P})`, ratio)] : []),

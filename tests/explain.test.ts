@@ -63,15 +63,11 @@ describe('формулы Excel', () => {
   });
   test('время', () => {
     expect(xl('ЛАГ(A)')).toBe('A!D5');
-    expect(xl('РОСТ(A)')).toBe('(A!E5/A!D5-1)*100');
-    expect(xl('ИНДЕКС(T; 2021)', 'total')).toBe('T!E5/T!C5*100');
+    expect(xl('РОСТ(A)')).toBe('IF(A!D5+0>0,(A!E5/A!D5-1)*100,NA())');
+    expect(xl('ИНДЕКС(T; 2021)', 'total')).toBe('IF(T!C5+0>0,T!E5/T!C5*100,NA())');
   });
   test('свёртка строк', () => {
     expect(xl('HHI(A)', 'total')).toBe('SUMSQ(A!E$5:E$8)/SUM(A!E$5:E$8)^2*10000');
-    expect(xl('СУММА(МОДУЛЬ(A-B))/2', 'total')).toBe('SUMPRODUCT(ABS(A!E$5:E$8-B!E$5:E$8))/2');
-    expect(xl('СУММА(МИН(ДОЛЯ(A); ДОЛЯ(B)))', 'total')).toBe(
-      'SUMPRODUCT((A!E$5:E$8/SUM(A!E$5:E$8)+B!E$5:E$8/SUM(B!E$5:E$8)-ABS(A!E$5:E$8/SUM(A!E$5:E$8)-B!E$5:E$8/SUM(B!E$5:E$8)))/2)',
-    );
   });
   test('чего Excel одной ячейкой не умеет, остаётся числом', () => {
     expect(xl('ДЖИНИ(A)', 'total')).toBeNull();

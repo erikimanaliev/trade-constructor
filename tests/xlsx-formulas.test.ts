@@ -51,7 +51,7 @@ describe('формулы Excel: листы и строки', () => {
     expect(xl('H+B', 'USA')).toBeNull();
   });
   test('условие записано так, как его написал бы человек', () => {
-    expect(xl('ЕСЛИ(A>25; A; 0)')).toEqual(plain("IF('Данные A'!E5>25,'Данные A'!E5,0)"));
+    expect(xl('ЕСЛИ(A>25; A; 0)')).toEqual(plain("IF('Данные A'!E5+0>25,'Данные A'!E5,0)"));
     expect(xl('ЕСЛИПУСТО(H; 0)')).toEqual(plain('IF(ISNUMBER(H!E5),H!E5,0)'));
   });
 });
@@ -64,29 +64,29 @@ describe('формулы Excel: свёртка строк', () => {
   });
   test('строки без торговли не входят в среднее и медиану', () => {
     // В 2021 году у KAZ ноль
-    expect(xl('СРЕДНЕЕ(A)', 'total', 0)).toEqual(array(`AVERAGE(IF('Данные A'!C$5:C$8<>0,'Данные A'!C$5:C$8,""))`));
+    expect(xl('СРЕДНЕЕ(A)', 'total', 0)).toEqual(array(`AVERAGE(IF(ISNONTEXT('Данные A'!C$5:C$8),IF('Данные A'!C$5:C$8<>0,'Данные A'!C$5:C$8,""),""))`));
     expect(xl('СРЕДНЕЕ(A)', 'total', 2)).toEqual(plain("AVERAGE('Данные A'!E$5:E$8)"));
-    expect(xl('СУММА(A+1)', 'total', 0)).toEqual(array(`SUM(IF('Данные A'!C$5:C$8<>0,'Данные A'!C$5:C$8+1,""))`));
+    expect(xl('СУММА(A+1)', 'total', 0)).toEqual(array(`SUM(IF(ISNONTEXT('Данные A'!C$5:C$8),IF('Данные A'!C$5:C$8<>0,'Данные A'!C$5:C$8+1,""),""))`));
   });
   test('деление по строкам: нули в знаменателе пропускаются, формула массива', () => {
-    expect(xl('СРЕДНЕЕ(B/S)', 'total')).toEqual(array('AVERAGE(IF(S!E$5:E$8<>0,B!E$5:E$8/S!E$5:E$8,""))'));
+    expect(xl('СРЕДНЕЕ(B/S)', 'total')).toEqual(array('AVERAGE(IF(ISNONTEXT(B!E$5:E$8),IF(ISNONTEXT(S!E$5:E$8),IF(S!E$5:E$8<>0,B!E$5:E$8/S!E$5:E$8,""),""),""))'));
   });
   test('пропуск в данных не превращается в ноль', () => {
-    expect(xl('СУММА(S-H)', 'total')).toEqual(array('SUM(IF(ISNUMBER(H!E$5:E$8),S!E$5:E$8-H!E$5:E$8,""))'));
+    expect(xl('СУММА(S-H)', 'total')).toEqual(array('SUM(IF(ISNONTEXT(S!E$5:E$8),IF(ISNUMBER(H!E$5:E$8),S!E$5:E$8-H!E$5:E$8,""),""))'));
   });
   test('пропуск в торговле и строка, которой нет, различаются: первый исключаем, вторая это ноль', () => {
-    expect(xl('СУММА(N*2)', 'total', 1)).toEqual(plain('SUMPRODUCT(N!D$5:D$9*2)'));
+    expect(xl('СУММА(N*2)', 'total', 1)).toEqual(array('SUM(IF(ISNONTEXT(N!D$5:D$9),N!D$5:D$9*2,""))'));
     expect(xl('СУММА(N*2)', 'total', 2)).toEqual(array('SUM(IF(ISNONTEXT(N!E$5:E$9),N!E$5:E$9*2,""))'));
     expect(xl('СУММА(N)', 'total', 2)).toEqual(plain('SUM(N!E$5:E$9)'));
     expect(xl('ЭНТРОПИЯ(N)', 'total', 2)!.f).toContain('IF(ISNONTEXT(N!E$5:E$9),');
   });
   test('строка, которой нет ни в одном из блоков, в среднем не участвует', () => {
     // В листе четыре строки, а у S их три: USA пустая
-    expect(xl('СРЕДНЕЕ(S*2)', 'total')).toEqual(array('AVERAGE(IF(ISNUMBER(S!E$5:E$8),S!E$5:E$8*2,""))'));
+    expect(xl('СРЕДНЕЕ(S*2)', 'total')).toEqual(array('AVERAGE(IF(ISNONTEXT(S!E$5:E$8),IF(ISNUMBER(S!E$5:E$8),S!E$5:E$8*2,""),""))'));
   });
   test('концентрация берёт только положительные строки', () => {
-    expect(xl('HHI(S)', 'total')).toEqual(array('SUMSQ(IF(S!E$5:E$8>0,S!E$5:E$8,""))/SUM(IF(S!E$5:E$8>0,S!E$5:E$8,""))^2*10000'));
-    expect(xl('CR(B; 3)', 'total')).toEqual(plain('(LARGE(B!E$5:E$8,1)+LARGE(B!E$5:E$8,2))/SUM(B!E$5:E$8)*100'));
+    expect(xl('HHI(S)', 'total')).toEqual(array('SUMSQ(IF(ISNONTEXT(S!E$5:E$8),IF(S!E$5:E$8>0,S!E$5:E$8,""),""))/SUM(IF(ISNONTEXT(S!E$5:E$8),IF(S!E$5:E$8>0,S!E$5:E$8,""),""))^2*10000'));
+    expect(xl('CR(B; 3)', 'total')).toEqual(plain('(IFERROR(LARGE(B!E$5:E$8,1),0)+IFERROR(LARGE(B!E$5:E$8,2),0))/SUM(B!E$5:E$8)*100'));
   });
   test('готовая сумма под таблицей заменяет повторное сложение', () => {
     const n = parse('ДОЛЯ(A)*HHI(A)');
@@ -96,18 +96,19 @@ describe('формулы Excel: свёртка строк', () => {
     expect(excelFormula(n, { sheets: own, env, memo }, 'CHN', 2)).toEqual(plain("'Данные A'!E5/'Данные A'!E$10*(SUMSQ('Данные A'!E$5:E$8)/'Данные A'!E$10^2*10000)"));
   });
   test('Джини записывается через попарные разности', () => {
-    const r = 'B!E$5:E$8';
-    expect(xl('ДЖИНИ(B)', 'total')).toEqual(array(`SUM((${r}>0)*(TRANSPOSE(${r})>0)*ABS(${r}-TRANSPOSE(${r})))/(2*COUNTIF(${r},">0")*SUM(${r}))`));
+    const all = 'B!E$5:E$8';
+    const r = `IF(ISNUMBER(${all}),${all},0)`;
+    expect(xl('ДЖИНИ(B)', 'total')).toEqual(array(`SUM((${r}>0)*(TRANSPOSE(${r})>0)*ABS(${r}-TRANSPOSE(${r})))/(2*COUNTIF(${all},">0")*SUM(${all}))`));
   });
 });
 
 describe('формулы Excel: время и цены', () => {
   test('отрезок времени пропускает пустые годы', () => {
-    expect(xl('СРЕДНЕЕ_ЗА(H*2; 2021; 2023)', 'CHN', 0)).toEqual(plain('AVERAGE(H!C5*2,H!D5*2)'));
+    expect(xl('СРЕДНЕЕ_ЗА(H*2; 2021; 2023)', 'CHN', 0)).toEqual(plain('(IFERROR(H!C5*2,0)+IFERROR(H!D5*2,0)+IFERROR(H!E5*2,0))/(ISNUMBER(H!C5*2)+ISNUMBER(H!D5*2)+ISNUMBER(H!E5*2))'));
     expect(xl('СРЕДНЕЕ_ЗА(H; 2021; 2023)', 'CHN', 0)).toEqual(plain('AVERAGE(H!C5:E5)'));
   });
   test('корреляция берёт общие годы', () => {
-    expect(xl('КОРРЕЛ(A; R)', 'CHN', 0)).toEqual(plain("CORREL('Данные A'!C5:E5,'R'!C5:E5)"));
+    expect(xl('КОРРЕЛ(A; R)', 'CHN', 0)).toEqual(plain("IF(SUMPRODUCT(ISNUMBER('Данные A'!C5:E5)*ISNUMBER('R'!C5:E5))<3,NA(),CORREL('Данные A'!C5:E5,'R'!C5:E5))"));
   });
   test('индекс цен ссылается на лист с промежуточными суммами', () => {
     const n = parse('ФИШЕР(A; B; 5)');
@@ -121,6 +122,6 @@ describe('формулы Excel: время и цены', () => {
     const s = excelPriceSums('V0', 'V1', 'Q0', 'Q1', Infinity);
     expect(s.p0q0).toBe('SUMPRODUCT((V0>0)*(V1>0)*(Q0>0)*(Q1>0)*V0)');
     expect(s.p1q0).toBe('SUMPRODUCT((V0>0)*(V1>0)*(Q0>0)*(Q1>0)*V1/(Q1+(Q1<=0))*Q0)');
-    expect(excelPriceSums('V0', 'V1', 'Q0', 'Q1', 5).p0q0).toContain('<=5.000000005)');
+    expect(excelPriceSums('V0', 'V1', 'Q0', 'Q1', 5).p0q0).toContain('<=5.000005)');
   });
 });

@@ -27,7 +27,8 @@ async function book(countries: string[], blocks: Calc['blocks'], expr: string, c
 const names = (b: Book) => b.sheets.map((s) => s.name);
 const get = (b: Book, name: string) => b.sheets.find((s) => s.name === name)!;
 /** Все ячейки листа как «адрес -> формула или значение» */
-const line = (b: Book, name: string, r: number) => (get(b, name).rows[r - 1] ?? []).map((c) => (c?.f ? `=${c.f}` : c?.v));
+const bare = (f?: string) => f?.replace(/^IFERROR\((.*),"н\/д"\)$/, '$1');
+const line = (b: Book, name: string, r: number) => (get(b, name).rows[r - 1] ?? []).map((c) => (c?.f ? `=${bare(c.f)}` : c?.v));
 const texts = (b: Book, name: string) => get(b, name).rows.flatMap((r) => (r ?? []).map((c) => String(c?.v ?? ''))).join('\n');
 
 describe('книга с живыми формулами', () => {
@@ -55,7 +56,7 @@ describe('книга с живыми формулами', () => {
     const world = get(b, 'Данные W');
     expect(a.get(n, 3)!.v).toBe(world.get(5, 2)!.v);
     const kaz = get(b, 'Результат').rows.find((r) => r?.[0]?.v === 'Казахстан' && r[2]?.v === 'CHN')!;
-    expect(kaz[3]!.f).toMatch(/^'Данные A'!D\d+\/'Данные A'!D\$\d+\/\('Данные W'!C\d+\/'Данные W'!C\$\d+\)$/);
+    expect(bare(kaz[3]!.f)).toMatch(/^'Данные A'!D\d+\/'Данные A'!D\$\d+\/\('Данные W'!C\d+\/'Данные W'!C\$\d+\)$/);
     expect(b.fixed).toBe(0);
   });
   test('промежуточная формула живёт на своём листе', async () => {
@@ -64,10 +65,10 @@ describe('книга с живыми формулами', () => {
     expect(line(b, 'Формула R', 5)).toEqual(['Кыргызстан', 'KGZ', "='Данные A'!C5/'Данные B'!C5", "='Данные A'!D5/'Данные B'!D5", "='Данные A'!E5/'Данные B'!E5"]);
     expect(line(b, 'Результат', 6)[2]).toBe("='Формула R'!C5*100");
   });
-  test('пропуск: пустая ячейка и на листе данных, и в ответе', async () => {
+  test('пропуск: в ответе «н/д», но формула есть, и после правки данных ответ появится', async () => {
     const b = await book(['KGZ', 'KAZ'], [block('A'), { id: 'G', kind: 'macro', who: 'this', code: 'NY.GDP.MKTP.CD' }], 'A/G*100');
     const kaz = get(b, 'Результат').rows.find((r) => r?.[1]?.v === 'KAZ')!;
-    expect(kaz.slice(2).map((c) => [c?.f, c?.v])).toEqual([[undefined, null], ["'Данные A'!D6/'Данные G'!D6*100", 0], [undefined, null]]);
+    expect(kaz.slice(2).map((c) => [bare(c?.f), c?.v])).toEqual(['C', 'D', 'E'].map((c) => [`'Данные A'!${c}6/'Данные G'!${c}6*100`, c === 'D' ? 0 : 'н/д']));
   });
   test('чего формулой не записать, стоит числом, и на листе сказано почему', async () => {
     const b = await book(['KGZ'], [block('A', { by: 'partner' })], 'РАНГ(СКОЛЬЗ(A; 2))');

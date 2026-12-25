@@ -159,8 +159,11 @@ describe('группы и пропуски', () => {
   });
   test('партнёр «группа как одно целое» это одна строка', async () => {
     const g = await loadTrade(miniStore(), block({ who: 'CHN', flow: 'x', by: 'partner', partners: ['u:eaeu', 'KGZ'] }), { me: '', years: YEARS });
-    expect(table(g)).toEqual({ KGZ: [400, 700, 1200], 'u:eaeu': [1100, 1600, 3600] });
-    expect(g.items.find((i) => i.id === 'u:eaeu')?.label).toBe('ЕАЭС');
+    expect(table(g)).toEqual({ KGZ: [400, 700, 1200], 'u:eaeu': [700, 900, 2400] });
+    // Киргизия стоит отдельной строкой, значит в группе её уже нет: иначе она вошла бы в сумму дважды
+    expect(g.items.find((i) => i.id === 'u:eaeu')?.label).toBe('ЕАЭС, остальные страны');
+    const all = await loadTrade(miniStore(), block({ who: 'CHN', flow: 'x', by: 'partner', partners: ['u:eaeu'] }), { me: '', years: YEARS });
+    expect([all.items[0].label, table(all)['u:eaeu']]).toEqual(['ЕАЭС', [1100, 1600, 3600]]);
   });
   test('год без данных у BACI это пропуск, а не ноль', async () => {
     const g = await loadGrid(miniStore(), { reporter: 'KGZ', flow: 'x', years: [2011, 2015], by: 'total' });
