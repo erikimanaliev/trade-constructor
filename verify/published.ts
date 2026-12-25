@@ -9,6 +9,7 @@
  *    глава 1. Данные те же, поэтому числа обязаны совпасть до последнего напечатанного знака.
  *    Данные: github.com/pachadotdev/tradepolicy, CC BY 4.0, отобраны нужные столбцы и годы. Ответы: r.tiid.org/R_structural_gravity.
  * 3. Индекс сложности экономики за 2023 год (список в Википедии по Атласу и OEC): другие коды товаров, поэтому только порядок стран.
+ * 4. Слепой пересчёт (blind.json): 27 чисел, посчитанных по формулам из статей тем, кто кода сайта не видел.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -183,6 +184,16 @@ const eci = await ask('eci', { countries: ['all'], years: [2023, 2023] });
 const both = Object.keys(ECI).filter((c) => Number.isFinite(eci.get(c)?.eci));
 const order = correlation(both.map((c) => eci.get(c)!.eci), both.map((c) => ECI[c]));
 add('Сложность экономики: порядок стран', both.length, order >= 0.85 ? [] : [[`порядок стран совпадает на ${order.toFixed(3)}, а должен не меньше чем на 0.85`, null, null]], `порядок ${order.toFixed(3)}`);
+
+// 4. Слепой пересчёт ---------------------------------------------------------------
+// Эти числа посчитал отдельный чат, который не открывал ни сайт, ни код: формулы он взял из статей, а где статья недоступна, по памяти.
+// Там, где в литературе несколько принятых вариантов, взят тот, что описан на сайте. Верны только для того выпуска BACI, на котором посчитаны
+const BLIND = JSON.parse(readFileSync(join(HERE, 'published/blind.json'), 'utf8')) as { baci: string; items: [string, any, string, string, number, string][] };
+if (JSON.parse(readFileSync(join(HERE, '../data/baci.json'), 'utf8')).version === BLIND.baci)
+  for (const [id, p, row, col, want, source] of BLIND.items) {
+    const got = (await ask(id, p)).get(row)?.[col] ?? NaN;
+    add(`Слепой пересчёт: ${INDICATOR.get(id)!.name}, ${source}`, 1, Math.abs(got - want) <= 2e-6 * Math.abs(want) ? [] : [[`${row} ${col}`, got, want]]);
+  }
 
 mkdirSync(OUT, { recursive: true });
 writeFileSync(join(OUT, 'published.json'), JSON.stringify(report));
