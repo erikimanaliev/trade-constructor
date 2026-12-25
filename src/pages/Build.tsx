@@ -24,7 +24,9 @@ import { ControlRow, controlName } from './build/Controls';
 import { FormulaSteps } from './build/FormulaSteps';
 import { useRecipe } from './build/history';
 import { ModelSteps } from './build/ModelSteps';
-import { firstPoint, Result } from './build/Result';
+import { pointOf } from './build/point';
+import { Result } from './build/Result';
+import { wishOf } from './build/wish';
 import { ChartRows, More, Trail } from './build/Steps';
 
 const MODES = [
@@ -211,7 +213,6 @@ function headline(out: Outcome | null, recipe: Recipe, at: Point | null): string
   const t = out?.table;
   if (!t) return '';
   const cell = (p: Point | null) => (p ? t.y[t.rows.findIndex((r) => r.id === p.row) * t.axis.labels.length + t.axis.labels.indexOf(p.period)] : NaN);
-  const known = at && t.axis.labels.includes(at.period) && t.rows.some((r) => r.id === at.row) ? at : firstPoint(out, recipe);
-  const v = cell(known);
+  const v = cell(pointOf(out, recipe, at, wishOf(recipe)));
   return Number.isFinite(v) ? show(v, t.unit) : '';
 }
