@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import sys
 import tarfile
 import time
 import urllib.request
@@ -23,13 +24,13 @@ PIN = json.loads((ROOT / "data/baci.json").read_text("utf8"))
 
 
 def fetch(url: str, to: Path) -> None:
-    """Сайт CEPII иногда отказывает серверам GitHub, а через минуту отвечает. Поэтому пробуем пять раз с паузами."""
+    """Обрыв связи лечится повтором. Отказ (403) нет: CEPII не пускает этот адрес, и на GitHub следующая попытка идёт с другого сервера."""
     print(f"скачиваю {url}", flush=True)
-    for pause in (30, 60, 120, 240, 0):
+    for pause in (30, 60, 120, 0):
         try:
             return once(url, to)
         except (OSError, RuntimeError) as e:  # отказ сервера, обрыв связи, неполный файл
-            if not pause:
+            if not pause or getattr(e, "code", None) == 403:
                 raise
             print(f"  не вышло ({e}), повторю через {pause} с", flush=True)
             time.sleep(pause)
@@ -112,6 +113,8 @@ def tiles() -> None:
 
 if __name__ == "__main__":
     RAW.mkdir(parents=True, exist_ok=True)
-    tiles()
+    # Со словом raw только архивы CEPII: так их скачивает отдельный шаг на GitHub
+    if "raw" not in sys.argv:
+        tiles()
     for hs in ("HS12", "HS92"):
         baci(hs)
