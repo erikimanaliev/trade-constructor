@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { SITE } from '@/config';
-import type { Outcome, TableResult } from '@/engine/outcome';
+import type { Outcome } from '@/engine/outcome';
 import type { Recipe, View } from '@/engine/recipe';
 import type { Swap } from '@/engine/swap';
 import { seriesCodes, sourceLines } from '@/export/sources';
@@ -19,6 +19,7 @@ import { ColumnsTable, ResultTable } from '@/ui/Table';
 import { choose, kindName, KINDS, kindOf, kindsOf, marksOf } from '@/ui/view';
 import { BigNumber } from './BigNumber';
 import { FitChecks, FitGaps, FitTable } from './FitTable';
+import { pointOf } from './point';
 import { wishOf } from './wish';
 
 interface Props {
@@ -36,18 +37,6 @@ interface Props {
   more?: ReactNode;
 }
 
-/** Точка, на которой раскрыт расчёт, пока человек не выбрал свою: первая строка, последний период. */
-export function firstPoint(out: Outcome, recipe: Recipe): Point | null {
-  const t = out.table;
-  if (!t?.rows.length) return null;
-  const c = choose(t, recipe.view, kindOf(out, recipe.view, wishOf(recipe)));
-  const w = t.axis.labels.length;
-  for (const i of c.rows) for (let k = w - 1; k >= 0; k--) if (Number.isFinite(t.y[i * w + k])) return { row: t.rows[i].id, period: t.axis.labels[k] };
-  return null;
-}
-
-const has = (t: TableResult | undefined, p: Point | null) => !!p && !!t && t.axis.labels.includes(p.period) && t.rows.some((r) => r.id === p.row);
-
 export function Result({ recipe, live, at, onAt, onView, onBack, onSwap, swapped, more }: Props) {
   const { out, of, busy, progress, error } = live;
   const reporting = useReporting(out?.long);
@@ -61,7 +50,7 @@ export function Result({ recipe, live, at, onAt, onView, onBack, onSwap, swapped
 
   const kinds = kindsOf(out).filter((k) => k !== 'table');
   const kind = kindOf(out, recipe.view, wish);
-  const point = has(out.table, at) ? at : firstPoint(out, recipe);
+  const point = pointOf(out, recipe, at, wish);
   const row = out.table?.rows.find((r) => r.id === point?.row);
   const preset = recipe.preset ? PRESET.get(recipe.preset) : undefined;
   const explained = of && (of.mode === 'formula' || (of.mode === 'indicator' && !!indicator(of.id)?.sheet));
@@ -71,6 +60,12 @@ export function Result({ recipe, live, at, onAt, onView, onBack, onSwap, swapped
 
   // Столбцы стоят за один период, и его можно выбрать
   const times = kind === 'bar' && out.table && out.table.axis.labels.length > 1 ? out.table.axis : undefined;
+
+  // Число другого года выбрали в таблице: столбцы переходят на этот год вместе с расчётом
+  const pick = (p: Point) => {
+    onAt(p);
+    if (times && p.period !== point?.period) onView({ at: p.period });
+  };
 
   const m = out.model;
   const doubts = m?.tests.filter((t) => t.ok === false).length ?? 0;
@@ -86,7 +81,7 @@ export function Result({ recipe, live, at, onAt, onView, onBack, onSwap, swapped
       label: 'Числа',
       view: () => (
         <>
-          {out.table && <ResultTable key={out.title} t={out.table} at={point} onAt={explained ? onAt : undefined} />}
+          {out.table && <ResultTable key={out.title} t={out.table} at={point} onAt={explained ? pick : undefined} />}
           {out.columns && <ColumnsTable key={out.title} t={out.columns} />}
         </>
       ),
@@ -155,7 +150,7 @@ export function Result({ recipe, live, at, onAt, onView, onBack, onSwap, swapped
               {times && out.table && <PeriodPick axis={times} at={choose(out.table, recipe.view, kind).at} onChange={(i) => onView({ at: times.labels[i] })} />}
             </div>
           )}
-          <ResultChart out={out} kind={kind} view={recipe.view} marks={marks} at={point} onAt={explained ? onAt : undefined} />
+          <ResultChart out={out} kind={kind} view={recipe.view} marks={marks} at={point} onAt={explained ? pick : undefined} />
         </section>
       )}
 
