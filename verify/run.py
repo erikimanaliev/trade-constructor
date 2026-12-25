@@ -32,7 +32,7 @@ NAMES = {
 }  # fmt: skip
 # Эти методы сверяются с готовыми ответами R и Python, которые лежат в tests/fixtures
 METHODS = "gmm quantile synth sarima iv panel fit stats series.ardl series.breaks series.coint series.filters series.matrix series.misc series.unitroot series.var".split()
-MOST = 40  # Столько расхождений печатать: дальше отчёт уже не читают
+MOST = 60  # Столько расхождений печатать: дальше отчёт уже не читают
 
 
 def rscript() -> str | None:
@@ -115,21 +115,27 @@ def number(x) -> str:
 def report(parts: list[str], skipped: list[str], began: float) -> int:
     rows = [(p, r) for p in parts for r in json.loads((OUT / f"{p}.json").read_text("utf8"))]
     # Сайт отказался считать: здесь это всегда ошибка, все эти расчёты он раньше делал
-    lines = [f"- **{r['what']}** ({NAMES[p]}): {r['note']}" for p, r in rows if r.get("note")]
-    wrong = [(p, r) for p, r in rows if r["bad"]]
-    for p, r in wrong:
-        for where, site, ours in r["worst"]:
+    lines, last = [], ""
+    for p, r in rows:
+        if not r["bad"] and not r.get("note"):
+            continue
+        if p != last:
+            lines += ["", f"**{NAMES[p]}** (`{p}`)", ""]
+            last = p
+        if r.get("note"):
+            lines.append(f"- {r['what']}: {r['note']}")
+        if r["bad"]:  # одно худшее число на расчёт: этого хватает, чтобы найти место, остальное в .verify/out
+            where, site, ours = r["worst"][0]
             tail = "" if site is None and ours is None else f": на сайте {number(site)}, второй расчёт {number(ours)}"
-            lines.append(f"- **{r['what']}** ({NAMES[p]}) {where}{tail}")
-        if r["bad"] > len(r["worst"]):
-            lines.append(f"  и ещё {r['bad'] - len(r['worst'])}")
+            more = f" (и ещё {r['bad'] - 1})" if r["bad"] > 1 else ""
+            lines.append(f"- {r['what']}. {where}{tail}{more}")
     n, count = len(rows), sum(r["checked"] for _, r in rows)
     version = json.loads((ROOT / "data/baci.json").read_text("utf8"))["version"]
     total = f"{count:,}".replace(",", " ")
     about = f"расчётов {n}, сравнений {total}, BACI {version}, {(time.time() - began) / 60:.0f} мин"
     failed = len({(p, r["what"]) for p, r in rows if r["bad"] or r.get("note")})
     if lines:
-        text = [f"❌ Не сошлось: {failed} из {n} ({about}).", "", *lines[:MOST]]
+        text = [f"❌ Не сошлось: {failed} из {n} ({about}).", *lines[:MOST]]
         if len(lines) > MOST:
             text.append(f"- и ещё строк: {len(lines) - MOST}, всё в папке .verify/out")
     else:
