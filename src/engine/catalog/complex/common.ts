@@ -3,6 +3,7 @@ import { width, type Grid } from '../../data/grid';
 import { NotAvailable, type Columns, type Store } from '../../data/store';
 import { oldCodes, silentYears } from '../../data/reporting';
 import { CHAPTERS, read, readReporting, type OneFlow } from '../../data/trade';
+import { WIDER } from '../../long';
 import { and, count, fmt, NBSP, plural, years as yearList } from '../../format';
 import type { ColumnsResult, Note, Row } from '../../outcome';
 import { makeProductFilter, type Level, type ProductFilter } from '../../products';
@@ -169,7 +170,8 @@ export async function namesOf(store: Store, codes: string[]): Promise<Map<string
       const path = `refs/names${en() ? '-en' : ''}/${h}.json`;
       if (!(await store.has(path))) return;
       const f = await store.json<{ h6: Record<string, [string, ...unknown[]]> }>(path);
-      for (const c of codes) if (c.startsWith(h) && f.h6[c]) out.set(c, f.h6[c][0]);
+      // В длинном ряду коды 1992 года: где позицию потом поделили, имя 2012 года называет не тот товар
+      for (const c of codes) if (c.startsWith(h) && f.h6[c] && !(store.long && WIDER().has(c))) out.set(c, f.h6[c][0]);
     }),
   );
   return out;

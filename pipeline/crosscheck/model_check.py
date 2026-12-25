@@ -35,8 +35,16 @@ done = 0
 
 
 def rel(x, y):
+    """Наибольшее относительное отклонение. Пропуск или бесконечность только с одной стороны это расхождение, а не «нечего сравнивать»."""
     x, y = np.asarray(x, float), np.asarray(y, float)
-    return float(np.nanmax(np.abs(x - y) / np.maximum(np.abs(x), 1e-9))) if x.size else 0.0
+    if x.shape != y.shape:
+        return math.inf
+    if not x.size:
+        return 0.0
+    odd = ~(np.isfinite(x) & np.isfinite(y))
+    if odd.any() and not np.array_equal(x[odd], y[odd], equal_nan=True):
+        return math.inf
+    return float(np.max(np.abs(x - y)[~odd] / np.maximum(np.abs(x[~odd]), 1e-9), initial=0.0))
 
 
 def same(name, mine, site, tol):
@@ -44,7 +52,7 @@ def same(name, mine, site, tol):
     global done
     done += 1
     d = rel(mine, site)
-    ok = d <= tol and np.shape(mine) == np.shape(site)
+    ok = d <= tol
     print(f"  {'совпало   ' if ok else 'РАСХОДИТСЯ'} {name}: отклонение {d:.1e}")
     if not ok:
         bad.append(name)
@@ -133,7 +141,7 @@ def pairs(first: int, last: int) -> pd.DataFrame:
     return p.reset_index(drop=True)
 
 
-TIGHT = pf.LsmrDemeaner(fixef_atol=1e-12, fixef_btol=1e-12)
+TIGHT = pf.LsmrDemeaner(fixef_atol=1e-12, fixef_btol=1e-12, fixef_maxiter=100_000)
 
 
 def ols(fml, d, vcov):
@@ -141,7 +149,9 @@ def ols(fml, d, vcov):
 
 
 def ppml(fml, d, vcov):
-    return pf.fepois(fml, d, vcov=vcov, iwls_tol=1e-11, iwls_maxiter=100, demeaner=TIGHT)
+    # С эффектом пары LSMR не сходится и за десять минут, поочерёдные средние за секунды
+    pair = "pair" in fml.split("|")[-1]
+    return pf.fepois(fml, d, vcov=vcov, iwls_tol=1e-9 if pair else 1e-11, iwls_maxiter=100, demeaner=pf.MapDemeaner(fixef_tol=1e-9, fixef_maxiter=100_000) if pair else TIGHT)
 
 
 # ---------- сравнение таблиц ----------
@@ -156,6 +166,10 @@ def compare(name, site_col, m, rename, tol=2e-6, tol_se=5e-5):
     s = {c["name"]: c for c in site_col["coefs"]}
     keys = [k for k in s if rename.get(k, k) in co.index]
     missing = [k for k in s if rename.get(k, k) not in co.index]
+    back = {rename.get(k, k) for k in s}
+    if extra := [k for k in co.index if k not in back]:
+        bad.append(f"{name}: нет на сайте {extra}")
+        print("  НЕТ НА САЙТЕ", extra)
     if missing:
         bad.append(f"{name}: нет в проверке {missing}")
         print("  НЕТ В ПРОВЕРКЕ", missing, list(co.index))

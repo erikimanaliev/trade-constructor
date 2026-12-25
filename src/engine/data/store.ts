@@ -9,6 +9,8 @@ export interface Store {
   json<T>(path: string): Promise<T>;
   parquet(path: string): Promise<Columns>;
   has(path: string): Promise<boolean>;
+  /** Длинный ряд: коды товаров 1992 года */
+  long?: boolean;
 }
 
 export async function decodeParquet(file: ArrayBuffer): Promise<Columns> {

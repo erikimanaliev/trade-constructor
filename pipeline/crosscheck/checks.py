@@ -98,7 +98,7 @@ def from_files(s: dict, raw: Path) -> dict:
         row("Доля Китая в импорте Казахстана, 2024, %", s["kz.m.cn.share"]["2024"], 100 * b.sum(2024, "i=156 and j=398") / b.sum(2024, "j=398"), *src, show=num(2)),
         row("RCA Казахстана, топливо, 2021", s["kz.rca.fuels"]["2021"], rca(398, ch(27, 27), 2021), *src, show=num(3)),
         row("RCA Казахстана, металлы, 2024", s["kz.rca.metals"]["2024"], rca(398, ch(72, 83), 2024), *src, show=num(3)),
-        row("RCA Казахстана, соединения урана (2844), 2024", s["kz.rca.uranium"]["2024"], rca(398, "lpad(k,6,'0') like '2844%'", 2024), *src, show=num(2)),
+        row("RCA Казахстана, уран и другие радиоактивные элементы (2844), 2024", s["kz.rca.uranium"]["2024"], rca(398, "lpad(k,6,'0') like '2844%'", 2024), *src, show=num(2)),
         row("RCA Узбекистана, текстиль и одежда, 2024", s["uz.rca.textiles"]["2024"], rca(860, ch(50, 63), 2024), *src, show=num(3)),
         row("RCA Армении, продукты и табак, 2024", s["am.rca.food"]["2024"], rca(51, ch(16, 24), 2024), *src, show=num(3)),
     ]

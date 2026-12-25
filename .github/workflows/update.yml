@@ -55,11 +55,11 @@ jobs:
           MESSAGE: ${{ steps.check.outputs.summary }}
         run: pipeline/commit.sh "$MESSAGE" data pipeline/manual
 
-  # Коммит бота сам по себе ничего не запускает, поэтому публикацию вызываем явно. Если нового нет, публиковать нечего
+  # Коммит бота сам по себе ничего не запускает, поэтому публикацию вызываем явно. Если нового нет, на сайте меняется только дата проверки
   publish:
     name: Публикация
     needs: check
-    if: needs.check.outputs.status == 'changed'
+    if: needs.check.outputs.status == 'changed' || needs.check.outputs.status == 'same'
     permissions:
       contents: read
       pages: write

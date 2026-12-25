@@ -61,7 +61,7 @@ export async function runRecipe(store: Store, r: Recipe, progress?: Progress): P
   const long = longStore(store);
   const d = await calculate(long, r, progress);
   if (!d.outcome.sources.includes('baci')) return d;
-  const notes = [...d.outcome.notes, ...(await longNotes(long, r))];
+  const notes = [...d.outcome.notes, ...(await longNotes(long, r, d.outcome.sources))];
   const rank = { stop: 0, warn: 1, info: 2 };
   return { ...d, outcome: { ...d.outcome, long: true, notes: offerOnce(notes.sort((a, b) => rank[a.level] - rank[b.level])) } };
 }

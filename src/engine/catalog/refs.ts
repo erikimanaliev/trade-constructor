@@ -35,7 +35,7 @@ const book = (id: RefId, names: string[], year: number, title: string, address: 
   make(id, 'book', names, year, title, `${address}: ${publisher}`, { publisher, address }, link);
 const chapter = (id: RefId, names: string[], year: number, title: string, booktitle: string, editors: string[], address: string, publisher: string, pages: string, link: Link = {}) =>
   make(id, 'incollection', names, year, title, `In: ${editors.join(', ')}${editors.length ? ' (eds.) ' : ''}${booktitle}. ${address}: ${publisher}, pp. ${pages}`, { booktitle, editor: editors.map(bibName).join(' and '), publisher, address, pages }, link);
-const paper = (id: RefId, names: string[], year: number, title: string, institution: string, number: string, link: Link) =>
+const paper = (id: RefId, names: string[], year: number, title: string, institution: string, number: string, link: Link = {}) =>
   make(id, 'techreport', names, year, title, `${institution}, ${number}`, { institution, number }, link);
 /** Документ организации: справочник, методика, страница с определением */
 const document = (id: RefId, owner: string, year: number, title: string, where: string, link: Link) => {
@@ -78,7 +78,7 @@ const LIST: Ref[] = [
   article('kojima1964', ['Kojima K.'], 1964, 'The Pattern of International Trade among Advanced Countries', 'Hitotsubashi Journal of Economics', '5', '1', '16–36', { url: 'https://ideas.repec.org/r/hit/hitjec/v5y1964i1p16-36.html' }),
   article('drysdale1982', ['Drysdale P.', 'Garnaut R.'], 1982, 'Trade Intensities and the Analysis of Bilateral Trade Flows in a Many-Country World: A Survey', 'Hitotsubashi Journal of Economics', '22', '2', '62–84', { url: 'https://ideas.repec.org/r/hit/hitjec/v22y1982i2p62-84.html' }),
   article('yeats1998', ['Yeats A.J.'], 1998, 'Does Mercosur’s Trade Performance Raise Concerns about the Effects of Regional Trade Arrangements?', 'The World Bank Economic Review', '12', '1', '1–28', { url: 'https://ideas.repec.org/a/oup/wbecrv/v12y1998i1p1-28.html' }),
-  paper('iapadre2009', ['Iapadre L.', 'Tironi F.'], 2009, 'Measuring Trade Regionalisation: The Case of Asia', 'UNU-CRIS', 'Working Paper W-2009/9', { url: 'https://cris.unu.edu/sites/cris.unu.edu/files/W-2009-9.pdf' }),
+  paper('iapadre2009', ['Iapadre L.', 'Tironi F.'], 2009, 'Measuring Trade Regionalisation: The Case of Asia', 'UNU-CRIS', 'Working Paper W-2009/9'),
   book('mikic2007', ['Mikic M.', 'Gilbert J.'], 2007, 'Trade Statistics in Policymaking: A Handbook of Commonly Used Trade Indices and Indicators', 'Bangkok', 'United Nations ESCAP, ST/ESCAP/2491', { url: 'https://digitallibrary.un.org/record/630132/files/ST_ESCAP_2491-EN.pdf' }),
   document('wits', 'World Bank', 2024, 'Trade Indicators', 'World Integrated Trade Solution (WITS), Online Help', { url: 'https://wits.worldbank.org/wits/wits/witshelp/Content/Utilities/e1.trade_indicators.htm' }),
   document('practical2012', 'WTO and UNCTAD', 2012, 'A Practical Guide to Trade Policy Analysis', 'Geneva: World Trade Organization, Chapter 1', { url: 'https://unctad.org/system/files/official-document/gds2012d2_ch1_en.pdf' }),
@@ -192,7 +192,7 @@ const LIST: Ref[] = [
   article('bai2003', ['Bai J.', 'Perron P.'], 2003, 'Computation and analysis of multiple structural change models', 'Journal of Applied Econometrics', '18', '1', '1–22', { doi: '10.1002/jae.659' }),
 
   // ---------- Данные ----------
-  document('wdi', 'World Bank', 2026, 'World Development Indicators: Tariff rate, applied and most favored nation, simple and weighted mean, all products', 'Based on WITS, UNCTAD TRAINS and WTO', { url: 'https://data.worldbank.org/indicator/TM.TAX.MRCH.WM.AR.ZS' }),
+  document('wdi-tariff', 'World Bank', 2026, 'World Development Indicators: Tariff rate, applied and most favored nation, simple and weighted mean, all products', 'Based on WITS, UNCTAD TRAINS and WTO', { url: 'https://data.worldbank.org/indicator/TM.TAX.MRCH.WM.AR.ZS' }),
   paper('gaulier2010', ['Gaulier G.', 'Zignago S.'], 2010, 'BACI: International Trade Database at the Product-Level. The 1994–2007 Version', 'CEPII', 'Working Paper 2010-23', { url: 'https://www.cepii.fr/CEPII/en/publications/wp/abstract.asp?NoDoc=2726' }),
   paper('conte2022', ['Conte M.', 'Cotterlaz P.', 'Mayer T.'], 2022, 'The CEPII Gravity Database', 'CEPII', 'Working Paper 2022-05', { url: 'https://ideas.repec.org/p/cii/cepidt/2022-05.html' }),
   paper('marini2018', ['Marini M.', 'Dippelsman R.', 'Stanger M.'], 2018, 'New Estimates for Direction of Trade Statistics', 'International Monetary Fund', 'Working Paper WP/18/16', { url: 'https://www.imf.org/en/publications/wp/issues/2018/01/24/new-estimates-for-direction-of-trade-statistics-45582' }),

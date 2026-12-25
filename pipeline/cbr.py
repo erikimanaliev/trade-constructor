@@ -142,6 +142,7 @@ def fx_doc(points: dict[str, Points], last: str, old: dict | None) -> dict:
         pts = points[code]
         ensure(len(pts) > 500, f"курс {code}: пришло только {len(pts)} значений")
         solid(f"курс {code}", pts, end)
+        ensure(all(v > 0 for _, v in pts), f"курс {code}: есть нулевые или отрицательные значения")
         by_month = monthly(pts, months, 7)
         years = {str(y): sig(average(pts, dt.date(y, 1, 1), dt.date(y, 12, 31))) for y in range(int(FIRST[:4]), end.year + (end.month == 12))}
         cur[code] = {"name": name, "m": by_month, "y": {k: v for k, v in years.items() if v}}

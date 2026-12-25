@@ -123,7 +123,7 @@ function python(f: Frame, list: Plan[]): string {
     ...(uses(list, 'exporter_year') ? ['d["exporter_year"] = d["exporter"] + "_" + d["year"].astype(str)'] : []),
     ...(uses(list, 'importer_year') ? ['d["importer_year"] = d["importer"] + "_" + d["year"].astype(str)'] : []),
   ];
-  const pip = [...(need.has('dyn') ? ['"numpy<2.4" pydynpd'] : []), ...(need.has('pf') ? ['pyfixest'] : []), ...(need.has('lm') || need.has('re') || need.has('iv') ? ['linearmodels'] : []), ...(need.has('sm') || need.has('smf') ? ['statsmodels'] : [])];
+  const pip = [...(need.has('dyn') ? ['"numpy<2.4" pydynpd'] : []), ...(need.has('pf') ? [body.flat().some((l) => l.includes('MapDemeaner')) ? '"pyfixest>=0.60"' : 'pyfixest'] : []), ...(need.has('lm') || need.has('re') || need.has('iv') ? ['linearmodels'] : []), ...(need.has('sm') || need.has('smf') ? ['statsmodels'] : [])];
   return `${[
     '# Повторяет модель с сайта «Конструктор внешней торговли».',
     '# Скачайте на той же странице таблицу CSV, положите рядом и впишите имя файла.',
@@ -267,8 +267,8 @@ function pyModel(f: Frame, p: Plan, need: Set<string>): string[] {
     const exog = p.x.filter((x) => !p.endog.includes(x));
     return [...head, `m = pf.feols("${p.y} ~ ${plus(exog)}${fe} | ${p.endog.join(' + ')} ~ ${p.z.join(' + ')}", data=d, vcov=${vcov})`, table];
   }
-  // С тремя наборами эффектов и с эффектом пары pyfixest до такой точности не сходится, а обычной хватает до девятого знака
-  const tight = method === 'ppml' && p.fe.length < 3 && !p.fe.includes('pair') ? ', iwls_tol=1e-10, iwls_maxiter=200' : method === 'ppml' ? ', iwls_maxiter=200' : '';
+  // С тремя наборами эффектов и с эффектом пары способ, который pyfixest берёт сам, не сходится. Обычные поочерёдные средние сходятся за секунды
+  const tight = method === 'ppml' && p.fe.length < 3 && !p.fe.includes('pair') ? ', iwls_tol=1e-10, iwls_maxiter=200' : method === 'ppml' ? ', iwls_maxiter=200, demeaner=pf.MapDemeaner(fixef_maxiter=100_000)' : '';
   // Константу pyfixest теряет, когда переменные большие, поэтому она задана как эффект из одной группы: числа те же
   if (method === 'ppml' && !p.fe.length) {
     const at = p.m.out.names.indexOf('const');

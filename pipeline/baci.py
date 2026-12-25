@@ -456,11 +456,14 @@ def update() -> bool:
     current = have.get("version", "")
     seen = read_json(DATA / "sources.json")["sources"].get("baci", {}).get("released", "")
     version, url = uploaded_version(), f"{RELEASES}/manual-baci/BACI_{{hs}}_V{{v}}.zip"
-    if version <= current:
+    # Архивы, приложенные руками, берём и под прежним номером, если человек попросил собрать заново: сайт CEPII тогда может быть недоступен
+    force = os.environ.get("FORCE") == "true"
+    if not (version and (version > current or (version == current and force))):
         version, url = latest_version(), FILE
     # Под тем же номером CEPII тоже перевыкладывает: это видно по дате файла
-    fresh = version > current or (version == current and published(url.format(hs="HS12", v=version)) > seen)
-    if not fresh and os.environ.get("FORCE") != "true":
+    # Архивов три, и перевыложить могут любой из них
+    fresh = force or version > current or (version == current and max(published(url.format(hs=hs, v=version)) for hs in ("HS12", "HS17", LONG.hs)) > seen)
+    if not fresh:
         update_passport("baci")
         print(f"BACI: новее {current} ничего нет")
         return False

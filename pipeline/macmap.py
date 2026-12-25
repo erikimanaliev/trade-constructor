@@ -70,7 +70,7 @@ def average(con, archive: Path, year: int) -> None:
     """Простое среднее по товарам. Файл года весит 3,6 ГБ, поэтому читаем его прямо из архива."""
     with subprocess.Popen(["unzip", "-p", str(archive), f"Tariffs_2001_2019/mmhs6_{year}.csv"], stdout=subprocess.PIPE) as p:
         con.execute(f"""
-            insert into avg_t select e, i, {year}, avg(adv), count(*), count(adv), min(y), max(y)
+            insert into avg_t select e, i, {year}, avg(adv), count(*), count(adv), min(y), max(y), count(distinct hs6)
             from read_csv('/dev/fd/{p.stdout.fileno()}', header=true, auto_detect=false, parallel=false, delim=',',
                           columns={{'i':'VARCHAR','e':'VARCHAR','hs6':'VARCHAR','y':'INTEGER','adv':'DOUBLE'}})
             group by e, i""")
@@ -82,7 +82,7 @@ def check(con) -> None:
     def rate(e: str, i: str, y: int) -> float:
         return con.execute("select 100*t from avg_t where e=? and i=? and y=?", [e, i, y]).fetchone()[0]
 
-    odd = con.execute(f"select count(*) from avg_t where n<>{PRODUCTS} or full_n<>n or y0<>y or y1<>y or not (t between 0 and 1)").fetchone()[0]
+    odd = con.execute(f"select count(*) from avg_t where n<>{PRODUCTS} or codes<>n or full_n<>n or y0<>y or y1<>y or not (t between 0 and 1)").fetchone()[0]
     ensure(odd == 0, f"MAcMap: странных пар {odd}")
     for y in YEARS:
         rows, imp, exp = con.execute("select count(*), count(distinct i), count(distinct e) from avg_t where y=?", [y]).fetchone()
@@ -100,7 +100,7 @@ def main() -> None:
     a = ap.parse_args()
 
     con = duckdb.connect()
-    con.execute("create table avg_t(e varchar, i varchar, y integer, t double, n integer, full_n integer, y0 integer, y1 integer)")
+    con.execute("create table avg_t(e varchar, i varchar, y integer, t double, n integer, full_n integer, y0 integer, y1 integer, codes integer)")
     with tempfile.TemporaryDirectory() as tmp:
         archive = a.zip or Path(tmp) / "macmap.zip"
         if not a.zip:

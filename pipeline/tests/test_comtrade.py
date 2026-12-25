@@ -63,6 +63,24 @@ class Gate(unittest.TestCase):
             with self.subTest(groups=groups, total=total), self.assertRaisesRegex(CheckError, "группы товаров дают"):
                 comtrade.whole("KAZ", groups, total)
 
+    def test_lost_total(self):
+        """В новой версии отчёта нет итога, который в прежней был."""
+        t = Table(Path("нет такого файла"), ["2025-01", "2025-02"])
+        for flow, who in (("m", "W"), ("x", "W"), ("x", "CHN")):
+            t.put("2025-01", 5e6, flow, who, "TOTAL")
+        was = t.totals("2025-01")
+        t.drop("2025-01")
+        t.put("2025-01", 5e6, "m", "W", "TOTAL")
+        with self.assertRaises(CheckError):
+            comtrade.kept("KAZ", was, t.totals("2025-01"))
+
+    def test_small_value(self):
+        """400 долларов это не ноль."""
+        t = Table(Path("нет такого файла"), ["2025-01", "2025-02"])
+        t.put("2025-01", 400, "x", "CHN", "97")
+        t.put("2025-02", 5000, "x", "CHN", "97")
+        self.assertEqual((t.get("2025-01", "x", "CHN", "97"), t.get("2025-02", "x", "CHN", "97")), (0.4, 5))
+
     def test_steady(self):
         old = {"axis": ["2021", "2022", "2023"], "v": {"m": {"W": {"TOTAL": [100, 100, 100]}, "CHN": {"87": [10, 10, 10]}}}}
         good = {("m", "W", "TOTAL"): {"2021": 110, "2022": 90, "2023": 500}, ("m", "CHN", "87"): {"2021": 90}}
@@ -124,10 +142,27 @@ class Reporting(unittest.TestCase):
         self.assertIn(417, got["years"]["2012"])  # отчиталась, и это видно
         self.assertEqual(got["old"], {"2012": [417]})  # но в старых кодах; у 762 есть и новые
 
+    def test_later_than_baci(self):
+        """Отчёт, который появился после выхода BACI, в BACI не попал. Перевыложенный старый остаётся."""
+        def call(path, **q):
+            rows = [(c, "2013-05-01") for c in range(1000, 1153)] + [(12, "2026-03-31"), (268, "2026-03-26")]
+            return {"data": [{"reporterCode": c, "classificationCode": "H4", "firstReleased": d} for c, d in rows]}
+
+        known = {"years": {"2012": [*range(1000, 1153), 268]}}
+        baci = {"sources": {"baci": {"released": "2026-01-22", "period": ["2012", "2024"]}}}
+        with mock.patch.object(comtrade, "call", call), mock.patch.object(comtrade, "today", lambda: "2013-05-01"), mock.patch.object(comtrade, "previous", lambda p: None), \
+                mock.patch.object(comtrade, "read_json", lambda p, d=None: baci if p.name == "sources.json" else known):
+            got = comtrade.reporting()
+        self.assertEqual(got["late"]["2012"], [12])
+        self.assertNotIn(12, got["years"]["2012"])
+        self.assertIn(268, got["years"]["2012"])
+
     def test_published_file(self):
         told = read_json(DATA / "refs" / "reporting.json")
         for y, late in told["old"].items():
             self.assertTrue(set(late) <= set(told["years"][y]), y)
+        for y, late in told["late"].items():
+            self.assertFalse(set(late) & set(told["years"][y]), y)
         self.assertTrue({417, 51, 498, 804} <= set(told["old"]["2012"]))  # Кыргызстан, Армения, Молдавия, Украина
 
 
