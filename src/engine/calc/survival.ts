@@ -36,11 +36,12 @@ export interface LifeTable {
 
 /** Оценка Каплана и Мейера (1958): S(n) = Π (1 − d / r). Незаконченные отрезки участвуют, пока за ними можно следить. */
 export function kaplanMeier(list: { years: number; ended: boolean }[]): LifeTable {
-  const max = list.reduce((m, s) => Math.max(m, s.years), 0);
+  // Год, после которого не проследили ни за кем, ответа не даёт: иначе вышло бы, что его переживают все
+  const max = list.reduce((m, s) => Math.max(m, s.ended ? s.years : s.years - 1), 0);
   const risk = new Float64Array(max);
   const ended = new Float64Array(max);
   for (const s of list) {
-    for (let n = 0; n < s.years; n++) risk[n]++;
+    for (let n = 0; n < Math.min(s.years, max); n++) risk[n]++;
     if (s.ended) ended[s.years - 1]++;
   }
   const alive = new Float64Array(max);

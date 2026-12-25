@@ -3,12 +3,14 @@ import type { Store } from '../data/store';
 import type { F } from '../formula';
 import type { Band, ColumnsResult, Note, RefId, SourceId, StepInfo, TableResult } from '../outcome';
 import type { ChartKind, Params, Sheet } from '../recipe';
+import type { SheetRun } from '../sheetrun';
 
 export type CatalogGroup = 'flows' | 'structure' | 'special' | 'concentration' | 'similarity' | 'intra' | 'prices' | 'tariffs' | 'complexity' | 'mirror' | 'money';
 
 /** Какие настройки показывать. step говорит, к какому шагу конструктора относится настройка. */
 export type Control =
-  | { k: 'countries'; step: 'data'; label: string; max: number; unions: boolean; all?: boolean }
+  /** whole: показателю нужны группы целиком, отдельная страна ему не подходит */
+  | { k: 'countries'; step: 'data'; label: string; max: number; unions: boolean; all?: boolean; whole?: boolean }
   | { k: 'partner'; step: 'data'; label: string; world?: boolean; unions?: boolean; only?: string[] }
   | { k: 'dest'; step: 'data'; label: string }
   | { k: 'region'; step: 'data'; label: string }
@@ -18,7 +20,7 @@ export type Control =
   | { k: 'years'; step: 'filter'; single?: boolean; min?: number }
   | { k: 'partners'; step: 'filter' }
   | { k: 'products'; step: 'filter' }
-  | { k: 'n' | 'base' | 'lag' | 'cut'; step: 'calc'; label: string; min: number; max: number; hint?: string }
+  | { k: 'n' | 'base' | 'lag' | 'cut'; step: 'calc'; label: string; min: number; max: number; hint?: string; /** Год должен лежать внутри выбранных лет */ inside?: boolean }
   | { k: 'variant'; step: 'calc'; label: string; options: { id: string; label: string; what: string }[] };
 
 /** То, что возвращает показатель со своим алгоритмом. */
@@ -50,6 +52,8 @@ export interface Indicator {
   /** Формула как в статьях и обозначения */
   formula: F;
   where: [string, string][];
+  /** Формула разновидности, если она другая */
+  formulaFor?(p: Params): { formula: F; where?: [string, string][] } | undefined;
   controls: Control[];
   defaults: Params;
   bands?: Band[];
@@ -61,6 +65,8 @@ export interface Indicator {
   title(p: Params): string;
   /** Показатель, который записывается формулой */
   sheet?(p: Params): Sheet;
+  /** Оговорки, для которых нужны посчитанные блоки листа */
+  notes?(run: SheetRun, p: Params): Note[];
   /** Показатель со своим алгоритмом */
   compute?(store: Store, p: Params): Promise<Special>;
   /** Чтение результата словами. Если не задано, работает общее правило: последний год, изменение, максимум */

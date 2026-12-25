@@ -2,7 +2,7 @@ import { eq, frac, id, num, op, paren, row, type F } from '../formula';
 import type { Params } from '../recipe';
 import { countryLabel } from '../refs';
 import { about, ALL, BY, calc, COUNTRIES, FLOWS, goods, LEVEL, minus, plus, PRODUCTS, r, times, total, trade, v, who, whose, YEARS } from './build';
-import type { Indicator } from './types';
+import type { Control, Indicator } from './types';
 
 const abs = (...x: F[]): F => row(op('|'), ...x, op('|'));
 const other = (p: Params) => p.partner ?? 'CHN';
@@ -10,6 +10,9 @@ const other = (p: Params) => p.partner ?? 'CHN';
 const withWho = (p: Params) => (!p.partner || p.partner === 'world' || p.partner === 'all' ? [] : [p.partner]);
 const pair = (p: Params) => `${whose(p)}${withWho(p).length ? ` ${countryLabel(withWho(p)[0], 'w')}` : ' со всем миром'}`;
 const LEVELS = 'Чем подробнее коды товаров, тем ниже показатель: внутри широкой группы разные товары выглядят одинаковыми. Сравнивайте расчёты только на одном уровне.';
+
+/** Торговля союза с самим собой: отдельная страна здесь не подходит */
+const UNIONS: Control = { k: 'countries', step: 'data', label: 'Союзы и группы', max: 8, unions: true, whole: true };
 
 /** Насколько торговля двух стран похожа, дополняет друг друга и крепко ли они связаны. */
 export const PAIR_INDICATORS: Indicator[] = [
@@ -74,7 +77,7 @@ export const PAIR_INDICATORS: Indicator[] = [
     limits: ['Показатель растёт и от сокращения торговли с остальными: при санкциях интенсивность с оставшимися партнёрами взлетает.', 'Причины не видны: это может быть соседство, язык, соглашение или вынужденный выбор.'],
     refs: ['brown1949', 'kojima1964', 'drysdale1982', 'wits'],
     formula: r(v('I', 'ij'), op('='), frac(frac(v('X', 'ij'), v('X', 'i')), frac(v('M', 'j'), r(v('M', 'w'), minus, v('M', 'i'))))),
-    where: [['X_ij', 'экспорт страны i в страну j'], ['X_i', 'весь экспорт страны i'], ['M_j', 'весь импорт страны j'], ['M_w − M_i', 'мировой импорт без импорта самой страны i: себе она продать не может']],
+    where: [['X_ij', 'экспорт страны i в страну j'], ['X_i', 'весь экспорт страны i'], ['M_j', 'весь импорт страны j. Если это союз, куда входит и страна i, то без её импорта'], ['M_w − M_i', 'мировой импорт без импорта самой страны i: себе она продать не может']],
     controls: [COUNTRIES('Кто продаёт', 12), { k: 'partner', step: 'data', label: 'Кто покупает', unions: true }, YEARS, { k: 'variant', step: 'calc', label: 'Как считать мировой рынок', options: [{ id: 'own', label: 'без самой страны', what: 'Поправка Коджимы: страна не продаёт сама себе' }, { id: 'wits', label: 'весь мир', what: 'Как в WITS Всемирного банка' }] }],
     defaults: { countries: ['KAZ', 'KGZ', 'ARM', 'UZB', 'BLR', 'CHN'], years: ALL, partner: 'RUS', variant: 'own' },
     bands: [{ from: 0, to: 1, label: 'слабее обычного' }, { from: 1, to: 1e9, label: 'сильнее обычного' }],
@@ -87,7 +90,8 @@ export const PAIR_INDICATORS: Indicator[] = [
       blocks: [
         trade('A', { flow: 'x', partners: [other(p)] }),
         trade('T', { flow: 'x' }),
-        trade('M', { who: other(p), flow: 'm' }),
+        // Продавец может сам входить в группу покупателей: его ввоз из неё убираем, иначе он сравнивался бы и сам с собой
+        p.variant === 'wits' ? trade('M', { who: other(p), flow: 'm' }) : trade('M', { who: 'world', flow: 'x', partners: [other(p)], exceptPartners: ['this'] }),
         trade('W', { who: 'world', flow: 'm' }),
         ...(p.variant === 'wits' ? [] : [trade('N', { flow: 'm' })]),
       ],
@@ -107,7 +111,7 @@ export const PAIR_INDICATORS: Indicator[] = [
     refs: ['mikic2007', 'iapadre2009'],
     formula: r(v('S', 'r'), op('='), frac(v('T', 'rr'), v('T', 'r')), times, num('100')),
     where: [['T_rr', 'торговля стран союза между собой'], ['T_r', 'вся торговля стран союза']],
-    controls: [COUNTRIES('Союзы и группы', 8), FLOWS('x', 'm', 'turnover'), YEARS, PRODUCTS, { k: 'variant', step: 'calc', label: 'Поправка на размер', options: [{ id: 'share', label: 'без поправки', what: 'Обычная доля, от 0 до 100 %' }, { id: 'sized', label: 'с поправкой', what: 'Доля делится на вес союза в мировой торговле: во сколько раз союз важнее для себя, чем для мира' }] }],
+    controls: [UNIONS, FLOWS('x', 'm', 'turnover'), YEARS, PRODUCTS, { k: 'variant', step: 'calc', label: 'Поправка на размер', options: [{ id: 'share', label: 'без поправки', what: 'Обычная доля, от 0 до 100 %' }, { id: 'sized', label: 'с поправкой', what: 'Доля делится на вес союза в мировой торговле: во сколько раз союз важнее для себя, чем для мира' }] }],
     defaults: { countries: ['u:eaeu', 'u:cis', 'u:eu', 'u:asean'], years: ALL, flow: 'x', variant: 'share' },
     chart: 'line',
     sources: ['baci'],
@@ -126,7 +130,7 @@ export const PAIR_INDICATORS: Indicator[] = [
     refs: ['iapadre2009'],
     formula: r(v('STI', 'r'), op('='), frac(r(v('HI', 'r'), minus, v('HE', 'r')), r(v('HI', 'r'), plus, v('HE', 'r')))),
     where: [['HI_r', 'доля союза в торговле его стран, делённая на его долю в торговле остального мира'], ['HE_r', 'то же для внешней торговли: доля остального мира у союза и у самого остального мира']],
-    controls: [COUNTRIES('Союзы и группы', 8), YEARS],
+    controls: [UNIONS, YEARS],
     defaults: { countries: ['u:eaeu', 'u:cis', 'u:eu', 'u:asean'], years: ALL },
     chart: 'line',
     sources: ['baci'],
@@ -151,20 +155,20 @@ export const PAIR_INDICATORS: Indicator[] = [
     id: 'orientation',
     group: 'similarity',
     name: 'Региональная ориентация (Йитс)',
-    short: 'Какие товары страна направляет именно в этот регион, а не в другие',
+    short: 'Какие товары занимают в экспорте в этот регион больше места, чем в экспорте в остальные страны',
     aka: ['regional orientation index', 'Yeats', 'ориентация экспорта', 'отклонение торговли', 'trade diversion'],
-    what: 'Доля товара в экспорте в регион, делённая на его долю в экспорте за пределы региона. Больше единицы: товар идёт в основном в регион.',
-    when: 'Когда надо найти товары, для которых союз или один партнёр стал главным рынком. Рост у неконкурентных товаров часто считают признаком отклонения торговли.',
+    what: 'Доля товара в экспорте в регион, делённая на его долю в экспорте за пределы региона. Больше единицы: в экспорте в регион товар занимает больше места, чем в экспорте в остальные страны. Это не значит, что в регион уходит большая часть товара.',
+    when: 'Когда надо найти товары, которые в торговле с союзом или одним партнёром значат больше, чем в остальной. Рост у неконкурентных товаров часто считают признаком отклонения торговли.',
     limits: ['У товаров, которые продают только в регион, показатель не определён: делить не на что.', 'Высокое значение может объясняться близостью и общими стандартами, а не льготами.'],
     refs: ['yeats1998', 'mikic2007'],
     formula: r(v('RO', 'k'), op('='), frac(frac(v('X', 'rk'), v('X', 'r')), frac(v('X', 'ok'), v('X', 'o')))),
     where: [['X_rk, X_r', 'экспорт товара k и весь экспорт в регион'], ['X_ok, X_o', 'то же для остальных стран']],
     controls: [COUNTRIES('Страна', 1), { k: 'partner', step: 'data', label: 'Регион или партнёр', unions: true }, LEVEL(2, 4), YEARS, PRODUCTS],
     defaults: { countries: ['BLR'], years: [2012, 2021], partner: 'u:eaeu', level: 2 },
-    bands: [{ from: 0, to: 1, label: 'чаще в другие страны' }, { from: 1, to: 1e9, label: 'чаще в регион' }],
+    bands: [{ from: 0, to: 1, label: 'доля в регион меньше' }, { from: 1, to: 1e9, label: 'доля в регион больше' }],
     chart: 'bar',
     sources: ['baci'],
-    title: (p) => `Что ${countryLabel(p.countries[0] ?? 'BLR')} направляет ${countryLabel(other(p), 'to')} чаще, чем в другие страны${about(p)}`,
+    title: (p) => `Региональная ориентация: экспорт ${whose(p)} ${countryLabel(other(p), 'to')} против остальных стран${about(p)}`,
     sheet: (p) => ({
       countries: p.countries,
       years: p.years,
@@ -190,6 +194,11 @@ export const PAIR_INDICATORS: Indicator[] = [
     refs: ['grubel1975', 'greenaway1994'],
     formula: eq(id('GL'), row(num('1'), minus, frac(total('k', abs(v('X', 'k'), minus, v('M', 'k'))), total('k', paren(v('X', 'k'), plus, v('M', 'k')))))),
     where: [['X_k, M_k', 'экспорт и импорт товара k с выбранным партнёром']],
+    formulaFor: (p) => {
+      if (p.variant !== 'balanced' || p.by === 'product') return undefined;
+      const all = total('k', paren(v('X', 'k'), plus, v('M', 'k')));
+      return { formula: eq(id('GL*'), frac(row(all, minus, total('k', abs(v('X', 'k'), minus, v('M', 'k')))), row(all, minus, abs(total('k', v('X', 'k')), minus, total('k', v('M', 'k')))))) };
+    },
     controls: [COUNTRIES('Страны', 12), { k: 'partner', step: 'data', label: 'С кем', world: true, unions: true }, BY('Показать', 'total', 'product'), LEVEL(4, 6, 2), YEARS, PRODUCTS, { k: 'variant', step: 'calc', label: 'Поправка на сальдо', options: [{ id: 'plain', label: 'без поправки', what: 'Обычный индекс' }, { id: 'balanced', label: 'с поправкой', what: 'Исправленный индекс Грубеля и Ллойда: общий дисбаланс торговли его не занижает. Для отдельных товаров не считается' }] }],
     defaults: { countries: ['BLR', 'KAZ', 'KGZ', 'ARM', 'UZB', 'CHN'], years: ALL, partner: 'RUS', by: 'total', level: 6, variant: 'plain' },
     chart: 'line',
@@ -207,9 +216,9 @@ export const PAIR_INDICATORS: Indicator[] = [
     id: 'miit',
     group: 'intra',
     name: 'Предельная внутриотраслевая торговля (Брюльхарт)',
-    short: 'Растёт ли торговля одинаковыми товарами или разными, от 0 до 1',
+    short: 'Меняются ли ввоз и вывоз одних товаров вместе или порознь, от 0 до 1',
     aka: ['marginal intra-industry trade', 'MIIT', 'Brülhart', 'индекс A'],
-    what: 'Смотрит не на уровень, а на прирост: увеличились ли ввоз и вывоз одного и того же товара вместе.',
+    what: 'Смотрит не на уровень, а на изменение: сдвинулись ли ввоз и вывоз одного и того же товара вместе, в одну сторону. Одновременное падение даёт такое же высокое число, как одновременный рост.',
     when: 'Когда изучают последствия открытия рынка: чем выше индекс, тем спокойнее обычно проходит перестройка отраслей.',
     limits: ['Зависит от выбранных лет и чувствителен к ценам: возьмите несколько вариантов окна.', LEVELS],
     refs: ['brulhart1994'],
@@ -219,7 +228,7 @@ export const PAIR_INDICATORS: Indicator[] = [
     defaults: { countries: ['BLR', 'KAZ', 'KGZ', 'ARM', 'UZB', 'CHN'], years: ALL, partner: 'RUS', level: 6, lag: 3 },
     chart: 'line',
     sources: ['baci'],
-    title: (p) => `Прирост внутриотраслевой торговли ${pair(p)}${about(p)}`,
+    title: (p) => `Предельная внутриотраслевая торговля ${pair(p)}${about(p)}`,
     sheet: (p) => {
       const n = p.lag ?? 3;
       return {

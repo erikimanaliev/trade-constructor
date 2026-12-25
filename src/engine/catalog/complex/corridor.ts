@@ -31,16 +31,23 @@ type Line = CorridorRow & { via: string };
 const before = (r: CorridorRow) => (r.allOut === 0 ? 'нет' : r.allOut < LITTLE * r.out[1] ? 'почти нет' : 'да');
 
 /** О вывозе каких стран ничего не известно и у каких средние взяты не по всем годам. */
-function unknown(all: CorridorResult[], dest: string, { before: b, after: a }: ReturnType<typeof periods>): Note[] {
+function unknown(all: CorridorResult[], origin: string, dest: string, { before: b, after: a }: ReturnType<typeof periods>): Note[] {
   const size = ([x, y]: Years) => y - x + 1;
   const gone = all.filter((r) => !r.known[0].length || !r.known[1].length);
   const part = all.filter((r) => !gone.includes(r) && (r.known[0].length < size(b) || r.known[1].length < size(a)));
-  const to = countryLabel(dest, 'to');
+  // У одной страны может молчать пара «откуда», у другой пара «куда»: называем именно тот поток, которого не видно
+  const why = (r: CorridorResult) => {
+    const flows = [
+      ...(r.blank.into.length ? [`о ввозе из ${countryLabel(origin, 'g')} за ${yearList(r.blank.into)}`] : []),
+      ...(r.blank.out.length ? [`о вывозе ${countryLabel(dest, 'to')} за ${yearList(r.blank.out)}`] : []),
+    ];
+    return `${countryLabel(r.via)}: ${and(flows)}`;
+  };
   return [
     ...(gone.length
-      ? [warn('О части стран судить нельзя', `${and(gone.map((r) => countryLabel(r.via)))}: за ${span(gone[0].known[0].length ? a : b)} годы о вывозе ${to} не сообщила ни одна из двух сторон. Это пропуск, а не ноль, поэтому в расчёте ${gone.length > 1 ? 'этих стран' : 'этой страны'} нет.`)]
+      ? [warn('О части стран судить нельзя', `Ни одна из двух сторон не сообщила: ${gone.map(why).join('; ')}. Это пропуск, а не ноль, поэтому в расчёте ${gone.length > 1 ? 'этих стран' : 'этой страны'} нет.`)]
       : []),
-    ...(part.length ? [info('Средние взяты не по всем годам', `${part.map((r) => `${countryLabel(r.via)}: ${yearList(r.known.flat())}`).join('; ')}. За остальные годы о вывозе ${to} не известно ничего.`)] : []),
+    ...(part.length ? [info('Средние взяты не по всем годам', `Ни одна из двух сторон не сообщила: ${part.map(why).join('; ')}. Средние посчитаны по остальным годам.`)] : []),
   ];
 }
 
@@ -169,7 +176,7 @@ export const corridorIndicator: Indicator = {
     const all = await Promise.all(vias.map((via) => corridor(store, { origin, via, dest, base: b, now: a, ...goods, minValue: 1000, minGrowth: 2 })));
     const got = all.filter((r) => r.known[0].length && r.known[1].length);
     if (!got.length)
-      throw new NotAvailable(`О вывозе ${countryLabel(dest, 'to')} из ${and(vias.map((i) => countryLabel(i, 'g')))} за нужные годы не сообщила ни одна из сторон.`, 'Это пропуск в данных, а не нулевая торговля. Возьмите другую страну или другой период.');
+      throw new NotAvailable(`${unknown(all, origin, dest, when)[0].text.split('. ')[0]}.`, 'Это пропуск в данных, а не нулевая торговля. Возьмите другую страну или другой период.');
     const list: Line[] = got.flatMap((r) => r.rows.filter((x) => x.out[1] > 0).map((x) => ({ via: r.via, ...x }))).sort((x, y) => y.matched - x.matched);
     const name = await labelsOf(store, [...new Set(list.map((r) => r.id))]);
     const [from, to] = [countryLabel(origin, 'g'), countryLabel(dest, 'to')];
@@ -214,7 +221,7 @@ export const corridorIndicator: Indicator = {
             ),
       notes: [
         warn('Совпадение потоков ещё не реэкспорт', `Таблица показывает, по каким товарам ввоз из ${from} и вывоз ${to} выросли одновременно. Страна могла ввезти товар для себя, а вывезти свой такой же. Доказать реэкспорт можно только документами о происхождении и движении товара.`),
-        ...unknown(all, dest, when),
+        ...unknown(all, origin, dest, when),
         ...(await disputed(store, got.map((r) => r.via), origin, a[1], p.long ? 1992 : 2012)),
         ...(await oneSided(store, got.map((r) => r.via), dest, when)),
         ...(await preliminary(store, a[1])),

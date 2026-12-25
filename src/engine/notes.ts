@@ -5,6 +5,7 @@ import { oldCodes, silentYears, type Reporting } from './data/reporting';
 import { readMeta, readReporting, type OneFlow } from './data/trade';
 import { and, count, NBSP, years as spans } from './format';
 import { refs, type Node } from './lang';
+import { CUT, priceSums } from './lang/functions';
 import type { Note } from './outcome';
 import type { Sheet, TradeBlock } from './recipe';
 import { BY_CODE, BY_ISO, countryLabel, expandCountries, FOCUS } from './refs';
@@ -38,7 +39,7 @@ interface Input {
   nodes: Node[];
 }
 
-const NOTES: ((x: Input) => Note[] | Promise<Note[]>)[] = [empty, missing, mirrored, inOldCodes, holes, incomplete, versions, smallBase, reexport, macroHoles, few, mixedPrices, unitPrices, halfWeighed, weightCover, unions, sides, lastIsPreliminary];
+const NOTES: ((x: Input) => Note[] | Promise<Note[]>)[] = [empty, missing, mirrored, inOldCodes, holes, incomplete, versions, smallBase, reexport, macroHoles, few, mixedPrices, unitPrices, halfWeighed, weightCover, priceCover, unions, sides, lastIsPreliminary];
 
 export async function sheetNotes(store: Store, sheet: Sheet, run: SheetRun): Promise<Note[]> {
   const [meta, reporting] = await Promise.all([readMeta(store), readReporting(store)]);
@@ -322,18 +323,37 @@ function weightCover(x: Input): Note[] {
     x.trade.flatMap((b) => {
       const g = r.env[b.id.toUpperCase()] as Grid;
       if (!g.cover) return [];
-      return g.axis.labels.flatMap((year, t) => (g.cover![1][t] > 0 ? [{ who: r.label, year, share: g.cover![0][t] / g.cover![1][t], tons: !!b.weight }] : []));
+      return g.axis.labels.flatMap((year, t) => (g.cover![1][t] > 0 ? [{ who: r.label, block: b.id, year, share: g.cover![0][t] / g.cover![1][t] }] : []));
     }),
   );
   if (!list.length) return [];
   const worst = list.reduce((a, b) => (b.share < a.share ? b : a));
   if (worst.share > 0.99) return [];
-  const last = list.filter((r) => r.who === worst.who).at(-1)!;
+  // Доля другого блока это доля другого потока: сравнивать годы можно только внутри одного
+  const last = list.filter((r) => r.who === worst.who && r.block === worst.block).at(-1)!;
   const pct = (n: number) => value(n * 100, { k: 'percent' });
-  const where = `${x.run.runs.length > 1 ? `${worst.who}, ` : ''}${worst.year}${NBSP}год`;
+  const kinds = new Set(x.trade.filter((b) => b.weight || b.weighed).map((b) => JSON.stringify([b.who, b.flow, b.partners, b.exceptPartners])));
+  const where = `${kinds.size > 1 ? `блок ${worst.block}, ` : ''}${x.run.runs.length > 1 ? `${worst.who}, ` : ''}${worst.year}${NBSP}год`;
   const rest = last.year === worst.year ? '' : ` В ${last.year} году доля ${pct(last.share)}.`;
   const what = x.trade.some((b) => b.weighed) ? 'Цены посчитаны только по таким поставкам.' : 'Поэтому тонн здесь меньше, чем было на самом деле.';
   return [(worst.share < 0.9 ? warn : info)('Вес известен не у всех поставок', `Хуже всего ${where}: вес есть у поставок на ${pct(worst.share)} стоимости.${rest} ${what}`)];
+}
+
+/** Индекс цен видит только товары, у которых вес известен два года подряд, а цена не скакнула. Их может быть совсем мало. */
+function priceCover(x: Input): Note[] {
+  const list = calls(x, ['ФИШЕР', 'ЛАСПЕЙРЕС', 'ПААШЕ', 'ФИЗОБЪЁМ']).flatMap((n) =>
+    x.run.runs.flatMap((r) => {
+      const [v, q] = n.args.slice(0, 2).map((a) => r.memo.get(a));
+      if (!v || !q) return [];
+      const cut = n.args[2]?.t === 'num' ? n.args[2].v : CUT;
+      return priceSums(v, q, cut).flatMap((s, t) => (s.all > 0 ? [{ who: r.label, year: v.axis.labels[t], part: s.p1q1 / s.all, cut }] : []));
+    }),
+  );
+  if (!list.length) return [];
+  const worst = list.reduce((a, b) => (b.part < a.part ? b : a));
+  if (worst.part >= 0.5) return [];
+  const part = value(worst.part * 100, { k: 'percent' });
+  return [warn('Индекс цен держится на части товаров', `Хуже всего ${x.run.runs.length > 1 ? `${worst.who}, ` : ''}${worst.year}${NBSP}год: в сравнение с прошлым годом вошли товары на ${part} стоимости поставок с известным весом. Остальных не было в прошлом году, или их цена вышла за порог скачка (${worst.cut}). Попробуйте другой порог и сравните ответ.`)];
 }
 
 function mixedPrices(x: Input): Note[] {
@@ -343,7 +363,7 @@ function mixedPrices(x: Input): Note[] {
 }
 
 function unions(x: Input): Note[] {
-  const groups = [...new Set(x.trade.flatMap((b) => [...(b.who === 'this' ? x.run.runs.map((r) => r.id) : [b.who])].filter((i) => i.startsWith('u:') && !b.partners.length && !expandCountries(b.exceptPartners).some((e) => expandCountries([i]).includes(e)))))];
+  const groups = [...new Set(x.trade.flatMap((b) => [...(b.who === 'this' ? x.run.runs.map((r) => r.id) : [b.who])].filter((i) => i.startsWith('u:') && !b.partners.length && !expandCountries([i]).every((m) => expandCountries(b.exceptPartners).includes(m)))))];
   if (!groups.length) return [];
   return [info('Торговля участников между собой тоже внутри', `Сумма ${and(groups.map((g) => countryLabel(g, 'g')))} складывает торговлю всех участников, в том числе друг с другом. Чтобы оставить только внешнюю, исключите группу из партнёров.`)];
 }

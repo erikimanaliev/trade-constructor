@@ -114,7 +114,7 @@ export const PRESETS: Preset[] = [
     id: 'complexity',
     group: 'structure',
     question: 'Чья экономика сложнее?',
-    lead: 'Индекс экономической сложности (ECI) по экспорту 5 000 товаров',
+    lead: 'Индекс экономической сложности (ECI) по экспорту товаров из четырёх знаков',
     tags: ['ECI', 'сложность'],
     recipe: indicator('eci', { countries: ['g:exussr', 'CHN', 'TUR', 'IND', 'IRN', 'VNM', 'POL', 'DEU', 'JPN', 'USA'], years: [2024, 2024] }),
   },

@@ -23,8 +23,12 @@ function rule(p: Params): string {
   const from = main(p);
   if (p.variant === 'ec') return `у которых мало поставщиков (HHI больше ${fmt(EC, 0)}), а ввоз больше своего вывоза${from ? ` и главный поставщик ${countryLabel(from)}` : ''}`;
   const n = `не меньше ${pct((p.n ?? 50) / 100)}${NBSP}ввоза`;
-  return from ? `по которым ${n} идёт из ${countryLabel(from, 'g')}` : `по которым ${n} даёт одна страна`;
+  return from ? `у которых главный поставщик ${countryLabel(from)} и он даёт ${n}` : `по которым ${n} даёт одна страна`;
 }
+
+/** «ввоза» или «ввоза выбранных товаров»: доли считаются внутри отбора */
+const narrow = (p: Params) => !!(p.products?.length || p.exceptProducts?.length);
+const whole = (p: Params) => (narrow(p) ? 'ввоза выбранных товаров' : 'ввоза');
 
 interface Year {
   goods: Supplied[];
@@ -209,7 +213,7 @@ export const dependence: Indicator = {
         steps: {
           data,
           filter: { text: `${count(size, 'год', 'года', 'лет')}: ${span(p.years)}` },
-          calc: { text: `За каждый год сложили ввоз товаров, ${rule(p)}, и разделили на весь ввоз` },
+          calc: { text: `За каждый год сложили ввоз товаров, ${rule(p)}, и разделили на ${narrow(p) ? 'ввоз всех выбранных товаров' : 'весь ввоз'}` },
         },
       };
     }
@@ -232,7 +236,7 @@ export const dependence: Indicator = {
     if (!lines.length) throw new NotAvailable(`Товаров, ${rule(p)}, ${several ? 'у этих стран' : `у ${countryLabel(seen[0].iso, 'g')}`} в ${to} году нет.`, 'Снизьте порог, выберите другого поставщика или другие товары.');
     const name = await labelsOf(store, lines.toSorted((a, b) => b.value - a.value).map((l) => l.code));
     const told = ({ im, y, was }: (typeof now)[number]) => {
-      const say = (x: Year) => `${fmt(x.tied.length, 0)} из ${fmt(x.goods.length, 0)}, ${pct(x.value / x.total, 1)}${NBSP}ввоза`;
+      const say = (x: Year) => `${fmt(x.tied.length, 0)} из ${fmt(x.goods.length, 0)}, ${pct(x.value / x.total, 1)}${NBSP}${whole(p)}`;
       return `${several ? `${countryLabel(im.iso)}: ` : ''}${say(y)}${was?.total ? ` (в ${from}${NBSP}году ${say(was)})` : ''}`;
     };
     return {
@@ -241,7 +245,7 @@ export const dependence: Indicator = {
         (l) => ({ id: several ? `${l.iso}|${l.code}` : l.code, label: several ? `${countryLabel(l.iso)} · ${name(l.code)}` : name(l.code), country: l.iso, item: l.code }),
         [
           { id: 'v', label: `Ввоз, ${to}`, unit: USD, get: (l) => l.value },
-          { id: 'part', label: 'Доля товара во всём ввозе', unit: SHARE, get: (l) => l.part },
+          { id: 'part', label: narrow(p) ? 'Доля товара во ввозе выбранных' : 'Доля товара во всём ввозе', unit: SHARE, get: (l) => l.part },
           { id: 'share', label: 'Доля главного поставщика', unit: SHARE, get: (l) => l.topShare },
           ...(from < to ? [{ id: 'was', label: `Доля той же страны в ${from}${NBSP}году`, unit: SHARE, what: 'Пусто, если тогда товар не ввозили', get: (l: (typeof lines)[number]) => l.was }] : []),
           { id: 'hhi', label: 'Концентрация поставщиков (HHI)', unit: { k: 'hhi' }, what: `10 000: поставщик один. Порог Еврокомиссии: ${fmt(EC, 0)}`, get: (l) => l.hhi },
@@ -275,7 +279,7 @@ export const dependence: Indicator = {
       const parts = t.dim === 'part';
       const told = parts ? [`${countryLabel(rows[0].r.country!)}: ${ends(rows.map((x) => x.y).reduce((a, b) => a.map((v, i) => v + b[i])))}`] : rows.filter((x) => ends(x.y)).map((x) => `${x.r.label}: ${ends(x.y)}`);
       return [
-        `Какую часть ввоза составляют товары, ${rule(p)}. ${told.join('; ')}.`,
+        `Какую часть ${whole(p)} составляют товары, ${rule(p)}. ${told.join('; ')}.`,
         ...(parts && rows.length > 1 ? [`Больше всего это товары из ${countryLabel(rows[0].r.id, 'g')}: ${ends(rows[0].y)}.`] : []),
         last,
       ];
@@ -285,13 +289,13 @@ export const dependence: Indicator = {
     const lands = [...new Set(c.rows.map((r) => r.country!))];
     const part = (test: (n: number) => boolean) => c.rows.reduce((s, _, n) => (test(n) ? { n: s.n + 1, v: s.v + cell(c, n, 'part') } : s), { n: 0, v: 0 });
     const each = lands.map((iso) => ({ iso, ...part((n) => c.rows[n].country === iso) }));
-    if (lands.length > 1) return [`На товары, ${rule(p)}, в ${p.years[1]}${NBSP}году пришлось: ${each.toSorted((a, b) => b.v - a.v).map((e) => `${pct(e.v, 1)} ввоза ${countryLabel(e.iso, 'g')}`).join(', ')}.`, last];
+    if (lands.length > 1) return [`На товары, ${rule(p)}, в ${p.years[1]}${NBSP}году пришлось: ${each.toSorted((a, b) => b.v - a.v).map((e) => `${pct(e.v, 1)} ${whole(p)} ${countryLabel(e.iso, 'g')}`).join(', ')}.`, last];
     const by = [...new Set(who)].map((w) => ({ w, ...part((n) => who[n] === w) })).sort((a, b) => b.v - a.v);
     const iso = (name: string) => [...BY_CODE.values()].find((x) => x.n === name)?.i ?? name;
     const biggest = c.rows.slice(0, 3).map((r, n) => `${itemName(r.item!)} (${main(p) ? '' : `${who[n]}, `}${pct(cell(c, n, 'share'))}${cell(c, n, 'gone') > LOST ? ', но видны не все поставщики' : ''})`);
     return [
-      `В ${p.years[1]}${NBSP}году ${pct(each[0].v, 1)} ввоза ${countryLabel(lands[0], 'g')} пришлось на товары, ${rule(p)}. Таких товаров ${fmt(c.rows.length, 0)}.`,
-      ...(by.length > 1 ? [`Больше всего их из ${countryLabel(iso(by[0].w), 'g')}: ${count(by[0].n, 'товар', 'товара', 'товаров')}, ${pct(by[0].v, 1)} всего ввоза.`] : []),
+      `В ${p.years[1]}${NBSP}году ${pct(each[0].v, 1)} ${whole(p)} ${countryLabel(lands[0], 'g')} пришлось на товары, ${rule(p)}. Таких товаров ${fmt(c.rows.length, 0)}.`,
+      ...(by.length > 1 ? [`Больше всего их из ${countryLabel(iso(by[0].w), 'g')}: ${count(by[0].n, 'товар', 'товара', 'товаров')}, ${pct(by[0].v, 1)} ${narrow(p) ? whole(p) : 'всего ввоза'}.`] : []),
       `Самые крупные по стоимости: ${biggest.join('; ')}.`,
       last,
     ];

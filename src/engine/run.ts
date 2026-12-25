@@ -9,6 +9,8 @@ import { runModel } from './model';
 import { EMPTY, offerOnce, sheetNotes } from './notes';
 import type { ColumnsResult, Method, Note, Outcome, StepInfo, TableResult } from './outcome';
 import type { Params, Recipe, Sheet, TradeBlock } from './recipe';
+import { countryLabel } from './refs';
+import { mateName } from './catalog/build';
 import { sheetCountries, runSheet } from './sheet';
 import type { SheetRun } from './sheetrun';
 import { countriesPhrase, describeBlock, end, sayTable } from './say';
@@ -33,7 +35,10 @@ export function paramsOf(ind: Indicator, given: Partial<Params>): Params {
   const variant = ind.controls.find((c) => c.k === 'variant');
   if (variant && !variant.options.some((o) => o.id === p.variant)) p.variant = ind.defaults.variant;
   const who = ind.controls.find((c) => c.k === 'countries');
+  const base = ind.controls.find((c) => c.k === 'base');
+  if (base?.k === 'base' && base.inside && p.base !== undefined) p.base = Math.min(Math.max(p.base, p.years[0]), p.years[1]);
   if (!who) return p;
+  if (who.whole && !p.countries.every((c) => c.startsWith('u:'))) throw new NotAvailable('Здесь нужен союз или группа целиком: страна сама с собой не торгует.', 'Выберите группу в списке.');
   if (ind.defaults.countries.length && !p.countries.length) throw new NotAvailable('Страна не выбрана.', 'Выберите её в настройках данных.');
   if (ind.compute && who.max === 1 && p.countries.some((c) => c.includes(':') || c === 'all')) throw new NotAvailable('Здесь нужна одна страна, а выбрана группа.', 'Выберите страну из списка.');
   return p;
@@ -68,7 +73,7 @@ async function calculate(store: Store, r: Recipe, progress?: Progress): Promise<
   if (r.mode === 'formula') return fromSheet(store, r.sheet, { title: r.title || `Своя формула: ${r.sheet.expr}` }, progress);
   const ind = indicatorOf(r.id);
   const p = paramsOf(ind, r.p);
-  if (ind.sheet) return fromSheet(store, { ...ind.sheet(p), ...(p.long ? { long: true } : {}) }, { title: r.title || ind.title(p), ind, p }, progress);
+  if (ind.sheet) return fromSheet(store, { ...ind.sheet(p), ...(p.long ? { long: true } : {}) }, { title: r.title || titleOf(ind, p), ind, p }, progress);
   progress?.('Загружаю данные и считаю');
   const s = await ind.compute!(store, p).catch((e: unknown) => {
     const year = yearMissing(e);
@@ -79,12 +84,12 @@ async function calculate(store: Store, r: Recipe, progress?: Progress): Promise<
   const said = own.length || !s.table ? own : sayTable(s.table, s.broken);
   return {
     outcome: {
-      title: r.title || ind.title(p),
+      title: r.title || titleOf(ind, p),
       say: said,
       notes: none && !s.notes.some((x) => x.level === 'stop') ? [EMPTY, ...s.notes] : s.notes,
       steps: { data: { text: '' }, filter: { text: '' }, calc: { text: '' }, view: { text: rowsText(s) }, ...s.steps },
       sources: ind.sources,
-      method: methodOf(ind, stepsText(s.steps)),
+      method: methodOf(ind, p, stepsText(s.steps)),
       bands: bandsOf(ind, p),
       gaps: [],
       records: s.records,
@@ -94,11 +99,24 @@ async function calculate(store: Store, r: Recipe, progress?: Progress): Promise<
   };
 }
 
+/** Отбор по партнёрам меняет ответ, поэтому он должен быть виден в заголовке. У индекса он уже там. */
+function titleOf(ind: Indicator, p: Params): string {
+  const title = ind.title(p);
+  if (ind.id === 'index' || !ind.controls.some((c) => c.k === 'partners')) return title;
+  const only = mateName(p);
+  if (only) return `${title}. Партнёры: ${only}`;
+  const out = p.exceptPartners ?? [];
+  return out.length ? `${title}. Без партнёров: ${countryLabel(out[0])}${out.length > 1 ? ` и ещё ${out.length - 1}` : ''}` : title;
+}
+
 const bandsOf = (ind: Indicator, p: Params) => (ind.bandsFor ? ind.bandsFor(p) : ind.bands);
 
 const stepsText = (s: Partial<Record<string, StepInfo>> = {}) => ['data', 'filter', 'calc'].flatMap((k) => (s[k]?.text ? [end(s[k].text)] : []));
 
-const methodOf = (ind: Indicator, text: string[]): Method => ({ formulas: [{ f: ind.formula }], where: ind.where, text, limits: ind.limits, refs: ind.refs });
+const methodOf = (ind: Indicator, p: Params, text: string[]): Method => {
+  const { formula, where } = { ...{ formula: ind.formula, where: ind.where }, ...ind.formulaFor?.(p) };
+  return { formulas: [{ f: formula }], where, text, limits: ind.limits, refs: ind.refs };
+};
 
 const rowsText = (s: { table?: TableResult; columns?: ColumnsResult }) => {
   const n = s.table?.rows.length ?? s.columns?.rows.length ?? 0;
@@ -121,7 +139,7 @@ async function fromSheet(store: Store, sheet: Sheet, about: { title: string; ind
     `Ответ это ${sheet.expr}${table.axis.kind === 'none' ? '' : `, отдельно за каждый ${table.axis.kind === 'year' ? 'год' : 'месяц'}`}${run.runs.length > 1 ? ` и для каждой из ${fmt(run.runs.length, 0)} стран` : ''}.`,
   ];
   const method: Method = ind
-    ? methodOf(ind, text)
+    ? methodOf(ind, p!, text)
     : {
         formulas: [{ f: symbolic(run.root, run.runs[0].env) }, ...Object.entries(run.calc).map(([id, n]) => ({ title: `Блок ${id}`, f: symbolic(n, run.runs[0].env) }))],
         where: used.map((b, i): [string, string] => [b.id, words[i]]),
@@ -138,7 +156,7 @@ async function fromSheet(store: Store, sheet: Sheet, about: { title: string; ind
     outcome: {
       title: about.title,
       say: said,
-      notes: [...(ind ? own(ind, p!, table) : []), ...notes],
+      notes: [...(ind ? [...own(ind, p!, table), ...(ind.notes?.(run, p!) ?? [])] : []), ...notes],
       steps: sheetSteps(sheet, run, words),
       sources: run.sources,
       method,

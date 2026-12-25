@@ -37,7 +37,7 @@ export function ControlRow({ c, ind, p, set, range, mirror }: { c: Control; ind:
     case 'countries':
       return (
         <Setting label={label} value={big(countriesWord(p.countries, 'n', 'Не выбраны'))}>
-          {(close) => <Countries value={p.countries} max={c.max} unions={c.unions} every={c.all && c.max > 1} onChange={(countries) => set({ countries })} onDone={close} />}
+          {(close) => <Countries value={p.countries} max={c.max} unions={c.unions} whole={c.whole} every={c.all && c.max > 1} onChange={(countries) => set({ countries })} onDone={close} />}
         </Setting>
       );
     case 'partner':
@@ -98,12 +98,14 @@ export function ControlRow({ c, ind, p, set, range, mirror }: { c: Control; ind:
       );
     }
     default: {
-      const v = p[c.k] ?? ind.defaults[c.k] ?? c.min;
       // Базовый год у длинного ряда может быть и раньше 2012
-      const min = c.k === 'base' ? Math.min(c.min, p.years[0]) : c.min;
+      const min = c.k === 'base' ? (c.inside ? p.years[0] : Math.min(c.min, p.years[0])) : c.min;
+      const max = c.k === 'base' && c.inside ? p.years[1] : c.max;
+      const chosen = p[c.k] ?? ind.defaults[c.k] ?? c.min;
+      const v = c.k === 'base' && c.inside ? Math.min(Math.max(chosen, min), max) : chosen;
       return (
         <Setting label={label} value={c.min > 1900 ? String(v) : fmt(v, 2)}>
-          {() => <NumberPick label={label} value={v} min={min} max={c.max} hint={c.hint} step={c.k === 'cut' ? 0.5 : 1} onChange={(x) => set({ [c.k]: x }, c.k)} />}
+          {() => <NumberPick label={label} value={v} min={min} max={max} hint={c.hint} step={c.k === 'cut' ? 0.5 : 1} onChange={(x) => set({ [c.k]: x }, c.k)} />}
         </Setting>
       );
     }

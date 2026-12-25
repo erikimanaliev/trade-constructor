@@ -1,5 +1,5 @@
 import { en } from '@/i18n/t';
-import { eq, frac, id, num, op, row, sub, sum, sup } from '../formula';
+import { eq, frac, id, num, op, paren, row, sub, sum, sup, type F } from '../formula';
 import type { Params, Sheet } from '../recipe';
 import { ALL, about, BY, COUNTRIES, flowOf, FLOWS, goods, LEVEL, minus, PRODUCTS, r, times, total, trade, v, who, YEARS } from './build';
 import { countLines, type Level } from '../products';
@@ -31,16 +31,26 @@ export const CONCENTRATION_INDICATORS: Indicator[] = [
     refs: ['hirschman1964', 'merger2023', 'dojhhi', 'unctadconc'],
     formula: eq(id('HHI'), row(num('10 000'), times, total('k', sup(v('s', 'k'), num('2'))))),
     where: [S],
+    formulaFor: (p) => {
+      const h = total('k', sup(v('s', 'k'), num('2')));
+      const root = (x: F) => sup(x, frac(num('1'), num('2')));
+      const one = frac(num('1'), id('n'));
+      if (p.variant === 'norm') return { formula: eq(id('HHI*'), row(num('10 000'), times, frac(row(h, minus, one), row(num('1'), minus, one)))), where: [S, ['n', 'сколько партнёров или товаров с ненулевой торговлей']] };
+      if (p.variant === 'eff') return { formula: eq(id('N'), frac(num('1'), h)), where: [S, ['N', 'скольким равным партнёрам или товарам соответствует такая концентрация']] };
+      if (p.variant === 'unctad') return { formula: eq(id('H'), frac(row(root(paren(h)), minus, root(paren(one))), row(num('1'), minus, root(paren(one))))), where: [S, NUMBER] };
+      return undefined;
+    },
     controls: [...controls, { k: 'variant', step: 'calc', label: 'Вид индекса', options: [{ id: 'hhi', label: 'обычный', what: 'От 0 до 10 000' }, { id: 'norm', label: 'нормированный', what: 'Без влияния числа партнёров: 0, если все равны' }, { id: 'eff', label: 'эффективное число', what: 'Скольким равным партнёрам соответствует: 10 000 / HHI' }, { id: 'unctad', label: 'как у ЮНКТАД', what: 'От 0 до 1: корень из суммы квадратов долей, нормированный на число строк' }] }],
     defaults: { ...defaults, variant: 'hhi' },
-    bandsFor: (p) => (p.variant === 'eff' || p.variant === 'unctad' ? undefined : [{ from: 0, to: 1000, label: 'низкая' }, { from: 1000, to: 1800, label: 'умеренная' }, { from: 1800, to: 10000, label: 'высокая' }]),
+    bandsFor: (p) => (p.variant && p.variant !== 'hhi' ? undefined : [{ from: 0, to: 1000, label: 'низкая' }, { from: 1000, to: 1800, label: 'умеренная' }, { from: 1800, to: 10000, label: 'высокая' }]),
     chart: 'line',
     sources: ['baci'],
     title: (p) => title(p.variant === 'eff' ? 'Эффективное число участников' : p.variant === 'norm' ? 'Нормированный HHI' : p.variant === 'unctad' ? 'Индекс концентрации ЮНКТАД' : 'Концентрация (HHI)')(p),
     sheet: (p) => {
       if (p.variant !== 'unctad') return sheet(() => (p.variant === 'norm' ? 'HHIН(A)' : p.variant === 'eff' ? '10000/HHI(A)' : 'HHI(A)'), p.variant === 'eff' ? { k: 'num', digits: 1 } : { k: 'hhi' })(p);
       const n = p.by === 'product' ? countLines((p.level ?? 4) as Level, p.products, p.exceptProducts, p.long) : 'СЧЁТ(A)';
-      return sheet(() => `(КОРЕНЬ(HHI(A)/10000) - КОРЕНЬ(1/${n}))/(1 - КОРЕНЬ(1/${n}))`, { k: 'num', digits: 3 })(p);
+      // Партнёр или товар один: сосредоточенность полная, а формула делила бы ноль на ноль
+      return sheet(() => `ЕСЛИ(СЧЁТ(A) = 1; 1; (КОРЕНЬ(HHI(A)/10000) - КОРЕНЬ(1/${n}))/(1 - КОРЕНЬ(1/${n})))`, { k: 'num', digits: 3 })(p);
     },
   },
   {

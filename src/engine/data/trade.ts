@@ -289,6 +289,8 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
   const broads = wholeBroads(filter);
   const cells = new Map<string, Float64Array>();
   const cover: Grid['cover'] = q.weight || q.weighed ? [new Float64Array(size), new Float64Array(size)] : undefined;
+  /** Для веса: стоимость тех же клеток. По ней видно, где вес просто не сообщили */
+  const worth = q.weight ? new Map<string, Float64Array>() : null;
   let rows = 0;
   let counted = true;
 
@@ -330,13 +332,18 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
             const w = weighed(c)[r];
             cover[0][t] += w;
             cover[1][t] += c.u ? w + c.u[r] : c.v[r];
-            if (!v) continue;
+            if (!v && !worth) continue;
           }
           if (q.by === 'partner') id = BY_CODE.get(p)?.i ?? String(p);
+          if (worth) {
+            const m = worth.get(id) ?? new Float64Array(size);
+            m[t] += c.u ? weighed(c)[r] + c.u[r] : c.v[r];
+            worth.set(id, m);
+          }
           let a = cells.get(id);
           if (!a) cells.set(id, (a = new Float64Array(size)));
           a[t] += sign * v;
-          rows += c.n ? c.n[r] : 1;
+          if (v) rows += c.n ? c.n[r] : 1;
         }
       });
     }),
@@ -348,6 +355,8 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
   // Партнёр, которого назвали или о котором нет отчётности, остаётся в таблице, даже если торговли с ним не было
   if (q.by === 'partner') for (const i of picked.length ? picked : kin(q.reporter).map((g) => g.partner)) if (!cells.has(i)) cells.set(i, new Float64Array(size));
   if (q.by === 'total' && !cells.size) cells.set('total', new Float64Array(size));
+  // Товар привезли, а веса нет ни у одной поставки: это неизвестный вес, а не ноль тонн
+  for (const [id, m] of worth ?? []) m.forEach((v, t) => v > 0 && !cells.get(id)![t] && (cells.get(id)![t] = NaN));
   const ids = [...cells.keys()];
   let gaps: Gap[];
   if (q.reporter === 'world') {
@@ -383,7 +392,12 @@ async function worldWithout(store: Store, q: TradeQuery, picked: string[]): Prom
   const { without, ...rest } = q;
   const g = await loadGrid(store, rest);
   // Экспорт мира в выбранные страны это потоки, где они покупатели, а импорт мира из них это потоки, где они продавцы
-  const own = (from: string, to: string) => !picked.length || picked.includes(q.flow === 'x' ? to : from);
+  // Исключённых партнёров в итоге уже нет: второй раз их не вычитаем
+  const no = new Set(expandCountries(q.exceptPartners ?? []));
+  const own = (from: string, to: string) => {
+    const partner = q.flow === 'x' ? to : from;
+    return (!picked.length || picked.includes(partner)) && !no.has(partner);
+  };
   const cut = without!.flatMap(([a, b]) => [[a, b], [b, a]]).filter(([from, to]) => own(from, to));
   const parts = await Promise.all(cut.map(([from, to]) => loadGrid(store, { ...rest, reporter: from, flow: 'x', partners: [to], exceptPartners: undefined })));
   const at = new Map(g.items.map((it, n) => [it.id, n]));

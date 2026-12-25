@@ -83,7 +83,7 @@ describe('страны без подробных данных', () => {
     const rows: Row[] = [['RUS', 'KAZ', 100119, 2012, 1000, 0], ['RUS', 'KGZ', 100119, 2012, 300, 1], ['RUS', 'KGZ', 100119, 2013, 400, 2], ['RUS', 'KGZ', 270900, 2013, 100, 0]];
     const ask = (q: Partial<TradeQuery>) => loadGrid(miniStore(miniFiles(rows)), { reporter: 'RUS', flow: 'x', years: [2012, 2013], by: 'product', level: 6, ...q });
     expect(table(await ask({}))).toEqual({ 100119: [1300, 400], 270900: [0, 100] });
-    expect(table(await ask({ weight: true }))).toEqual({ 100119: [1, 2] });
+    expect(table(await ask({ weight: true }))).toEqual({ 100119: [1, 2], 270900: [0, NaN] });
     const g = await ask({ weighed: true });
     expect(table(g)).toEqual({ 100119: [300, 400] });
     expect(g.cover!.map((x) => Array.from(x))).toEqual([[300, 400], [1300, 500]]);

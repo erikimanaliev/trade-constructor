@@ -32,10 +32,10 @@ const said = (by: Params['by'], i: string) => (by === 'partner' ? countryLabel(i
 const FOCUS_ONLY = 'Нужны товары из шести знаков сразу со всеми партнёрами. На сайте они есть только для стран СНГ и Китая.';
 
 const STARS = {
-  up: 'Растущие звёзды: рынок растёт, доля страны тоже',
-  miss: 'Упущенные возможности: рынок растёт, доля страны падает',
-  fall: 'Падающие звёзды: рынок отстаёт, доля страны растёт',
-  out: 'Отступление: рынок отстаёт, доля страны падает',
+  up: 'Растущие звёзды: рынок обгоняет мировую торговлю, доля страны растёт',
+  miss: 'Упущенные возможности: рынок обгоняет мировую торговлю, доля страны падает',
+  fall: 'Падающие звёзды: рынок отстаёт от мировой торговли, доля страны растёт',
+  out: 'Отступление: рынок отстаёт от мировой торговли, доля страны падает',
 } as const;
 type Star = keyof typeof STARS;
 
@@ -103,11 +103,11 @@ export const LINK_INDICATORS: Indicator[] = [
     id: 'growth-matrix',
     group: 'special',
     name: 'Матрица роста: звёзды и упущенные возможности',
-    short: 'На растущих ли рынках стоит страна и выигрывает ли она там',
+    short: 'Стоит ли страна на рынках, которые растут быстрее остальных, и выигрывает ли она там',
     aka: ['матрица конкурентоспособности', 'competitiveness matrix', 'growth orientation', 'rising stars', 'missed opportunities', 'падающие звёзды', 'динамичные товары', 'TradeCAN', 'БКГ', 'динамика доли рынка'],
     what: 'Для каждого товара или рынка сравниваются два темпа. Вправо: мировой спрос на него растёт быстрее всей мировой торговли. Вверх: экспорт страны растёт быстрее этого спроса, то есть её доля увеличивается. Получаются четыре группы, от растущих звёзд до отступления.',
     when: 'Когда нужно понять, что тянет экспорт вверх и вниз: удачные товары или победы над соперниками. Хорошее начало для стратегии экспорта.',
-    limits: ['Сравниваются только первый и последний год. Если один из них необычный, товар попадёт не в свою группу.', 'Темпы посчитаны в долларах: подорожавшее сырьё выглядит как растущий рынок.', 'Товары, которых в первом или последнем году не было в экспорте страны, на карту не попадают. Их показывает список новых и пропавших товаров.'],
+    limits: ['Сравниваются только первый и последний год. Если один из них необычный, товар попадёт не в свою группу.', 'Рынок сравнивается со средним темпом всей мировой торговли: он может падать, но медленнее неё, и тогда окажется справа.', 'Темпы посчитаны в долларах: подорожавшее сырьё выглядит как растущий рынок.', 'Товары, которых в первом или последнем году не было в экспорте страны, на карту не попадают. Их показывает список новых и пропавших товаров.'],
     refs: ['edwards2002', 'witsoutcomes'],
     formula: r(v('g', 'k'), op('='), sup(paren(frac(v('W', 'k1'), v('W', 'k0'))), frac(n0('1'), id('T'))), minus, n0('1'), op(','), text(' '), v('h', 'k'), op('='), sup(paren(frac(v('X', 'k1'), v('X', 'k0'))), frac(n0('1'), id('T'))), minus, n0('1')),
     where: [['W_k0, W_k1', 'мировая торговля товаром k (или весь импорт рынка k) в первом и последнем году'], ['X_k0, X_k1', 'экспорт страны'], ['T', 'сколько лет между ними'], ['вправо', 'g_k минус темп всей мировой торговли'], ['вверх', 'h_k минус g_k']],
@@ -128,7 +128,7 @@ export const LINK_INDICATORS: Indicator[] = [
       const [own, world, all, back] = await Promise.all([
         one((y) => loadGrid(store, { reporter: me, flow: 'x', by, level, years: [y, y], ...goods(p) })),
         one((y) => (by === 'partner' ? loadGrid(store, { reporter: 'world', flow: 'x', by, years: [y, y], ...goods(p) }) : loadWorldProducts(store, { level, years: [y, y], ...goods(p) }))),
-        one((y) => loadGrid(store, { reporter: 'world', flow: 'x', by: 'total', years: [y, y], ...goods(p) })),
+        one((y) => loadGrid(store, { reporter: 'world', flow: 'x', by: 'total', years: [y, y] })),
         background(store, [me], p.years, { flow: 'x', ...goods(p) }),
       ]);
       const [x0, x1] = own.map(reader);
@@ -168,7 +168,7 @@ export const LINK_INDICATORS: Indicator[] = [
         steps: {
           data: { text: `Экспорт ${countryLabel(me, 'g')} и ${by === 'partner' ? 'весь импорт каждой страны' : 'мировая торговля'} за ${from} и ${to} годы` },
           filter: { text: `Показано ${count(list.length, 'строка', 'строки', 'строк')} из ${fmt(ids.length, 0)}, это ${pct(list.reduce((s, c) => s + c.x, 0) / full, 1)} экспорта` },
-          calc: { text: `Мировая торговля${about(p)} росла на ${fmt(base, 1)}${NBSP}% в год: с этим темпом сравнивается каждый рынок` },
+          calc: { text: `Вся мировая торговля ${base < 0 ? 'снижалась' : 'росла'} на ${fmt(Math.abs(base), 1)}${NBSP}% в год: с этим темпом сравнивается каждый рынок` },
         },
       };
     },
@@ -279,7 +279,7 @@ export const LINK_INDICATORS: Indicator[] = [
     limits: ['Считается число рынков, а не их размер: Китай и остров Науру весят одинаково.', 'Любая поставка, даже на тысячу долларов, засчитывается. Поднимите порог, чтобы убрать случайные.', FOCUS_ONLY],
     refs: ['witsoutcomes'],
     formula: r(v('IEMP', 'ik'), op('='), frac(v('n', 'ik'), v('N', 'k'))),
-    where: [['n_ik', 'сколько стран покупает товар k у страны i на сумму не меньше порога'], ['N_k', 'сколько стран ввозит товар k на ту же сумму или больше, без самой страны i']],
+    where: [['n_ik', 'сколько стран покупает товар k у страны i на сумму не меньше порога'], ['N_k', 'сколько стран ввозит товар k на ту же сумму или больше, без самой страны i. Итог считается по всем товарам, которые страна вывозит, даже если ни одна поставка до порога не дошла']],
     controls: [ONE('Страна'), { k: 'years', step: 'filter', single: true }, PRODUCTS, { k: 'n', step: 'calc', label: 'Порог, тысяч долларов в год', min: 1, max: 1000, hint: 'Меньшие поставки не считаются' }],
     defaults: { countries: ['KAZ'], years: [2023, 2023], n: 10 },
     chart: 'bar',
@@ -308,9 +308,11 @@ export const LINK_INDICATORS: Indicator[] = [
       for (let n = 0; n < world.k.length; n++) if (world.m[n] >= c && world.c[n] !== mine) buyers.set(world.k[n], (buyers.get(world.k[n]) ?? 0) + 1);
       const list = [...sold].flatMap(([k, m]) => {
         const n = [...m.values()].filter((x) => x >= c).length;
-        return n ? [{ id: String(k).padStart(4, '0'), n, N: buyers.get(k)!, x: [...m.values()].reduce((s, x) => s + x, 0) }] : [];
+        const N = buyers.get(k) ?? 0;
+        // Товар страна вывозит, но ни на один рынок не поставила на сумму порога: охват нулевой, а рынки в мире есть
+        return N ? [{ id: String(k).padStart(4, '0'), n, N, x: [...m.values()].reduce((s, x) => s + x, 0) }] : [];
       });
-      if (!list.length) throw new NotAvailable(`Таких поставок у ${countryLabel(me, 'g')} за ${year} год нет.`, 'Выберите другие товары, другой год или снизьте порог.');
+      if (!list.some((x) => x.n)) throw new NotAvailable(`Таких поставок у ${countryLabel(me, 'g')} за ${year} год нет.`, 'Выберите другие товары, другой год или снизьте порог.');
       const [n, N] = [list.reduce((s, x) => s + x.n, 0), list.reduce((s, x) => s + x.N, 0)];
       const name = await labelsOf(store, list.map((x) => x.id));
       return {
@@ -365,7 +367,7 @@ export const LINK_INDICATORS: Indicator[] = [
       FOCUS_ONLY,
     ],
     refs: ['besedes2006', 'kaplan1958', 'hess2012'],
-    formula: r(id('S'), paren(id('n')), op('='), { t: 'sum', under: r(id('t'), op('≤'), id('n')), body: r(id('ln'), paren(n0('1'), minus, frac(v('d', 't'), v('r', 't')))) }),
+    formula: r(id('S'), paren(id('n')), op('='), sup(id('e'), { t: 'sum', under: r(id('t'), op('≤'), id('n')), body: r(id('ln'), paren(n0('1'), minus, frac(v('d', 't'), v('r', 't')))) })),
     where: [['r_t', 'сколько связей дожило до года t и ещё видны'], ['d_t', 'сколько из них оборвалось после года t'], ['S(n)', 'доля связей, которые живут дольше n лет']],
     controls: [ONE('Страна'), FLOWS('x', 'm'), { k: 'years', step: 'filter', min: 3 }, PRODUCTS, { k: 'n', step: 'calc', label: 'Порог, тысяч долларов в год', min: 1, max: 1000, hint: 'Меньшие поставки считаются отсутствием торговли' }],
     defaults: { countries: ['KGZ'], years: ALL, flow: 'x', n: 10 },
@@ -413,8 +415,9 @@ export const LINK_INDICATORS: Indicator[] = [
           found.push(...spells(a));
         }
       }
-      if (!found.length) throw new NotAvailable('За эти годы не началось ни одной новой поставки, следить не за чем.', 'Возьмите больше лет, больше товаров или снизьте порог.');
       const life = kaplanMeier(found);
+      if (found.length && !life.alive.length) throw new NotAvailable('Новые поставки начались только в последнем году: сколько они проживут, ещё не видно.', 'Возьмите больше лет или больше товаров.');
+      if (!found.length) throw new NotAvailable('За эти годы не началось ни одной новой поставки, следить не за чем.', 'Возьмите больше лет, больше товаров или снизьте порог.');
       const list = Array.from(life.alive, (_, n) => n);
       return {
         columns: columnsOf(
@@ -442,10 +445,10 @@ export const LINK_INDICATORS: Indicator[] = [
     say({ columns: c }, p) {
       if (!c) return [];
       const at = (n: number) => cell(c, n - 1, 'alive');
-      const half = c.rows.findIndex((_, i) => cell(c, i, 'alive') < 0.5);
+      const half = c.rows.findIndex((_, i) => cell(c, i, 'alive') <= 0.5);
       return [
         `Из новых связей ${countryLabel(p.countries[0], 'g')} дольше года живут ${pct(at(1), 1)}${c.rows.length >= 3 ? `, дольше трёх лет ${pct(at(3), 1)}` : ''}${c.rows.length >= 5 ? `, дольше пяти ${pct(at(5), 1)}` : ''}.`,
-        half < 0 ? `Больше половины связей дожило до конца наблюдений ${during(p.years)}.` : `Половина связей обрывается за ${count(half + 1, 'год', 'года', 'лет')} или раньше.`,
+        half < 0 ? `Больше половины связей дожило до конца наблюдений ${during(p.years)}.` : `Половина связей или больше обрывается за ${count(half + 1, 'год', 'года', 'лет')} или раньше.`,
       ];
     },
   },

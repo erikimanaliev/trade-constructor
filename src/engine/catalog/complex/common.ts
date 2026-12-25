@@ -1,11 +1,11 @@
 import { en } from '@/i18n/t';
 import { width, type Grid } from '../../data/grid';
-import type { Columns, Store } from '../../data/store';
+import { NotAvailable, type Columns, type Store } from '../../data/store';
 import { oldCodes, silentYears } from '../../data/reporting';
 import { CHAPTERS, read, readReporting, type OneFlow } from '../../data/trade';
 import { and, count, fmt, NBSP, plural, years as yearList } from '../../format';
 import type { ColumnsResult, Note, Row } from '../../outcome';
-import type { Level, ProductFilter } from '../../products';
+import { makeProductFilter, type Level, type ProductFilter } from '../../products';
 import { BY_CODE, country, countryLabel, FOCUS, productLabel } from '../../refs';
 import { short } from '../../say';
 import { betterFor } from '../../swap';
@@ -132,6 +132,13 @@ export const inFocus = (iso: string) => FOCUS.includes(iso);
 export async function byGoodAndPartner(store: Store, iso: string, flow: OneFlow, filter: ProductFilter): Promise<Columns[]> {
   const files = (filter.chapters ?? CHAPTERS).map((c) => `baci/f/${iso}/${flow}/h/${String(c).padStart(2, '0')}.parquet`);
   return (await Promise.all(files.map((path) => read(store, { path, value: 'v', maybe: true })))).filter((c) => c !== null);
+}
+
+/** Отбор товаров для расчётов по четырём знакам. Код из шести знаков здесь не выделить, поэтому говорим об этом прямо. */
+export function fourDigits(p: { products?: string[]; exceptProducts?: string[] }): ProductFilter {
+  const f = makeProductFilter(p.products ?? [], p.exceptProducts ?? []);
+  if (f.level > 4) throw new NotAvailable('Этот расчёт идёт по товарам из четырёх знаков, а выбран код из шести.', 'Возьмите позицию целиком, например 5201 вместо 520100.');
+  return f;
 }
 
 /** Шесть знаков есть у стран СНГ и Китая. Если среди выбранных есть другие, для честного сравнения всем берём четыре. */

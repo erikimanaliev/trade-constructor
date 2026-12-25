@@ -3,6 +3,8 @@ import { eq, frac, id, num, op, paren, row, sup } from '../formula';
 import type { Params, Sheet } from '../recipe';
 import { countryLabel } from '../refs';
 import { about, ALL, BY, calc, flowOf, FLOWS, goods, LEVEL, mates, ONE_SHEET, PARTNERS, PRODUCTS, r, times, total, trade, v, whose, YEARS } from './build';
+import { width, type Grid, type Val } from '../data/grid';
+import { info, pct, warn } from './complex/common';
 import { several } from './several';
 import type { Control, Indicator } from './types';
 
@@ -61,6 +63,14 @@ export const PRICE_INDICATORS: Indicator[] = [
     refs: ['xpi2009', 'silver2009'],
     formula: FISHER,
     where: [['P_t', 'индекс цен Фишера: среднее геометрическое индексов Ласпейреса и Пааше'], ...PQ],
+    formulaFor: (p) => {
+      const over = p.variant === 'L' ? 'k,t−1' : p.variant === 'P' ? 'kt' : null;
+      if (!over) return undefined;
+      return {
+        formula: eq(v('P', 't'), row(v('P', 't−1'), times, frac(total('k', v('p', 'kt'), v('q', over)), total('k', v('p', 'k,t−1'), v('q', over))))),
+        where: [['P_t', p.variant === 'L' ? 'индекс цен Ласпейреса: веса прошлого года' : 'индекс цен Пааше: веса текущего года'], ...PQ],
+      };
+    },
     controls: [...controls, { k: 'variant', step: 'calc', label: 'Вид индекса', options: [{ id: 'F', label: 'Фишера', what: 'Среднее двух других, рекомендуют чаще всего' }, { id: 'L', label: 'Ласпейреса', what: 'Веса прошлого года, обычно завышает рост цен' }, { id: 'P', label: 'Пааше', what: 'Веса текущего года, обычно занижает' }] }],
     defaults: { countries: ['RUS'], years: ALL, flow: 'x', variant: 'F', cut: 5 },
     chart: 'line',
@@ -98,7 +108,7 @@ export const PRICE_INDICATORS: Indicator[] = [
     limits: [UNIT_VALUES, COVER, 'Количество это вся стоимость, делённая на индекс цен. То есть товары без веса, как считается, дорожали вместе с остальными.'],
     refs: ['xpi2009', 'silver2009'],
     formula: r(frac(v('V', 't'), v('V', '0')), op('='), v('P', 't'), times, v('Q', 't')),
-    where: [['V_t', 'стоимость всех поставок'], ['P_t', 'индекс цен Фишера'], ['Q_t', 'индекс физического объёма']],
+    where: [['V_0, V_t', 'стоимость всех поставок в первом году и в году t'], ['P_t', 'индекс цен Фишера, первый год равен 1'], ['Q_t', 'индекс физического объёма, первый год равен 1. На графике все три ряда умножены на 100']],
     controls: [ONE_SHEET('Страна', 1), FLOWS('x', 'm'), YEARS, PARTNERS, PRODUCTS, CUT],
     defaults: { countries: ['RUS'], years: ALL, flow: 'x', cut: 5 },
     chart: 'line',
@@ -118,7 +128,7 @@ export const PRICE_INDICATORS: Indicator[] = [
       // Последний год, за который известны все три числа
       const last = labels.reduce((best, _, k) => ([0, 1, 2].every((i) => Number.isFinite(at(i, k))) ? k : best), 0);
       const what = `${flowXM(p) === 'x' ? 'экспорт' : 'импорт'} ${whose(p)}`;
-      if (!last) return [`Сравнить не с чем: ${what} и вес поставок известны меньше чем за два года.`];
+      if (!last) return [`Сравнить не с чем: нет ни одной пары соседних лет, где у товаров известен вес, а цена за год не вышла за порог скачка (${fmt(cutOf(p), 1)}). ${flowXM(p) === 'x' ? 'Экспорт' : 'Импорт'} ${whose(p)} при этом может быть известен.`];
       const uneven = broken?.get('');
       if (uneven && !uneven.same(labels[0], labels[last])) return [`Сравнивать ${labels[last]} год с ${labels[0]} нельзя: ${uneven.what}. Стоимость и количество за эти годы неполные.`];
       const [value, price, volume] = [0, 1, 2].map((i) => at(i, last) - 100);
@@ -177,6 +187,26 @@ export const PRICE_INDICATORS: Indicator[] = [
     bands: [{ from: 0, to: 100, label: 'дешевле, чем другим' }, { from: 100, to: 1e9, label: 'дороже, чем другим' }],
     chart: 'line',
     sources: ['baci'],
+    // Индекс может держаться на горстке товаров: говорим, какую часть всех поставок партнёру он видит
+    notes: (run, p) => {
+      const parts = run.runs.flatMap((r) => {
+        const { A, H } = r.env as Record<string, Val & Pick<Grid, 'cover'>>;
+        if (!A?.cover || !H) return [];
+        const w = width(A);
+        const price = new Map(H.items.map((it, i) => [it.id, H.y.subarray(i * w, (i + 1) * w)]));
+        for (let t = w - 1; t >= 0; t--) {
+          const all = A.cover[1][t];
+          if (!(all > 0)) continue;
+          const seen = A.items.reduce((s, it, i) => s + (price.get(it.id)?.[t]! > 0 ? A.y[i * w + t] : 0), 0);
+          return [{ who: r.label, year: A.axis.labels[t], part: seen / all }];
+        }
+        return [];
+      });
+      const thin = parts.filter((x) => x.part < 0.8);
+      if (!thin.length) return [];
+      const said = thin.slice(0, 4).map((x) => `${thin.length > 1 || run.runs.length > 1 ? `${x.who}, ` : ''}${x.year}${NBSP}год: ${pct(x.part, x.part < 0.1 ? 2 : 0)}`).join('; ');
+      return [(thin.some((x) => x.part < 0.3) ? warn : info)('Цены сравнили не у всех товаров', `Какая часть стоимости поставок ${countryLabel(p.partner ?? 'RUS', 'to')} попала в сравнение: ${said}. У остальных неизвестен вес, или другие страны этот товар почти не покупают.`)];
+    },
     title: (p) => `Цены ${whose(p)} для ${countryLabel(p.partner ?? 'RUS', 'g')} по сравнению с остальными покупателями${about(p)}`,
     sheet: (p) => ({
       countries: p.countries.filter((c) => c !== (p.partner ?? 'RUS')),
@@ -186,8 +216,9 @@ export const PRICE_INDICATORS: Indicator[] = [
         trade('Q', { flow: 'x', by: 'product', level: 6, partners: [p.partner ?? 'RUS'], weight: true, ...goods(p) }),
         trade('B', { flow: 'x', by: 'product', level: 6, weighed: true, ...goods(p) }),
         trade('R', { flow: 'x', by: 'product', level: 6, weight: true, ...goods(p) }),
+        // Порог чуть меньше 1 %: вес в файлах хранится с семью знаками, и ровно 1 % иначе мог бы не пройти.
         // Цену нельзя брать по крохам: пять тонн угля, проданные другим, оценили бы миллионы тонн для партнёра
-        calc('H', 'ЕСЛИ(R - Q >= Q/100; Q*(B - A)/(R - Q); 0)', 'покупки партнёра по ценам для остальных'),
+        calc('H', 'ЕСЛИ(R - Q >= Q/100.01; Q*(B - A)/(R - Q); 0)', 'покупки партнёра по ценам для остальных'),
       ],
       expr: p.variant === 'sum' ? 'СУММА(ЕСЛИПУСТО(A*H/H; 0))/СУММА(ЕСЛИПУСТО(H*A/A; 0))*100' : 'МЕДИАНА(A/H)*100',
       unit: { k: 'index' },

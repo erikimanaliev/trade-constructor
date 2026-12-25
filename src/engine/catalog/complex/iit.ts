@@ -114,7 +114,7 @@ export const iit: Indicator = {
   defaults: { countries: ['KAZ'], partner: 'RUS', by: 'total', years: [2012, 2024], products: [], n: 15, variant: 'parts' },
   chart: 'area',
   sources: ['baci'],
-  title: (p) => `Внутриотраслевая торговля ${p.countries.length === 1 ? countryLabel(p.countries[0], 'g') : 'стран'} ${whom(p)}${p.by === 'product' ? ` по группам товаров, ${p.years[1]} год` : `, ${span(p.years)}`}`,
+  title: (p) => `Внутриотраслевая торговля ${p.countries.length === 1 ? countryLabel(p.countries[0], 'g') : 'стран'} ${whom(p)}${p.by === 'product' ? ` по группам товаров` : `, ${span(p.years)}`}`,
   async compute(store, p) {
     const chosen = expandCountries(p.countries).filter((i) => i !== p.partner);
     if (!chosen.length) throw new NotAvailable('Страна не торгует сама с собой.', 'Выберите партнёром другую страну.');
@@ -137,11 +137,19 @@ export const iit: Indicator = {
       const r = x.r.filter((y) => y?.total).at(-1)!;
       return gl(r) && r.unknown / gl(r) > 0.05 ? [`${several ? `${countryLabel(x.iso)} ` : ''}${pct(r.unknown / gl(r))}`] : [];
     });
+    // Для таблицы по товарам всем странам нужен один и тот же год: последний и первый, за которые видны все
+    const whole = (t: number) => seen.every((x) => x.r[t]?.total);
+    const span01 = Array.from({ length: size }, (_, t) => t).filter(whole);
+    const thin = seen.flatMap((x) => {
+      const r = x.r.filter((y) => y?.total).at(-1)!;
+      return gl(r) && r.thin / gl(r) > 0.05 ? [`${several ? `${countryLabel(x.iso)} ` : ''}${pct(r.thin / gl(r))}`] : [];
+    });
     const common = {
       notes: [
         ...(silent.length ? [warn('Есть годы без данных', `О торговле ${whom(p)} не сообщила ни одна сторона: ${silent.join(', ')}. Это пропуск, а не ноль.`)] : []),
         ...(p.partner === 'world' ? [info('Со всем миром индекс завышен', 'Потоки по всем странам сложены вместе. Товар, который купили в одной стране и продали в другую, выглядит встречной торговлей. Для выводов об отношениях двух стран выберите партнёром страну.')] : []),
         ...(vague.length ? [info('Цену сравнить можно не везде', `Вес части товаров не указан. ${several ? `Доля таких товаров во встречной торговле последнего года: ${vague.join(', ')}` : `В последнем году на них пришлось ${vague[0]} встречной торговли`}.`)] : []),
+        ...(thin.length ? [info('Цена части товаров ненадёжна', `Вес у них известен меньше чем для половины стоимости хотя бы в одну из сторон. Доля таких товаров во встречной торговле последнего года: ${thin.join(', ')}. Горизонтальная она или вертикальная, для них сказать уверенно нельзя.`)] : []),
         ...(await mirrored(store, [...seen.map((x) => x.iso), ...(p.partner && p.partner !== 'world' ? [p.partner] : [])], p.years)),
         ...(await preliminary(store, to)),
       ],
@@ -156,9 +164,9 @@ export const iit: Indicator = {
     };
 
     if (p.by === 'product') {
+      if (!span01.length) throw new NotAvailable(`Нет ни одного года, за который известна торговля всех выбранных стран ${whom(p)}.`, 'Посмотрите страны по одной или возьмите другой период.');
+      const [t0, t1] = [span01[0], span01.at(-1)!];
       const rows = seen.flatMap((x) => {
-        const t1 = lastOf(x);
-        const t0 = x.r.findIndex((r) => r?.total);
         const split = (t: number) => {
           const groups = new Map<string, TwoFlows[]>();
           for (const [k, f] of x.at(t)!) groups.set(k.slice(0, 2), [...(groups.get(k.slice(0, 2)) ?? []), f]);
@@ -174,9 +182,9 @@ export const iit: Indicator = {
           rows,
           (x) => ({ id: several ? `${x.iso}|${x.h}` : x.h, label: several ? `${countryLabel(x.iso)} · ${productLabel(x.h)}` : productLabel(x.h), country: x.iso, item: x.h }),
           [
-            { id: 'two', label: 'Встречная торговля', unit: USD, what: `По каждому товару дважды меньшее из вывоза и ввоза, ${to} год или последний известный`, get: (x) => gl(x.r) * x.r.total },
-            { id: 'gl', label: 'Индекс', unit: SHARE, what: 'Какая часть торговли группой встречная', get: (x) => gl(x.r) },
-            { id: 'gl0', label: `Индекс, ${from}`, unit: SHARE, what: 'В первом известном году', get: (x) => gl(x.r0) },
+            { id: 'two', label: `Встречная торговля, ${from + t1}`, unit: USD, what: 'По каждому товару дважды меньшее из вывоза и ввоза', get: (x) => gl(x.r) * x.r.total },
+            { id: 'gl', label: `Индекс, ${from + t1}`, unit: SHARE, what: 'Какая часть торговли группой встречная', get: (x) => gl(x.r) },
+            { id: 'gl0', label: `Индекс, ${from + t0}`, unit: SHARE, what: 'Первый год, за который есть данные всех выбранных стран', get: (x) => gl(x.r0) },
             ...PARTS.map((part) => ({ id: part.id, label: part.name, unit: SHARE, what: 'Доля в торговле группой', get: (x: (typeof rows)[0]) => x.r[part.id] })),
             { id: 'turn', label: 'Вся торговля группой', unit: USD, what: 'Вывоз плюс ввоз', get: (x) => x.r.total },
           ],
