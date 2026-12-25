@@ -71,7 +71,6 @@ jobs:
     if: needs.seen.outputs.hit != 'true' && needs.seen.outputs.stored != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    continue-on-error: true
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -94,9 +93,14 @@ jobs:
           cache: pip
           cache-dependency-path: verify/requirements.txt
       - if: steps.stored.outputs.cache-hit != 'true'
-        run: pip install -q -r verify/requirements.txt && python verify/prepare.py raw
-      - uses: actions/cache/save@v6
+        run: pip install -q -r verify/requirements.txt
+      # Отказ CEPII здесь ожидаем и красным не помечаем: если не удастся ни одна попытка, упадёт сама проверка
+      - id: get
         if: steps.stored.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: python verify/prepare.py raw
+      - uses: actions/cache/save@v6
+        if: steps.get.outcome == 'success'
         with:
           path: *raw
           key: ${{ needs.seen.outputs.raw }}
