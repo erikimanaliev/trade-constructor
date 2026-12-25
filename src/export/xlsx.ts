@@ -45,6 +45,8 @@ export interface Series {
   cats?: Ref<string>;
   /** Для точечного графика */
   xs?: Ref<number>;
+  /** Для пузырьков: площадь кружка */
+  sizes?: Ref<number>;
   vals: Ref<number>;
   color: string;
   dash?: boolean;
@@ -55,7 +57,7 @@ export interface Series {
 }
 
 export interface Chart {
-  kind: 'line' | 'area' | 'share' | 'bar' | 'column' | 'scatter';
+  kind: 'line' | 'area' | 'share' | 'bar' | 'column' | 'scatter' | 'bubble';
   title: string;
   /** Строка и столбец левого верхнего угла, высота в строках, ширина в столбцах */
   at: [number, number, number, number];
@@ -327,12 +329,14 @@ function chartXml(c: Chart): string {
   const [AX, AY] = [50010001, 50010002];
   const stroke = (s: Series, w: number) => `<a:ln w="${w}" cap="rnd">${paint(s.color)}${s.dash ? '<a:prstDash val="dash"/>' : ''}<a:round/></a:ln>`;
   const filled = c.kind === 'area' || c.kind === 'share' || c.kind === 'bar' || c.kind === 'column';
+  const xy = c.kind === 'scatter' || c.kind === 'bubble';
   const ser = c.series
     .map((s, i) => {
-      const shape = filled ? `${paint(s.color)}<a:ln w="9525">${paint('FFFFFF')}</a:ln>` : s.dots ? '<a:ln w="19050"><a:noFill/></a:ln>' : stroke(s, 25400);
+      const shape = c.kind === 'bubble' ? `<a:solidFill><a:srgbClr val="${s.color}"><a:alpha val="62000"/></a:srgbClr></a:solidFill><a:ln w="9525">${paint('FFFFFF')}</a:ln>` : filled ? `${paint(s.color)}<a:ln w="9525">${paint('FFFFFF')}</a:ln>` : s.dots ? '<a:ln w="19050"><a:noFill/></a:ln>' : stroke(s, 25400);
       const marker = s.dots ? `<c:marker><c:symbol val="circle"/><c:size val="6"/><c:spPr>${paint(s.color)}<a:ln w="6350">${paint('FFFFFF')}</a:ln></c:spPr></c:marker>` : '<c:marker><c:symbol val="none"/></c:marker>';
       const start = `<c:ser><c:idx val="${i}"/><c:order val="${i}"/><c:tx>${strRef(s.name)}</c:tx><c:spPr>${shape}</c:spPr>`;
       if (c.kind === 'scatter') return `${start}${marker}<c:xVal>${numRef(s.xs!)}</c:xVal><c:yVal>${numRef(s.vals)}</c:yVal><c:smooth val="0"/></c:ser>`;
+      if (c.kind === 'bubble') return `${start}<c:invertIfNegative val="0"/><c:xVal>${numRef(s.xs!)}</c:xVal><c:yVal>${numRef(s.vals)}</c:yVal><c:bubbleSize>${numRef(s.sizes!)}</c:bubbleSize><c:bubble3D val="0"/></c:ser>`;
       const data = `<c:cat>${strRef(s.cats!)}</c:cat><c:val>${numRef(s.vals)}</c:val>`;
       if (c.kind === 'line') return `${start}${marker}${data}<c:smooth val="0"/></c:ser>`;
       return `${start}${c.kind === 'bar' || c.kind === 'column' ? '<c:invertIfNegative val="0"/>' : ''}${data}</c:ser>`;
@@ -346,6 +350,7 @@ function chartXml(c: Chart): string {
     bar: `<c:barChart><c:barDir val="bar"/><c:grouping val="clustered"/><c:varyColors val="0"/>${ser}<c:gapWidth val="60"/>${ids}</c:barChart>`,
     column: `<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>${ser}<c:gapWidth val="60"/>${ids}</c:barChart>`,
     scatter: `<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>${ser}${ids}</c:scatterChart>`,
+    bubble: `<c:bubbleChart><c:varyColors val="0"/>${ser}<c:bubbleScale val="30"/><c:showNegBubbles val="0"/><c:sizeRepresents val="area"/>${ids}</c:bubbleChart>`,
   }[c.kind];
   const hair = `<c:spPr><a:ln w="6350">${paint(LINE)}</a:ln></c:spPr>`;
   const grid = `<c:majorGridlines>${hair}</c:majorGridlines>`;
@@ -353,9 +358,9 @@ function chartXml(c: Chart): string {
   const scale = (log?: boolean, back?: boolean) => `<c:scaling>${log ? '<c:logBase val="10"/>' : ''}<c:orientation val="${back ? 'maxMin' : 'minMax'}"/></c:scaling>`;
   const ticks = (color: string) => `<c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="low"/><c:spPr><a:ln w="6350">${paint(color)}</a:ln></c:spPr>${txPr(1000, MUTED)}`;
   const numbers = (id: number, other: number, pos: string, format: string, title?: string, crosses = 'autoZero', log?: boolean, lines = true) =>
-    `<c:valAx><c:axId val="${id}"/>${scale(log)}<c:delete val="0"/><c:axPos val="${pos}"/>${lines ? grid : ''}${title ? heading(title, 1000, MUTED, false) : ''}<c:numFmt formatCode="${esc(format)}" sourceLinked="0"/>${ticks(LINE)}<c:crossAx val="${other}"/><c:crosses val="${crosses}"/><c:crossBetween val="${c.kind === 'line' || c.kind === 'area' || c.kind === 'share' || c.kind === 'scatter' ? 'midCat' : 'between'}"/></c:valAx>`;
+    `<c:valAx><c:axId val="${id}"/>${scale(log)}<c:delete val="0"/><c:axPos val="${pos}"/>${lines ? grid : ''}${title ? heading(title, 1000, MUTED, false) : ''}<c:numFmt formatCode="${esc(format)}" sourceLinked="0"/>${ticks(LINE)}<c:crossAx val="${other}"/><c:crosses val="${crosses}"/><c:crossBetween val="${c.kind === 'line' || c.kind === 'area' || c.kind === 'share' || xy ? 'midCat' : 'between'}"/></c:valAx>`;
   const x =
-    c.kind === 'scatter'
+    xy
       ? numbers(AX, AY, 'b', c.xFormat ?? c.yFormat, c.xTitle, 'autoZero', c.log)
       : `<c:catAx><c:axId val="${AX}"/>${scale(false, across)}<c:delete val="0"/><c:axPos val="${across ? 'l' : 'b'}"/>${c.xTitle ? heading(c.xTitle, 1000, MUTED, false) : ''}<c:numFmt formatCode="General" sourceLinked="0"/>${ticks(MUTED)}<c:crossAx val="${AY}"/><c:crosses val="autoZero"/><c:auto val="0"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/>${c.skip ? `<c:tickLblSkip val="${c.skip}"/><c:tickMarkSkip val="${c.skip}"/>` : ''}<c:noMultiLvlLbl val="1"/></c:catAx>`;
   const y = numbers(AY, AX, across ? 'b' : 'l', c.kind === 'share' ? '0%' : c.yFormat, c.yTitle, across ? 'max' : 'autoZero', c.log);

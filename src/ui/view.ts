@@ -1,5 +1,5 @@
 import { and } from '@/engine/format';
-import type { Outcome, TableResult } from '@/engine/outcome';
+import type { ColumnsResult, Outcome, TableResult } from '@/engine/outcome';
 import type { ChartKind, Recipe, View } from '@/engine/recipe';
 import { BY_ISO, expandCountries } from '@/engine/refs';
 import type { Mark, Series } from './charts/common';
@@ -50,6 +50,18 @@ export function lastPeriod(t: TableResult): number {
   const w = t.axis.labels.length;
   for (let c = w - 1; c >= 0; c--) for (let i = 0; i < t.rows.length; i++) if (Number.isFinite(t.y[i * w + c])) return c;
   return w - 1;
+}
+
+/** Строки среза, которые попадают на столбчатый график: на странице и в Excel они одни и те же. */
+export function barsOf(c: ColumnsResult, view: View): { col: number; rows: number[] } {
+  const w = c.cols.length;
+  const col = Math.max(0, c.cols.findIndex((x) => x.id === (c.bar ?? c.sort)));
+  const val = (i: number) => c.y[i * w + col];
+  const all = c.rows.map((_, i) => i).filter((i) => Number.isFinite(val(i)));
+  const top = topOf(view, 'bar');
+  // Рисуем не тот столбец, по которому выбраны строки: порядок строк уже готов
+  if (c.bar) return { col, rows: all.slice(0, top) };
+  return { col, rows: all.sort((a, b) => Math.abs(val(b)) - Math.abs(val(a))).slice(0, top).sort((a, b) => val(b) - val(a)) };
 }
 
 export interface Chosen {
@@ -127,6 +139,15 @@ export function mirrorYears(who: string[], reporting: Record<string, number[]> |
     if (silent.length) out.push({ year: y, who: silent });
   }
   return out;
+}
+
+/** Серые полосы под графиком: годы, собранные по данным партнёров. */
+export function marksOf(out: Outcome, of: Recipe, reporting: Record<string, number[]> | null | undefined): Mark[] {
+  const t = out.table;
+  if (!t || t.axis.kind !== 'year' || !out.sources.includes('baci')) return [];
+  const who = reporters(of);
+  const l = t.axis.labels;
+  return mirrorMarks(mirrorYears(who, reporting, Number(l[0]), Number(l[l.length - 1])), who.length).filter((m) => !(m.from === l[0] && m.to === l[l.length - 1]));
 }
 
 export function mirrorMarks(years: { year: number; who: string[] }[], count: number): Mark[] {

@@ -15,7 +15,7 @@ import { Notes } from '@/ui/Notes';
 import { ResultChart } from '@/ui/ResultChart';
 import { Segmented } from '@/ui/Segmented';
 import { ColumnsTable, ResultTable } from '@/ui/Table';
-import { choose, kindName, KINDS, kindOf, kindsOf, mirrorMarks, mirrorYears, reporters } from '@/ui/view';
+import { choose, kindName, KINDS, kindOf, kindsOf, marksOf } from '@/ui/view';
 import { BigNumber } from './BigNumber';
 import { FitChecks, FitGaps, FitTable } from './FitTable';
 import { wishOf } from './wish';
@@ -53,13 +53,7 @@ export function Result({ recipe, live, at, onAt, onView, onBack, onSwap, swapped
   const [tab, setTab] = useState('');
   const wish = wishOf(recipe);
 
-  const marks = useMemo(() => {
-    const t = out?.table;
-    if (!t || !of || t.axis.kind !== 'year' || !out.sources.includes('baci')) return [];
-    const who = reporters(of);
-    const l = t.axis.labels;
-    return mirrorMarks(mirrorYears(who, reporting, Number(l[0]), Number(l[l.length - 1])), who.length).filter((m) => !(m.from === l[0] && m.to === l[l.length - 1]));
-  }, [out, of, reporting]);
+  const marks = useMemo(() => (out && of ? marksOf(out, of, reporting) : []), [out, of, reporting]);
 
   if (error && !busy) return <Trouble error={error} onBack={onBack} onSwap={onSwap} onRetry={live.retry} />;
   if (!out) return <Wait text={progress} />;

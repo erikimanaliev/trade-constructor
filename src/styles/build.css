@@ -210,6 +210,7 @@
   opacity: 0.55;
 }
 .result-head h1 {
+  overflow-wrap: anywhere;
   max-width: 24em;
   font-size: clamp(1.625rem, 1.2rem + 1.6vw, 2.75rem);
   line-height: 1.04;

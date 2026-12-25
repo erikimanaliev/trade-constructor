@@ -9,7 +9,7 @@ import { answerCsv } from './csv';
 import { writeDocx, type Picture } from './docx';
 import { latexTables } from './latex';
 import { markdown } from './markdown';
-import { paperOf } from './paper';
+import { inputPeriod, paperOf } from './paper';
 import type { ExportMeta } from './sources';
 import { columnsBook, modelBook, sheetBook, tableBook } from './workbook';
 import { writeXlsx } from './xlsx';
@@ -91,7 +91,7 @@ async function body(kind: FileKind, { store, recipe, outcome: o, run, meta, char
       return bibFile(o, paper(), meta);
     case 'csv':
       // Метка в начале файла: без неё Excel показывает кириллицу знаками вопроса
-      return `\ufeff${recipe.mode === 'model' ? (await modelCsv(store, recipe.model)).join('') : answerCsv(o)}`;
+      return `\ufeff${recipe.mode === 'model' ? (await modelCsv(store, recipe.model)).join('') : answerCsv(o, run && inputPeriod(run))}`;
     case 'py':
     case 'r':
     case 'stata': {

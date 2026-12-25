@@ -1,5 +1,5 @@
 import { ref, type Ref } from '@/engine/catalog/refs';
-import { normalizeId, print } from '@/engine/lang';
+import { normalizeId, print, type Node } from '@/engine/lang';
 import { count, period, years } from '@/engine/format';
 import type { Outcome } from '@/engine/outcome';
 import type { Recipe } from '@/engine/recipe';
@@ -64,6 +64,32 @@ function scope(o: Outcome, run?: SheetRun): string {
   const who = (run?.runs ?? []).map((r) => r.label).filter(Boolean);
   const names = who.length > 12 ? count(who.length, 'страна', 'страны', 'стран') : who.join(', ');
   const labels = o.table?.axis.labels ?? [];
-  const when = labels.length > 1 ? `${period(labels[0])}–${period(labels[labels.length - 1])}` : (labels[0] ?? '');
+  const when = labels.length > 1 ? `${period(labels[0])}–${period(labels[labels.length - 1])}` : labels[0] || (run ? inputPeriod(run) : '');
   return [names, when].filter(Boolean).join('; ');
+}
+
+/**
+ * За какие годы свёрнут ответ, у которого своей оси времени нет: «СУММА_ЗА(A)» это одно число, и без периода его не прочитать.
+ * Если границы заданы в самой формуле, берём их, иначе весь отрезок данных.
+ */
+export function inputPeriod(run: SheetRun): string {
+  const bounds: string[] = [];
+  let open = false;
+  const walk = (x: Node): void => {
+    if (x.t === 'call') {
+      if (x.f.endsWith('_ЗА')) {
+        const own = x.args.slice(1).flatMap((a) => (a.t === 'num' ? [String(a.v)] : []));
+        if (own.length === 2) bounds.push(...own);
+        else open = true;
+      }
+      x.args.forEach(walk);
+    } else if (x.t === 'bin') (walk(x.a), walk(x.b));
+    else if (x.t === 'neg' || x.t === 'pct') walk(x.a);
+  };
+  [run.root, ...Object.values(run.calc)].forEach(walk);
+  if (open || !bounds.length) for (const v of Object.values(run.runs[0]?.env ?? {})) bounds.push(...v.axis.labels.filter(Boolean));
+  if (!bounds.length) return '';
+  const list = bounds.sort();
+  const [a, b] = [period(list[0]), period(list[list.length - 1])];
+  return a === b ? a : `${a}–${b}`;
 }

@@ -31,6 +31,8 @@ export interface ExportMeta {
   /** Дата выгрузки: 2026-12-24 */
   date: string;
   passports: Passports;
+  /** Какие страны сами отчитались за год: для серых полос на картинке */
+  reporting?: Record<string, number[]>;
 }
 
 export async function loadPassports(store: Store): Promise<Passports> {

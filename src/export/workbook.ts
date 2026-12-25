@@ -9,7 +9,7 @@ import type { ColumnsResult, Outcome, TableResult } from '@/engine/outcome';
 import type { Recipe, View } from '@/engine/recipe';
 import type { CountryRun, SheetRun } from '@/engine/sheetrun';
 import { scaleOf, type Unit } from '@/engine/unit';
-import { choose, kindOf, restOf } from '@/ui/view';
+import { barsOf, choose, kindOf, restOf } from '@/ui/view';
 import { gost } from './bib';
 import { CODE, EMPTY, HEAD, HEAD_R, HEAD_W, LEVEL, LINK, look, MONO, numberFormat, Pen, SUB, TEXT, TITLE, type Look } from './cells';
 import { DIM, unitText } from './describe';
@@ -365,7 +365,7 @@ function answerSheet(o: Outcome, t: TableResult, used: Set<string>, lead: string
 // ---------- График ----------
 const CHART_ROWS = 23;
 /** Ось: не больше одного лишнего знака после запятой */
-const axis = (max: number, share: boolean) => (share ? (max >= 0.1 ? '0%' : max >= 0.01 ? '0.0%' : '0.000%') : max >= 10 ? '#,##0' : max >= 1 ? '0.0' : `0.${'0'.repeat(Math.min(8, max > 0 ? Math.ceil(-Math.log10(max)) + 1 : 1))}`);
+export const axis = (max: number, share: boolean) => (share ? (max >= 0.1 ? '0%' : max >= 0.01 ? '0.0%' : '0.000%') : max >= 10 ? '#,##0' : max >= 1 ? '0.0' : `0.${'0'.repeat(Math.min(8, max > 0 ? Math.ceil(-Math.log10(max)) + 1 : 1))}`);
 const biggest = (v: number[]) => v.reduce((m, x) => (Number.isFinite(x) ? Math.max(m, Math.abs(x)) : m), 0);
 
 /** Небольшая таблица из строк, которые видны на странице, и обычный график Excel по ней. */
@@ -538,7 +538,7 @@ export function columnsBook(o: Outcome, recipe: Recipe, meta: ExportMeta): Book 
   const used = new Set<string>();
   const c = o.columns!;
   const answer = columnsSheet(o.title, c, ANSWER, used);
-  return finish(o, recipe, meta, [answer, columnsChart(o, c, recipe.view, used, answer)], c.y.reduce((s, v) => s + (Number.isNaN(v) ? 0 : 1), 0));
+  return finish(o, recipe, meta, [answer, columnsChart(o, c, recipe.view, used)], c.y.reduce((s, v) => s + (Number.isNaN(v) ? 0 : 1), 0));
 }
 
 /** Таблица «строки × показатели». Под названием столбца стоит единица, данные идут с седьмой строки. */
@@ -557,7 +557,8 @@ export function columnsSheet(title: string, c: ColumnsResult, name: string, used
   c.rows.forEach((r, i) => {
     const row = HEAD_AT + 2 + i;
     s.set(row, 1, { v: r.label });
-    s.set(row, 2, { v: codeText(r.item ?? r.id), s: CODE });
+    // Одна группа товаров у нескольких стран: код страны нужен, иначе строки не различить
+    s.set(row, 2, { v: r.country && r.item && r.id !== r.item ? `${r.country} ${codeText(r.item)}` : codeText(r.item ?? r.id), s: CODE });
     for (let j = 0; j < w; j++) {
       const v = c.y[i * w + j];
       s.set(row, 3 + j, Number.isNaN(v) ? { v: null, s: EMPTY } : { v, s: style[j] });
@@ -568,23 +569,35 @@ export function columnsSheet(title: string, c: ColumnsResult, name: string, used
 }
 
 /** Точки или столбцы по срезу: график берёт числа прямо с листа «Результат». */
-function columnsChart(o: Outcome, c: ColumnsResult, view: View, used: Set<string>, answer: Sheet): Sheet {
+function columnsChart(o: Outcome, c: ColumnsResult, view: View, used: Set<string>): Sheet {
   const s = newSheet('График', used, { widths: [44, 14] });
   s.set(1, 1, { v: o.title, s: TITLE });
   const w = c.cols.length;
   const j = (id: string) => c.cols.findIndex((x) => x.id === id);
-  const values = (k: number) => c.rows.map((_, i) => c.y[i * w + k]);
   const name = (k: number, scale: string) => [c.cols[k].label, scale].filter(Boolean).join(', ');
   if (kindOf(o, view) === 'scatter' && c.scatter) {
-    const [x, y] = [j(c.scatter.x), j(c.scatter.y)];
-    const [sx, sy] = [x, y].map((k) => display(c.cols[k].unit, values(k)));
-    const range = (k: number) => `${addr(HEAD_AT + 2, 3 + k)}:${addr(HEAD_AT + 1 + c.rows.length, 3 + k)}`;
-    s.set(2, 1, { v: 'Каждая точка это строка листа «Результат».', s: SUB });
-    s.charts.push({ kind: 'scatter', title: o.title, at: [4, 1, 28, 8], xTitle: name(x, sx.label), yTitle: name(y, sy.label), xFormat: sx.format, yFormat: sy.format, series: [{ name: answer.text(addr(HEAD_AT, 3 + y)), xs: answer.numbers(range(x)), vals: answer.numbers(range(y)), color: SERIES[0], dots: true }] });
+    const [x, y, z] = [c.scatter.x, c.scatter.y, c.scatter.size].map((id) => (id ? j(id) : -1));
+    const at = (i: number, k: number) => c.y[i * w + k];
+    const ok = c.rows.map((_, i) => i).filter((i) => [x, y].every((k) => Number.isFinite(at(i, k)) && (!view.log || at(i, k) > 0)) && (z < 0 || Number.isFinite(at(i, z))));
+    const [sx, sy] = [x, y].map((k) => display(c.cols[k].unit, ok.map((i) => at(i, k))));
+    // Точки повторяют график на странице: на логарифмической оси нет нулей и отрицательных чисел
+    const head = 4 + 28 + 1;
+    const list = z < 0 ? [x, y] : [x, y, z];
+    s.opt.widths = [44, ...list.map(() => 18)];
+    s.set(2, 1, { v: `Каждая точка это строка листа «Результат».${z < 0 ? '' : ` Площадь кружка: ${name(z, '')}.`}${view.log ? ' Обе оси логарифмические.' : ''}`, s: SUB });
+    s.set(head, 1, { v: 'Строка', s: HEAD });
+    list.forEach((k, n) => s.set(head, 2 + n, { v: c.cols[k].label, s: HEAD_R }));
+    const num = list.map((k) => numberFormat(c.cols[k].unit, ok.map((i) => at(i, k))));
+    ok.forEach((i, r) => {
+      s.set(head + 1 + r, 1, { v: c.rows[i].label });
+      list.forEach((k, n) => s.set(head + 1 + r, 2 + n, { v: at(i, k), f: `${quoteSheet(ANSWER)}!${addr(HEAD_AT + 2 + i, 3 + k)}`, s: { num: num[n] } }));
+    });
+    const range = (n: number) => s.numbers(`${addr(head + 1, 2 + n)}:${addr(head + ok.length, 2 + n)}`);
+    if (ok.length)
+      s.charts.push({ kind: z < 0 ? 'scatter' : 'bubble', title: o.title, at: [4, 1, 28, z < 0 ? 5 : 4], xTitle: name(x, sx.label), yTitle: name(y, sy.label), xFormat: sx.format, yFormat: sy.format, log: !!view.log, series: [{ name: s.text(addr(head, 3)), xs: range(0), vals: range(1), ...(z < 0 ? { dots: true } : { sizes: range(2) }), color: SERIES[0] }] });
     return s;
   }
-  const k = Math.max(0, j(c.sort));
-  const top = c.rows.map((_, i) => i).filter((i) => Number.isFinite(c.y[i * w + k])).sort((a, b) => c.y[b * w + k] - c.y[a * w + k]).slice(0, view.top ?? 12);
+  const { col: k, rows: top } = barsOf(c, view);
   const d = display(c.cols[k].unit, top.map((i) => c.y[i * w + k]));
   const head = 4 + CHART_ROWS + 1;
   s.set(2, 1, { v: name(k, d.label), s: SUB });

@@ -65,7 +65,7 @@ export function explain(n: Node, env: Env, item: string, t: number, memo: Map<No
   const numeric = (x: Node, raw = false): F => {
     switch (x.t) {
       case 'num':
-        return num(fmt(x.v, 6));
+        return num(literal(x.v));
       case 'str':
         return text(x.v);
       case 'ref':
@@ -167,14 +167,19 @@ const monthly = (n: Node, env: Env): boolean => {
   return n.t === 'bin' ? monthly(n.a, env) || monthly(n.b, env) : (n.t === 'neg' || n.t === 'pct') && monthly(n.a, env);
 };
 /** Год пишется слитно: 2021, а не 2 021 */
-const plainNum = (v: number) => num(Number.isInteger(v) && v >= 1900 && v <= 2100 ? String(v) : fmt(v, 6));
+const plainNum = (v: number) => num(Number.isInteger(v) && v >= 1900 && v <= 2100 ? String(v) : literal(v));
+/** Число из формулы: у очень маленьких знаков столько, чтобы они не превратились в ноль */
+function literal(v: number): string {
+  const a = Math.abs(v);
+  return fmt(v, a > 0 && a < 1 ? Math.min(20, Math.max(6, Math.ceil(-Math.log10(a)) + 5)) : 6);
+}
 
 /** Формула в общем виде, как в статье: A_i / Σ A_i. */
 export function symbolic(n: Node, env: Env): F {
   const s = (x: Node) => symbolic(x, env);
   switch (n.t) {
     case 'num':
-      return num(fmt(n.v, 6));
+      return num(literal(n.v));
     case 'str':
       return text(n.v);
     case 'ref':

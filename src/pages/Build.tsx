@@ -105,7 +105,7 @@ export function Build({ rest }: { rest: string }) {
     <main className="wrap build" data-tab={stacked ? tab : undefined}>
       <div className="bar">
         <Segmented<Mode> label="Что собираем" value={recipe.mode} options={[...MODES]} onChange={setMode} />
-        <Actions recipe={recipe} out={live.out} undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} />
+        <Actions recipe={recipe} live={live} undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} />
       </div>
       {broken && (
         <p className="broken" role="status">

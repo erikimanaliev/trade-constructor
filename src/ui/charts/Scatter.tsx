@@ -39,7 +39,8 @@ export function ScatterChart({ title, dots, x: X, y: Y, sizeLabel, diagonal, nam
 
   const geo = useMemo(() => {
     const ok = dots.filter((d) => Number.isFinite(d.x) && Number.isFinite(d.y) && (!X.log || d.x > 0) && (!Y.log || d.y > 0));
-    const [sx, sy] = [scaleOf(ok.map((d) => d.x), X.unit), scaleOf(ok.map((d) => d.y), Y.unit)];
+    const sx = scaleOf(ok.map((d) => d.x), X.unit);
+    const sy = scaleOf(ok.map((d) => d.y), Y.unit);
     const ext = (v: number[], log?: boolean): [number, number] => {
       let [lo, hi] = [Math.min(...v), Math.max(...v)];
       if (!v.length) [lo, hi] = [0, 1];
@@ -56,6 +57,9 @@ export function ScatterChart({ title, dots, x: X, y: Y, sizeLabel, diagonal, nam
     const plot = { x0: left, x1: w - 14, y0: 34, y1: h - 48 };
     const fx = (X.log ? scaleLog() : scaleLinear()).domain(tx.domain).range([plot.x0, plot.x1]);
     const fy = (Y.log ? scaleLog() : scaleLinear()).domain(ty.domain).range([plot.y1, plot.y0]);
+    // Линия равенства идёт через точки, где x = y: начало и конец осей после округления бывают разными
+    const [lo, hi] = [Math.max(tx.domain[0] * sx.div, ty.domain[0] * sy.div), Math.min(tx.domain[1] * sx.div, ty.domain[1] * sy.div)];
+    const equal = diagonal && lo < hi ? { x1: fx(lo / sx.div) as number, y1: fy(lo / sy.div) as number, x2: fx(hi / sx.div) as number, y2: fy(hi / sy.div) as number } : null;
     const many = ok.length > 400;
     const top = Math.max(...ok.map((d) => d.size ?? 0), 0);
     const r = top > 0 ? scaleSqrt().domain([0, top]).range([3, narrow ? 16 : 24]) : null;
@@ -80,7 +84,7 @@ export function ScatterChart({ title, dots, x: X, y: Y, sizeLabel, diagonal, nam
           break;
         }
       }
-    return { ok, pts, sx, sy, tx, ty, plot, fx, fy, shape, many, tags };
+    return { ok, pts, equal, sx, sy, tx, ty, plot, fx, fy, shape, many, tags };
   }, [dots, X, Y, diagonal, w, h, narrow, named, fonts]);
 
   const refs = useRef(new Map<string, SVGCircleElement>());
@@ -133,7 +137,7 @@ export function ScatterChart({ title, dots, x: X, y: Y, sizeLabel, diagonal, nam
             <text x={plot.x1} y={h - 8} textAnchor="end" fill={INK2}>
               {unitOf(X, geo.sx)}
             </text>
-            {diagonal && <line x1={plot.x0} y1={plot.y1} x2={plot.x1} y2={plot.y0} stroke={INK3} strokeWidth={1.5} strokeDasharray="6 4" />}
+            {geo.equal && <line {...geo.equal} stroke={INK3} strokeWidth={1.5} strokeDasharray="6 4" />}
             {geo.many ? (
               <path d={geo.pts.map((q) => `M${q.px.toFixed(1)} ${q.py.toFixed(1)}h0.01`).join('')} stroke={CAT[0]} strokeOpacity={0.35} strokeWidth={4} strokeLinecap="round" fill="none" />
             ) : (

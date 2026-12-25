@@ -3,14 +3,15 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import cyrillic from '@fontsource-variable/inter/files/inter-cyrillic-opsz-normal.woff2?url';
 import latin from '@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2?url';
-import { date as day } from '@/engine/format';
+import { date as day, period } from '@/engine/format';
 import type { Outcome } from '@/engine/outcome';
 import type { Recipe } from '@/engine/recipe';
 import { seriesCodes, sourceLines, type ExportMeta } from '@/export/sources';
 import { BLUE, INK, PAPER } from '@/ui/charts/palette';
 import { textWidth } from '@/ui/hooks';
 import { ResultChart } from '@/ui/ResultChart';
-import { kindOf } from '@/ui/view';
+import type { Mark } from '@/ui/charts/common';
+import { choose, kindOf, marksOf } from '@/ui/view';
 import { wishOf } from './wish';
 
 /**
@@ -44,7 +45,18 @@ const face = () =>
 function wrap(text: string, max: number, size: number, weight = 400): string[] {
   const out: string[] = [];
   let line = '';
-  for (const w of text.split(' ')) {
+  // Слово длиннее строки режем: иначе название из одного длинного слова уходит за край
+  const words = text.split(' ').flatMap((w) => {
+    const list: string[] = [];
+    for (let rest = w; rest; ) {
+      let n = rest.length;
+      while (n > 1 && textWidth(rest.slice(0, n), size, weight) > max) n--;
+      list.push(rest.slice(0, n));
+      rest = rest.slice(n);
+    }
+    return list;
+  });
+  for (const w of words) {
     const next = line ? `${line} ${w}` : w;
     if (line && textWidth(next, size, weight) > max) {
       out.push(line);
@@ -54,10 +66,10 @@ function wrap(text: string, max: number, size: number, weight = 400): string[] {
   return line ? [...out, line] : out;
 }
 
-function Stage({ recipe, out, svg }: { recipe: Recipe; out: Outcome; svg: RefObject<SVGSVGElement | null> }) {
+function Stage({ recipe, out, marks, svg }: { recipe: Recipe; out: Outcome; marks: Mark[]; svg: RefObject<SVGSVGElement | null> }) {
   const kind = kindOf(out, recipe.view, wishOf(recipe));
   if (kind === 'table') return null;
-  return <ResultChart out={out} kind={kind} view={recipe.view} onView={() => {}} svg={svg} height={420} />;
+  return <ResultChart out={out} kind={kind} view={recipe.view} onView={() => {}} marks={marks} svg={svg} height={420} />;
 }
 
 /** Подписи цветов, которых нет внутри самого графика */
@@ -66,13 +78,14 @@ function legendOf(host: Element): { text: string; color: string }[] {
 }
 
 export async function picture(recipe: Recipe, out: Outcome, meta: ExportMeta): Promise<{ svg: string; width: number; height: number; png(): Promise<Uint8Array> } | null> {
+  const marks = marksOf(out, recipe, meta.reporting);
   const host = document.createElement('div');
   host.style.cssText = `position:absolute;left:-20000px;top:0;width:${W - PAD * 2}px`;
   document.body.append(host);
   const root = createRoot(host);
   const ref = createRef<SVGSVGElement>();
   try {
-    flushSync(() => root.render(<Stage recipe={recipe} out={out} svg={ref} />));
+    flushSync(() => root.render(<Stage recipe={recipe} out={out} marks={marks} svg={ref} />));
     // Часть графиков подгружается отдельно, а первый показ рисуется слева направо: ждём готовой картинки
     for (let i = 0; i < 60 && !ref.current; i++) await new Promise((r) => setTimeout(r, 50));
     if (!ref.current) return null;
@@ -82,7 +95,10 @@ export async function picture(recipe: Recipe, out: Outcome, meta: ExportMeta): P
     // Когда графиков несколько, в картинку идёт первый, со своими подписями и единицей
     const frame = ref.current.closest('.chart') ?? host;
     const legend = legendOf(frame);
-    const sub = frame.querySelector('.chart-sub')?.textContent;
+    // У столбцов год выбран ползунком, а его на картинке нет
+    const t = out.table;
+    const when = t && t.axis.labels.length > 1 && kindOf(out, recipe.view, wishOf(recipe)) === 'bar' ? period(t.axis.labels[choose(t, recipe.view, 'bar').at], true) : '';
+    const sub = [frame.querySelector('.chart-sub')?.textContent, when].filter(Boolean).join(', ');
 
     const title = wrap(out.title, W - PAD * 2, 24, 600);
     const lines = sourceLines(out.sources, meta.passports, seriesCodes(recipe), out.long).map((s) => [s.name, s.period].filter(Boolean).join(', '));
