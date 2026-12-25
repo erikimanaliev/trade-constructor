@@ -1,5 +1,4 @@
-import { lazy, Suspense, useMemo, useRef, useState, type RefObject } from 'react';
-import { period as say } from '@/engine/format';
+import { lazy, Suspense, useMemo, type RefObject } from 'react';
 import type { Outcome } from '@/engine/outcome';
 import type { ChartKind, View } from '@/engine/recipe';
 import { scaleOf } from '@/engine/unit';
@@ -8,7 +7,6 @@ import type { Mark, Point } from './charts/common';
 import { HeatChart } from './charts/Heat';
 import { REST, useColors } from './charts/palette';
 import { TimeChart } from './charts/Time';
-import { Icon } from './icons';
 import { barsOf, choose, rowOf, seriesOf } from './view';
 
 const ScatterChart = lazy(() => import('./charts/Scatter').then((m) => ({ default: m.ScatterChart })));
@@ -19,7 +17,6 @@ interface Props {
   out: Outcome;
   kind: Exclude<ChartKind, 'table'>;
   view: View;
-  onView(v: Partial<View>): void;
   marks?: Mark[];
   at?: Point | null;
   onAt?(p: Point): void;
@@ -28,7 +25,7 @@ interface Props {
 }
 
 /** Превращает готовый ответ в график выбранного вида. */
-export function ResultChart({ out, kind, view, onView, marks, at, onAt, svg, height }: Props) {
+export function ResultChart({ out, kind, view, marks, at, onAt, svg, height }: Props) {
   const t = out.table;
   const chosen = useMemo(() => (t ? choose(t, view, kind) : null), [t, view, kind]);
   const colour = useColors(useMemo(() => (t && chosen ? chosen.rows.map((i) => t.rows[i].id) : []), [t, chosen]));
@@ -87,12 +84,7 @@ export function ResultChart({ out, kind, view, onView, marks, at, onAt, svg, hei
   }
   if (kind === 'bar') {
     const p = t && chosen ? t.axis.labels[chosen.at] : '';
-    return (
-      <>
-        {t && t.axis.labels.length > 1 && chosen && <PeriodBar labels={t.axis.labels} at={chosen.at} onChange={(i) => onView({ at: t.axis.labels[i] })} />}
-        <BarChart svg={svg} title={out.title} bars={bars} unit={t?.unit ?? out.columns!.cols.find((c) => c.id === (out.columns!.bar ?? out.columns!.sort))?.unit ?? { k: 'num' }} scale={scale} at={at?.period === p ? at.row : null} onAt={t ? (row) => onAt?.({ row, period: p }) : undefined} />
-      </>
-    );
+    return <BarChart svg={svg} title={out.title} bars={bars} unit={t?.unit ?? out.columns!.cols.find((c) => c.id === (out.columns!.bar ?? out.columns!.sort))?.unit ?? { k: 'num' }} scale={scale} at={at?.period === p ? at.row : null} onAt={t ? (row) => onAt?.({ row, period: p }) : undefined} />;
   }
   if (!t) return null;
   if (kind === 'heat') {
@@ -101,50 +93,4 @@ export function ResultChart({ out, kind, view, onView, marks, at, onAt, svg, hei
   }
   const mode = kind === 'area' || kind === 'share' ? kind : 'line';
   return <TimeChart svg={svg} title={out.title} axis={t.axis} series={series} unit={t.unit} kind={mode} log={view.log && mode === 'line'} marks={marks} bands={out.bands} at={at} onAt={(p) => p.row !== 'other' && onAt?.(p)} height={height} />;
-}
-
-/** Ползунок периода для столбцов: можно протащить или запустить по годам. */
-export function PeriodBar({ labels, at, onChange }: { labels: string[]; at: number; onChange(i: number): void }) {
-  const [on, setOn] = useState(false);
-  const timer = useRef<ReturnType<typeof setInterval>>(undefined);
-  const now = useRef(at);
-  now.current = at;
-  const stop = () => {
-    clearInterval(timer.current);
-    setOn(false);
-  };
-  const play = () => {
-    if (on) return stop();
-    let i = at >= labels.length - 1 ? 0 : at + 1;
-    onChange(i);
-    setOn(true);
-    timer.current = setInterval(() => {
-      i = now.current + 1;
-      if (i >= labels.length) return stop();
-      onChange(i);
-      if (i === labels.length - 1) stop();
-    }, 900);
-  };
-  return (
-    <div className="period">
-      <button type="button" className="round" aria-label={on ? 'Остановить' : 'Показать по годам'} onClick={play}>
-        <Icon name={on ? 'pause' : 'play'} />
-      </button>
-      <output className="period-now">{say(labels[at])}</output>
-      <input
-        type="range"
-        className="range"
-        min={0}
-        max={labels.length - 1}
-        value={at}
-        aria-label="Период"
-        aria-valuetext={say(labels[at], true)}
-        style={{ ['--p' as string]: `${(at / (labels.length - 1)) * 100}%` }}
-        onChange={(e) => {
-          stop();
-          onChange(Number(e.target.value));
-        }}
-      />
-    </div>
-  );
 }

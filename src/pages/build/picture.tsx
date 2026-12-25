@@ -69,7 +69,7 @@ function wrap(text: string, max: number, size: number, weight = 400): string[] {
 function Stage({ recipe, out, marks, svg }: { recipe: Recipe; out: Outcome; marks: Mark[]; svg: RefObject<SVGSVGElement | null> }) {
   const kind = kindOf(out, recipe.view, wishOf(recipe));
   if (kind === 'table') return null;
-  return <ResultChart out={out} kind={kind} view={recipe.view} onView={() => {}} marks={marks} svg={svg} height={420} />;
+  return <ResultChart out={out} kind={kind} view={recipe.view} marks={marks} svg={svg} height={420} />;
 }
 
 /** Подписи цветов, которых нет внутри самого графика */

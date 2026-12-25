@@ -100,27 +100,6 @@
   display: grid;
   gap: 32px;
 }
-.period {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-.period .round {
-  box-shadow: inset 0 0 0 1.5px var(--ink);
-  color: var(--accent);
-}
-.period-now {
-  min-width: 4.4em;
-  font-size: var(--t-20);
-  font-weight: 730;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
-}
-.period .range {
-  flex: 1;
-}
-
 /* Таблица ------------------------------------------------------------------ */
 .table-box {
   display: grid;

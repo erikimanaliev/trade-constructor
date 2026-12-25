@@ -519,6 +519,41 @@
   opacity: 0.55;
 }
 
+/* Период столбцов: подпись в строке с переключателем и сетка в панели */
+.period {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  margin-left: auto;
+  font-size: var(--t-15);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+.period b {
+  font-weight: 700;
+  color: var(--ink);
+}
+.periods {
+  display: grid;
+  gap: 14px;
+}
+.periods-year {
+  padding: 0 4px 2px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.periods-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  gap: 4px 0;
+}
+.periods-grid[data-months] {
+  grid-template-columns: repeat(6, 1fr);
+}
+
 /* Число и ползунок --------------------------------------------------------- */
 .number {
   gap: 14px;
@@ -578,22 +613,59 @@
 
 /* Предупреждения ----------------------------------------------------------- */
 .notes {
-  border-block: 1px solid var(--line);
-}
-.note {
+  border-top: 1px solid var(--line);
   color: var(--ink-2);
 }
-.note + .note {
-  border-top: 1px solid var(--line);
+.notes-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 28px;
+  padding-top: 10px;
 }
-.note[data-level='warn'] .icon:first-child {
-  color: var(--amber);
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 100%;
+  padding: 8px 0;
+  text-align: left;
+  font-size: var(--t-15);
+  line-height: 1.4;
+  color: var(--ink-2);
 }
-.note[data-level='stop'] .icon:first-child,
-.note[data-level='stop'] .note-title {
-  color: var(--red-ink);
+.note .icon {
+  margin-top: 1.5px;
 }
-.note > button {
+.note-name {
+  text-decoration: underline dotted 1.5px;
+  text-underline-offset: 0.32em;
+  transition: color 160ms ease;
+}
+.note[aria-expanded='true'] {
+  color: var(--ink);
+}
+.note[aria-expanded='true'] .note-name {
+  text-decoration-style: solid;
+}
+.note-text {
+  order: 1;
+  flex: 0 0 100%;
+  display: grid;
+  gap: 6px;
+  max-width: 78ch;
+  padding: 6px 0 8px 26px;
+  font-size: var(--t-15);
+  line-height: 1.5;
+}
+.note-title {
+  font-weight: 650;
+  color: var(--ink);
+}
+/* Вывод делать нельзя: отдельной строкой, красным, сразу с текстом */
+.note-stop {
+  border-bottom: 1px solid var(--line);
+}
+.note-stop > button {
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -602,20 +674,19 @@
   text-align: left;
   line-height: 1.35;
 }
-.note > button .icon {
+.note-stop > button .icon {
   margin-top: 1px;
 }
-.note-title {
+.note-stop .note-title {
   flex: 1;
-  font-weight: 650;
 }
-.note[data-level='warn'] .note-title,
-.note[data-level='info'] .note-title {
-  color: var(--ink);
+.note-stop > button .icon:first-child,
+.note-stop .note-title {
+  color: var(--red-ink);
 }
-.note > p {
-  padding: 0 32px 14px 32px;
+.note-stop > p {
   max-width: 78ch;
+  padding: 0 32px 14px;
   font-size: var(--t-15);
   line-height: 1.5;
 }
@@ -624,6 +695,9 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  padding-top: 6px;
+}
+.note-stop > .note-swap {
   padding: 0 0 14px 32px;
 }
 .turn {
@@ -763,12 +837,26 @@ details[open] > summary .turn {
   .parts-bar {
     display: none;
   }
-  .note > p {
+  .notes-row {
+    column-gap: 22px;
+  }
+  /* Подписи стоят столбиком: текст открываем сразу под своей */
+  .note-text {
+    order: 0;
+    padding: 0 0 12px 26px;
+  }
+  .note-stop > p {
     padding-right: 16px;
   }
 }
 
 @media (pointer: coarse) {
+  .note {
+    padding: 11px 0;
+  }
+  .period {
+    min-height: 44px;
+  }
   .chip {
     min-height: 38px;
     border-radius: 19px;
@@ -804,6 +892,13 @@ details[open] > summary .turn {
   }
   .seg button:hover:not(:disabled, [aria-checked='true']) {
     color: var(--accent-2);
+  }
+  .note:hover,
+  .period:hover {
+    color: var(--ink);
+  }
+  .note:hover .note-name {
+    text-decoration-style: solid;
   }
   .year:hover:not([data-edge]) {
     color: var(--accent-2);
