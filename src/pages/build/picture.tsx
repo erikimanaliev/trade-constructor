@@ -91,7 +91,10 @@ export async function picture(recipe: Recipe, out: Outcome, meta: ExportMeta): P
     if (!ref.current) return null;
     await new Promise((r) => setTimeout(r, 1700));
     const chart = ref.current.cloneNode(true) as SVGSVGElement;
-    const ch = ref.current.clientHeight;
+    // Длинная карта по месяцам шире листа: на картинке она сжимается целиком
+    const [room, own] = [W - PAD * 2, ref.current.clientWidth];
+    const small = own > room ? room / own : 1;
+    const ch = ref.current.clientHeight * small;
     // Когда графиков несколько, в картинку идёт первый, со своими подписями и единицей
     const frame = ref.current.closest('.chart') ?? host;
     const legend = legendOf(frame);
@@ -122,6 +125,10 @@ export async function picture(recipe: Recipe, out: Outcome, meta: ExportMeta): P
     chart.removeAttribute('style');
     chart.setAttribute('x', String(PAD));
     chart.setAttribute('y', String(y));
+    if (small < 1) {
+      chart.setAttribute('width', String(room));
+      chart.setAttribute('height', String(ch));
+    }
     chart.setAttribute('overflow', 'visible');
     chart.querySelectorAll('[style]').forEach((e) => e.removeAttribute('style'));
     // На сайте обводки подписей цвета бумаги, а картинка для статьи белая

@@ -9,6 +9,12 @@
   width: 100%;
   touch-action: pan-y;
 }
+.chart-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y;
+}
 .chart-wait {
   border-radius: 0;
   background: var(--fog);
@@ -186,6 +192,10 @@
 }
 .table-cols thead th button {
   padding-right: 0;
+}
+.table-cols .words {
+  padding: 0 14px 0 12px;
+  text-align: left;
 }
 @media (hover: hover) and (pointer: fine) {
   .table td:not([data-on]) > button:hover {

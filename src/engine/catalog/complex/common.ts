@@ -98,7 +98,7 @@ export async function mirrored(store: Store, who: string[], [from, to]: [number,
   ];
 }
 
-/** Партнёры, о торговле с которыми за год не сообщила ни одна из сторон: ближайший известный год и их доля в торговле в нём. */
+/** Партнёры, о торговле с которыми за год не сообщила ни одна из сторон: их доля в торговле за ближайший год, где они видны. Год один на всех. */
 export type Unseen = Map<number, { year: number; part: number }>;
 
 /** Если на таких партнёров приходилось больше этой части торговли, вывод о стране за этот год не делаем */
@@ -111,13 +111,16 @@ export function unseen(partners: Grid, year: number): Unseen {
   const years = partners.axis.labels.map(Number);
   const total = years.map((_, t) => partners.items.reduce((s, _, i) => s + (v(i, t) || 0), 0));
   const near = [...years.keys()].sort((a, b) => Math.abs(years[a] - year) - Math.abs(years[b] - year) || a - b);
-  const out: Unseen = new Map();
-  partners.items.forEach((it, i) => {
-    if (!Number.isNaN(v(i, years.indexOf(year)))) return;
+  const silent = [...partners.items.keys()].flatMap((i) => {
+    if (!Number.isNaN(v(i, years.indexOf(year)))) return [];
     const t = near.find((n) => !Number.isNaN(v(i, n)));
-    if (t !== undefined && v(i, t)) out.set(country(it.id).c, { year: years[t], part: v(i, t) / total[t] });
+    return t !== undefined && v(i, t) ? [{ i, part: v(i, t) / total[t] }] : [];
   });
-  return out;
+  // Доли из разных лет складывать нельзя: берём для всех один год, ближайший, где известны все эти партнёры или почти все
+  const seen = (t: number) => silent.reduce((s, x) => s + (Number.isNaN(v(x.i, t)) ? 0 : x.part), 0);
+  const best = Math.max(0, ...near.map(seen));
+  const base = near.find((t) => seen(t) >= best * 0.99);
+  return new Map(base === undefined ? [] : silent.map(({ i }) => [country(partners.items[i].id).c, { year: years[base], part: (v(i, base) || 0) / total[base] }]));
 }
 
 export const lostPart = (u: Unseen) => Math.min(1, [...u.values()].reduce((s, x) => s + x.part, 0));

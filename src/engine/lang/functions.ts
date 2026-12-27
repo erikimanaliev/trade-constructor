@@ -128,7 +128,7 @@ export interface PriceSums {
 }
 
 /** Стоимость за те периоды, которые есть и у стоимости, и у веса. */
-const priced = (v: Val, q: Val): Val => zip([v, q], (a) => a, v.unit);
+export const priced = (v: Val, q: Val): Val => zip([v, q], (a) => a, v.unit);
 
 /** Суммы по товарам, которые есть в периоде и в прошлом: из них собирается звено индекса. Первый период пустой. */
 export function priceSums(v: Val, q: Val, cut: number): PriceSums[] {

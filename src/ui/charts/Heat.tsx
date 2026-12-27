@@ -1,4 +1,4 @@
-import { useMemo, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { Axis } from '@/engine/data/grid';
 import { fmt, period } from '@/engine/format';
 import { apcaInk } from './ink';
@@ -29,6 +29,12 @@ export function HeatChart({ title, axis, series, unit, middle, at, onAt, svg }: 
   const label = narrow ? 0 : Math.min(230, Math.max(0, ...series.map((s) => textWidth(s.label, 14))) + 14);
   const row = narrow ? 50 : 30;
   const cw = Math.max(3, (w - label) / n);
+  // Клетки уже трёх пикселей не разглядеть. Если периодов больше, чем помещается, график прокручивается вбок, а названия строк стоят на месте
+  const full = label + n * cw;
+  const wide = full > w + 1;
+  const scroll = useRef<HTMLDivElement>(null);
+  const names = useRef<SVGGElement>(null);
+  const gone = scroll.current?.scrollLeft ?? 0;
   const h = series.length * row + 28;
   const { sc, colour, text } = useMemo(() => {
     const all = series.flatMap((s) => Array.from(s.y)).filter(Number.isFinite);
@@ -51,43 +57,59 @@ export function HeatChart({ title, axis, series, unit, middle, at, onAt, svg }: 
   const cell = (r: number, c: number) => series[r]?.y[c];
   const step = (dx: number, dy: number) => setHover((x) => (x ? { r: Math.max(0, Math.min(series.length - 1, x.r + dy)), c: Math.max(0, Math.min(n - 1, x.c + dx)) } : { r: 0, c: n - 1 }));
   const now = hover && series[hover.r] ? hover : null;
+  // Стрелками с клавиатуры можно уйти за край: клетка догоняется прокруткой
+  useEffect(() => {
+    const el = scroll.current;
+    if (!el || !now || !wide) return;
+    const x = now.c * cw;
+    const seen = w - label;
+    if (x < el.scrollLeft) el.scrollLeft = x;
+    else if (x + cw > el.scrollLeft + seen) el.scrollLeft = x + cw - seen;
+  }, [now, wide, cw, w, label]);
   return (
     <ChartFrame title={title} say={now ? `${series[now.r].label}, ${period(axis.labels[now.c], true)}: ${show(cell(now.r, now.c), unit, sc)}` : ''} onStep={step} onEnter={() => now && onAt?.({ row: series[now.r].id, period: axis.labels[now.c] })} onLeave={() => setHover(null)}>
       <div ref={box} className="chart-box" style={{ height: h }}>
         {w > 0 && (
-          <svg ref={svg} {...svgProps(w, h)} onPointerLeave={() => setHover(null)}>
-            {series.map((s, r) => (
-              <g key={s.id}>
-                <text x={0} y={r * row + (narrow ? 14 : row / 2)} dy={narrow ? 0 : '0.34em'} fontSize={14} fill={now?.r === r ? INK : INK2}>
-                  {clip(s.label, narrow ? w : label - 12, 14)}
-                </text>
-                {axis.labels.map((l, c) => {
-                  const v = s.y[c];
-                  const has = Number.isFinite(v);
-                  const [x, y, hh] = [label + c * cw, r * row + (narrow ? 20 : 1), 28];
-                  const fill = has ? colour(v) : 'none';
-                  const chosen = at?.row === s.id && at.period === l;
-                  return (
-                    <g key={l} style={{ cursor: onAt ? 'pointer' : 'default' }} onPointerEnter={() => setHover({ r, c })} onPointerDown={() => setHover({ r, c })} onClick={() => onAt?.({ row: s.id, period: l })}>
-                      <rect x={x + 1} y={y} width={Math.max(1, cw - 2)} height={hh} rx={Math.min(4, cw / 4)} fill={has ? fill : PAPER} stroke={has ? (chosen || (now?.r === r && now.c === c) ? INK : 'none') : GRID} strokeWidth={chosen ? 2 : has ? 1.5 : 1} strokeDasharray={has ? undefined : '2 3'} style={{ transition: 'fill 300ms ease' }} />
-                      {fits && has && (
-                        <text x={x + cw / 2} y={y + hh / 2} dy="0.35em" textAnchor="middle" fontSize={12} fill={apcaInk(fill)} style={{ fontVariantNumeric: 'tabular-nums', pointerEvents: 'none' }}>
-                          {text(v)}
-                        </text>
-                      )}
-                    </g>
-                  );
-                })}
+          <div ref={scroll} className={wide ? 'chart-scroll' : undefined} onScroll={(e) => names.current?.setAttribute('transform', `translate(${e.currentTarget.scrollLeft} 0)`)}>
+            <svg ref={svg} {...svgProps(Math.max(w, full), h)} onPointerLeave={() => setHover(null)}>
+              {series.map((s, r) => (
+                <g key={s.id}>
+                  {axis.labels.map((l, c) => {
+                    const v = s.y[c];
+                    const has = Number.isFinite(v);
+                    const [x, y, hh] = [label + c * cw, r * row + (narrow ? 20 : 1), 28];
+                    const fill = has ? colour(v) : 'none';
+                    const chosen = at?.row === s.id && at.period === l;
+                    return (
+                      <g key={l} style={{ cursor: onAt ? 'pointer' : 'default' }} onPointerEnter={() => setHover({ r, c })} onPointerDown={() => setHover({ r, c })} onClick={() => onAt?.({ row: s.id, period: l })}>
+                        <rect x={x + 1} y={y} width={Math.max(1, cw - 2)} height={hh} rx={Math.min(4, cw / 4)} fill={has ? fill : PAPER} stroke={has ? (chosen || (now?.r === r && now.c === c) ? INK : 'none') : GRID} strokeWidth={chosen ? 2 : has ? 1.5 : 1} strokeDasharray={has ? undefined : '2 3'} style={{ transition: 'fill 300ms ease' }} />
+                        {fits && has && (
+                          <text x={x + cw / 2} y={y + hh / 2} dy="0.35em" textAnchor="middle" fontSize={12} fill={apcaInk(fill)} style={{ fontVariantNumeric: 'tabular-nums', pointerEvents: 'none' }}>
+                            {text(v)}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                </g>
+              ))}
+              <g ref={names}>
+                {wide && !narrow && <rect width={label} height={h - 28} fill={PAPER} />}
+                {series.map((s, r) => (
+                  <text key={s.id} x={0} y={r * row + (narrow ? 14 : row / 2)} dy={narrow ? 0 : '0.34em'} fontSize={14} fill={now?.r === r ? INK : INK2}>
+                    {clip(s.label, narrow ? w : label - 12, 14)}
+                  </text>
+                ))}
               </g>
-            ))}
-            {timeTicks(axis, w - label).map(({ i, text: t }) => (
-              <text key={i} x={label + (i + 0.5) * cw} y={h - 8} textAnchor="middle" fill={INK3}>
-                {t}
-              </text>
-            ))}
-          </svg>
+              {timeTicks(axis, Math.max(w, full) - label).map(({ i, text: t }) => (
+                <text key={i} x={label + (i + 0.5) * cw} y={h - 8} textAnchor="middle" fill={INK3}>
+                  {t}
+                </text>
+              ))}
+            </svg>
+          </div>
         )}
-        {now && <Tip w={w} x={label + (now.c + 0.5) * cw} y={Math.max(0, now.r * row - 8)} head={`${clip(series[now.r].label, 240, 13)}, ${period(axis.labels[now.c], true)}`} rows={[{ id: 'v', label: '', value: show(cell(now.r, now.c), unit, sc) }]} />}
+        {now && <Tip w={w} x={label + (now.c + 0.5) * cw - gone} y={Math.max(0, now.r * row - 8)} head={`${clip(series[now.r].label, 240, 13)}, ${period(axis.labels[now.c], true)}`} rows={[{ id: 'v', label: '', value: show(cell(now.r, now.c), unit, sc) }]} />}
       </div>
     </ChartFrame>
   );

@@ -208,7 +208,7 @@ export const cms: Indicator = {
       steps: {
         data: { text: `Экспорт ${several ? count(all.length, 'страны', 'стран', 'стран') : countryLabel(one.iso, 'g')} и ввоз всех стран мира по ${goods.broad ? 'укрупнённым группам товаров' : 'группам товаров из двух знаков'}` },
         filter: { text: `${from} и ${to} годы, ${several ? '' : `${count(new Set(one.list.map((c) => c.k)).size, 'рынок', 'рынка', 'рынков')} и `}${count(new Set(one.list.map((c) => c.i)).size, 'группа', 'группы', 'групп')} товаров` },
-        calc: { text: several ? `Четыре части для каждой страны, в процентах к её экспорту ${from} года` : `${p.variant === 'rivals' ? 'Экспорт остальных стран' : 'Мировой экспорт'} на эти рынки ${one.r.growth < 0 ? 'снизился' : 'вырос'} на ${pct(Math.abs(one.r.growth))}` },
+        calc: { text: several ? (p.by === 'partner' || p.by === 'product' ? `Четыре части для каждой пары «страна и ${p.by === 'partner' ? 'рынок' : 'группа товаров'}», в долларах` : `Четыре части для каждой страны, в процентах к её экспорту ${from} года`) : `${p.variant === 'rivals' ? 'Экспорт остальных стран' : 'Мировой экспорт'} на эти рынки ${one.r.growth < 0 ? 'снизился' : 'вырос'} на ${pct(Math.abs(one.r.growth))}` },
       },
     };
     const part = { unit: USD };

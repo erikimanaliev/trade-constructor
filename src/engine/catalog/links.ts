@@ -29,6 +29,9 @@ const nameOf = async (store: Store, by: Params['by'], ids: string[]) => (by === 
 /** Имя внутри предложения */
 const said = (by: Params['by'], i: string) => (by === 'partner' ? countryLabel(i) : itemName(i));
 
+/** Считаем внутри отбора товаров: доли тогда не от всего экспорта */
+const picked = (p: Params) => !!(p.products?.length || p.exceptProducts?.length);
+
 const FOCUS_ONLY = 'Нужны товары из шести знаков сразу со всеми партнёрами. На сайте они есть только для стран СНГ и Китая.';
 
 const STARS = {
@@ -36,6 +39,7 @@ const STARS = {
   miss: 'Упущенные возможности: рынок обгоняет мировую торговлю, доля страны падает',
   fall: 'Падающие звёзды: рынок отстаёт от мировой торговли, доля страны растёт',
   out: 'Отступление: рынок отстаёт от мировой торговли, доля страны падает',
+  same: 'На границе: рынок растёт вровень с мировой торговлей или доля страны не изменилась',
 } as const;
 type Star = keyof typeof STARS;
 
@@ -49,7 +53,7 @@ export const LINK_INDICATORS: Indicator[] = [
     aka: ['distance of trade', 'расстояние торговли', 'среднее расстояние', 'география торговли', 'разворот на восток', 'переориентация'],
     what: 'Расстояния до партнёров усреднены с весами по объёму торговли. Число растёт, когда торговля уходит к дальним рынкам, и падает, когда возвращается к соседям.',
     when: 'Когда нужно одним числом показать географический разворот торговли или проверить, стало ли расстояние менее важным.',
-    limits: ['Это расстояние по прямой между крупнейшими городами двух стран, а не длина маршрута судна или поезда.', 'У больших стран оно неточно: Владивосток и Китай рядом, а от Москвы до Шанхая почти семь тысяч километров.', 'Партнёры, о торговле с которыми никто не отчитался, в среднее не входят. У России и Беларуси с 2022 года выпали друг друга, а это близкие соседи, и число завышено.'],
+    limits: ['Это расстояние по прямой между крупнейшими городами двух стран, а не длина маршрута судна или поезда.', 'У больших стран оно неточно: Владивосток и Китай рядом, а от Москвы до Шанхая почти семь тысяч километров.', 'Партнёры, о торговле с которыми никто не отчитался, в среднее не входят. У России и Беларуси с 2022 года выпали друг друга. Это близкие соседи, поэтому среднее по всей торговле завышено. По отдельному товару бывает и наоборот: если остальные покупатели ещё ближе, пропуск среднее занижает.'],
     refs: ['carrere2005'],
     formula: r(v('D', 'i'), op('='), total('j', v('s', 'ij'), op('·'), v('dist', 'ij'))),
     where: [['s_ij', 'доля партнёра j в торговле страны i'], ['dist_ij', 'расстояние между крупнейшими городами, км, база CEPII Gravity']],
@@ -143,7 +147,9 @@ export const LINK_INDICATORS: Indicator[] = [
       });
       if (!known.length) throw new NotAvailable(`Нет ни одной строки, где экспорт ${countryLabel(me, 'g')} известен и за ${from}, и за ${to} год.`, 'Возьмите другие годы или товары.');
       const list = known.sort((a, b) => b.x - a.x).slice(0, p.n ?? 60);
-      const star = (c: (typeof list)[number]): Star => (c.right >= 0 ? (c.up >= 0 ? 'up' : 'miss') : c.up >= 0 ? 'fall' : 'out');
+      // Темпы это разности корней: ноль в них бывает только с точностью до округления
+      const flat = (v: number) => Math.abs(v) < 1e-9;
+      const star = (c: (typeof list)[number]): Star => (flat(c.right) || flat(c.up) ? 'same' : c.right >= 0 ? (c.up >= 0 ? 'up' : 'miss') : c.up >= 0 ? 'fall' : 'out');
       const name = await nameOf(store, by, list.map((c) => c.id));
       return {
         columns: columnsOf(
@@ -157,7 +163,7 @@ export const LINK_INDICATORS: Indicator[] = [
             { id: 'h', label: 'Рост экспорта за год', unit: PERCENT, get: (c) => c.h },
             { id: 's0', label: `Доля на рынке, ${from}`, unit: SHARE, get: (c) => c.s0 },
             { id: 's1', label: `Доля на рынке, ${to}`, unit: SHARE, get: (c) => c.s1 },
-            { id: 'part', label: 'Доля в экспорте страны', unit: SHARE, get: (c) => c.x / full },
+            { id: 'part', label: picked(p) ? 'Доля в экспорте выбранных товаров' : 'Доля в экспорте страны', unit: SHARE, get: (c) => c.x / full },
           ],
           'x',
           { scatter: { x: 'right', y: 'up', size: 'x' }, texts: [{ id: 'star', label: 'Группа', get: (c) => STARS[star(c)] }] },
@@ -167,7 +173,7 @@ export const LINK_INDICATORS: Indicator[] = [
         records: own[0].rows + own[1].rows,
         steps: {
           data: { text: `Экспорт ${countryLabel(me, 'g')} и ${by === 'partner' ? 'весь импорт каждой страны' : 'мировая торговля'} за ${from} и ${to} годы` },
-          filter: { text: `Показано ${count(list.length, 'строка', 'строки', 'строк')} из ${fmt(ids.length, 0)}, это ${pct(list.reduce((s, c) => s + c.x, 0) / full, 1)} экспорта` },
+          filter: { text: `Показано ${count(list.length, 'строка', 'строки', 'строк')} из ${fmt(ids.length, 0)}, это ${pct(list.reduce((s, c) => s + c.x, 0) / full, 1)} экспорта${picked(p) ? ' выбранных товаров' : ''}` },
           calc: { text: `Вся мировая торговля ${base < 0 ? 'снижалась' : 'росла'} на ${fmt(Math.abs(base), 1)}${NBSP}% в год: с этим темпом сравнивается каждый рынок` },
         },
       };
@@ -180,7 +186,7 @@ export const LINK_INDICATORS: Indicator[] = [
       const names = (l: number[]) => and(l.slice(0, 3).map((i) => said(p.by, c.rows[i].item!)));
       const tell = (s: Star, lead: string) => {
         const l = of(s);
-        return l.length ? [`${lead}: ${count(l.length, 'строка', 'строки', 'строк')}, ${part(l)} экспорта. ${l.length > 3 ? 'Крупнейшие' : 'Это'} ${names(l)}.`] : [];
+        return l.length ? [`${lead}: ${count(l.length, 'строка', 'строки', 'строк')}, ${part(l)} экспорта${picked(p) ? ' выбранных товаров' : ''}. ${l.length > 3 ? 'Крупнейшие' : 'Это'} ${names(l)}.`] : [];
       };
       const fair = sameFor(broken, '', ...p.years);
       return [
@@ -347,7 +353,7 @@ export const LINK_INDICATORS: Indicator[] = [
       return [
         `По товарам, которые ${countryLabel(p.countries[0])} вывозит, охвачено ${pct(add('n') / add('N'), 1)} возможных рынков.`,
         `Рынков у самых крупных товаров: ${big.join(', ')}.`,
-        ...(best === undefined ? [] : [`Шире всего расходится ${itemName(c.rows[best].item!)}: ${pct(at(best, 'p'))} стран-покупателей.`]),
+        ...(best === undefined ? [] : [`Среди товаров, которые покупают хотя бы 20 стран, шире всего расходится ${itemName(c.rows[best].item!)}: ${pct(at(best, 'p'))} стран-покупателей.`]),
       ];
     },
   },

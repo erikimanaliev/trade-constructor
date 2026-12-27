@@ -105,7 +105,7 @@ function notSeen(im: Imports, [from, to]: [number, number]): Note[] {
   return [
     warn(
       `${countryLabel(im.iso)}: видны не все поставщики`,
-      `О поставках ${countryLabel(im.iso, 'to')} за ${to} год не сообщила ни одна из двух сторон: ${unseenNames(h, 3)}. В последний известный год на них приходилось ${pct(lost, 1)} ввоза. Поэтому доли остальных поставщиков завышены.${both}`,
+      `О поставках ${countryLabel(im.iso, 'to')} за ${to} год не сообщила ни одна из двух сторон: ${unseenNames(h, 3)}. В ${h.values().next().value!.year} году, последнем, за который они видны, на них приходилось ${pct(lost, 1)} ввоза. Поэтому доли остальных поставщиков завышены.${both}`,
     ),
   ];
 }
