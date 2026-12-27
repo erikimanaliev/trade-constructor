@@ -122,7 +122,7 @@ describe('ответы без листа расчёта', () => {
     expect(line(b, 'Результат', 6)).toEqual(['Россия', 'RUS', 1.5, null]);
   });
   test('несколько разных показателей: у каждого столбца своя единица', () => {
-    const b = columnsBook({ ...o, columns: { rows: [{ id: '87', label: 'Машины' }, { id: '27', label: 'Топливо' }], cols: [{ id: 'v', label: 'Экспорт', unit: { k: 'money', cur: 'usd' }, what: 'за 2024 год' }, { id: 'rca', label: 'RCA', unit: { k: 'ratio' } }], y: Float64Array.of(100, 0.5, 200, 2), sort: 'v', scatter: { x: 'v', y: 'rca' } } }, r, META);
+    const b = columnsBook({ ...o, columns: { rows: [{ id: '87', label: 'Машины' }, { id: '27', label: 'Топливо' }], cols: [{ id: 'v', label: 'Экспорт', unit: { k: 'money', cur: 'usd' }, what: 'за 2024 год' }, { id: 'rca', label: 'RCA', unit: { k: 'ratio' } }], y: Float64Array.of(100, 0.5, 200, 2), sort: 'v', scatter: { x: 'v', y: 'rca' } } }, { ...r, view: { chart: 'scatter' } }, META);
     expect(line(b, 'Результат', 5)).toEqual(['Строка', 'Код', 'Экспорт', 'RCA']);
     expect(line(b, 'Результат', 7)).toEqual(['Машины', '87', 100, 0.5]);
     expect(get(b, 'График').charts[0].kind).toBe('scatter');

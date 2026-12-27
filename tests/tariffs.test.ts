@@ -26,7 +26,8 @@ describe('пошлина на товары одной страны', () => {
   test('говорит, чего нет', async () => {
     await expect(pair({ countries: ['RUS'], partner: 'ROU', years: [2012, 2024] })).rejects.toThrow('нет пошлин');
     await expect(pair({ countries: ['u:eaeu'], partner: 'CHN', years: [2012, 2024] })).rejects.toThrow('отдельные страны');
-    expect((await pair({ countries: ['RUS'], partner: 'CHN', years: [2020, 2024] })).notes.some((n) => n.title === 'За эти годы пошлин нет')).toBe(true);
+    // Пустой ответ ломал страницу (TC-347): теперь это отказ с подсказкой
+    await expect(pair({ countries: ['RUS'], partner: 'CHN', years: [2020, 2024] })).rejects.toThrow('За эти годы пошлин нет');
   });
 });
 
