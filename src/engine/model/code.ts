@@ -107,10 +107,36 @@ const ABOUT = {
 const about = (p: Plan) => (p.dyn ? 'двухшаговый GMM, ошибки с поправкой Виндмейера' : p.m.quant && p.m.col.se === 'hc1' ? 'ядерные ошибки' : ABOUT[p.m.col.se]);
 const heading = (p: Plan) => `${p.title}: ${about(p)}${p.by.length ? ` по ${p.by.join(' и ')}` : ''}${p.m.col.se === 'hac' || p.m.col.se === 'dk' ? `, лагов ${p.lags}` : ''}. На сайте наблюдений ${p.m.out.n}`;
 
+/** Сайт убирает одиночек только там, где эффекты вычитаются. В коде с набором переменных на каждую группу это надо сделать явно */
+const pySolo = (p: Plan) => (p.m.out.singletons && p.fe.length ? [ALONE, 'while True:', `    one = ${p.fe.map((k) => `(s.groupby("${k}")["${k}"].transform("size") == 1)`).join(' | ')}`, '    if not one.any():', '        break', '    s = s[~one]'] : []);
+const rSolo = (p: Plan) => (p.m.out.singletons && p.fe.length ? [ALONE, 'repeat {', `  one <- ${p.fe.map((k) => `table(s$${k})[as.character(s$${k})] == 1`).join(' | ')}`, '  if (!any(one)) break', '  s <- s[!one, ]', '}'] : []);
 const ALONE = '# Строки, которые одни в своей группе, ничего не говорят о коэффициентах: сайт их убирает';
 const LOOSE = '# С эффектами решение бывает не единственным: у части групп подходит целый отрезок уровней. Поэтому стандартные ошибки могут отличаться от сайта примерно на 1 %';
 
 // ---------- Python ----------
+
+const PY_DK = [
+  '# Дрисколл-Край: суммы вкладов по годам, ядро Бартлетта, поправка n/(n-k)',
+  'def dk_table(s, y, x, fe, lags, const=True):',
+  '    right = " + ".join(x + [f"C({k})" for k in fe])',
+  '    m = smf.ols(f"{y} ~ {\'\' if const and \'const\' not in x else \'0 + \'}{right}", data=s).fit()',
+  '    S = pd.DataFrame(m.model.exog * m.resid.to_numpy()[:, None]).groupby(s["year"].to_numpy()).sum().to_numpy()',
+  '    M = S.T @ S',
+  '    for l in range(1, min(lags, len(S) - 1) + 1):',
+  '        A = S[l:].T @ S[:-l]',
+  '        M += (1 - l / (lags + 1)) * (A + A.T)',
+  '    V = m.normalized_cov_params.to_numpy() @ M @ m.normalized_cov_params.to_numpy() * m.nobs / m.df_resid',
+  '    se = np.sqrt(np.diag(V))',
+  '    p = 2 * student.sf((m.params / se).abs(), m.df_resid)',
+  '    print(pd.DataFrame({"b": m.params, "se": se, "p": p}).filter(regex="^(?!C\\\\()", axis=0), int(m.nobs))',
+];
+
+/** Сколько лет сайт убрал: у случайных эффектов они стоят обычными переменными */
+const lostYears = (f: Frame, p: Plan) => {
+  const years = new Set(Array.from(p.m.out.used, (k) => f.time[p.m.d.rows[k]]));
+  const kept = p.m.panel?.X.filter((c) => /^year_\d+$/.test(c.name) && !p.m.out.dropped.includes(c.name)).length ?? years.size - 1;
+  return years.size - 1 - kept;
+};
 
 const q = (x: string) => `"${x}"`;
 const pyList = (x: string[]) => `[${x.map(q).join(', ')}]`;
@@ -118,6 +144,7 @@ const pyList = (x: string[]) => `[${x.map(q).join(', ')}]`;
 function python(f: Frame, list: Plan[]): string {
   const need = new Set<string>();
   const body = list.map((p) => pyModel(f, p, need));
+  if (need.has('dk')) for (const x of ['np', 'smf', 'student']) need.add(x);
   const keys = f.kind === 'series' ? [] : [
     ...(f.kind === 'pairs' && uses(list, 'pair') ? ['d["pair"] = d["exporter"] + "_" + d["importer"]'] : []),
     ...(uses(list, 'exporter_year') ? ['d["exporter_year"] = d["exporter"] + "_" + d["year"].astype(str)'] : []),
@@ -138,7 +165,7 @@ function python(f: Frame, list: Plan[]): string {
     ...(need.has('lm') ? ['from linearmodels.panel import PanelOLS'] : []),
     ...(need.has('iv') ? ['from linearmodels.iv import IV2SLS'] : []),
     ...(need.has('dyn') ? ['from pydynpd import regression'] : []),
-    ...(need.has('qr') ? ['from scipy.stats import norm, t as student'] : need.has('student') ? ['from scipy.stats import t as student'] : []),
+    ...(need.has('qr') ? ['from scipy.stats import norm, t as student'] : need.has('norm') ? [`from scipy.stats import norm${need.has('student') ? ', t as student' : ''}`] : need.has('student') ? ['from scipy.stats import t as student'] : []),
     '',
     'FILE = "data.csv"',
     // Код Намибии «NA» pandas иначе примет за пропуск
@@ -147,6 +174,7 @@ function python(f: Frame, list: Plan[]): string {
     ...(list.some((p) => p.rows) ? ['# В таблице строки всех столбцов сразу, поэтому перед каждой моделью отбираются свои', 'whole = d'] : []),
     '',
     ...(need.has('qr') ? [...PY_QUANTILE, ''] : []),
+    ...(need.has('dk') ? [...PY_DK, ''] : []),
     ...body.flatMap((b) => [...b, '']),
   ].join('\n').trimEnd()}\n`;
 }
@@ -176,7 +204,7 @@ function pyModel(f: Frame, p: Plan, need: Set<string>): string[] {
       ...head,
       ...(p.fe.length ? [LOOSE] : []),
       `s = d.dropna(subset=${pyList([p.y, ...p.x])})`,
-      ...(p.m.out.singletons ? [ALONE, 'while True:', `    one = ${p.fe.map((k) => `(s.groupby("${k}")["${k}"].transform("size") == 1)`).join(' | ')}`, '    if not one.any():', '        break', '    s = s[~one]'] : []),
+      ...pySolo(p),
       `quantile_model(s, "${p.y}", ${pyList(p.x)}, ${tauOf(col)}, effects=${pyList(p.fe)}, groups=${pyList(p.by)})`,
     ];
   }
@@ -201,20 +229,30 @@ function pyModel(f: Frame, p: Plan, need: Set<string>): string[] {
       `print(t.set_index("variable")[["coefficient", "std_err", "p_value"]]${system ? '' : ', m.num_obs'})`,
     ];
   }
+  // Ядру Бартлетта в linearmodels нужно лагов меньше, чем лет. Сайту и коду для R это не мешает, поэтому здесь ошибки считаются по формуле
+  const short = se === 'dk' && p.lags >= new Set(Array.from(p.m.out.used, (k) => f.time[p.m.d.rows[k]])).size;
   if (method === 're') {
     need.add('re');
     const X = p.x;
     const cov = se === 'classic' ? 'cov_type="unadjusted", debiased=True' : se === 'dk' ? `cov_type="kernel", kernel="bartlett", bandwidth=${p.lags}, debiased=True` : 'cov_type="robust", debiased=True';
+    const lone = p.fe.length > 0 && lostYears(f, p) > 0;
+    if (lone) need.add('np');
     const lines = [
       ...head,
       `s = d.dropna(subset=${pyList([p.y, ...X])}).set_index(["${unit(f)}", "year"])`,
       `X = s[${pyList(X)}].assign(const=1.0)`,
       ...(p.fe.length ? ['X = X.join(pd.get_dummies(s.index.get_level_values("year"), prefix="year", drop_first=True, dtype=float).set_axis(s.index))'] : []),
-      `m = RandomEffects(s["${p.y}"], X).fit(${se === 'cluster' ? 'cov_type="unadjusted"' : cov})`,
+      ...(lone ? [
+        '# Часть лет выражается через остальные переменные: лишние столбцы убираются с конца, как на сайте',
+        'U = X / ((X ** 2).sum() ** 0.5)',
+        'rank = [np.linalg.matrix_rank(U.iloc[:, : k + 1]) for k in range(U.shape[1])]',
+        'X = X.loc[:, [r > q for r, q in zip(rank, [0] + rank)]]',
+      ] : []),
+      `m = RandomEffects(s["${p.y}"], X).fit(${se === 'cluster' || short ? 'cov_type="unadjusted"' : cov})`,
     ];
-    if (se !== 'cluster') return [...lines, 'print(pd.DataFrame({"b": m.params, "se": m.std_errors, "p": m.pvalues}), int(m.nobs))'];
+    if (se !== 'cluster' && !short) return [...lines, 'print(pd.DataFrame({"b": m.params, "se": m.std_errors, "p": m.pvalues}), int(m.nobs))'];
     // Ошибки по группам считаем на преобразованных данных: так поправка на число групп та же, что у остальных моделей
-    need.add('pf');
+    need.add(short ? 'dk' : 'pf');
     return [
       ...lines,
       '# Из каждого числа вычитается доля theta среднего по единице, дальше обычный МНК с группировкой ошибок',
@@ -223,8 +261,9 @@ function pyModel(f: Frame, p: Plan, need: Set<string>): string[] {
       `Z = (Z - theta * Z.groupby(level=0).transform("mean")).reset_index()`,
       ...p.by.filter((b) => b !== unit(f) && b !== 'year').map((b) => `Z["${b}"] = s["${b}"].to_numpy()`),
       'names = [c for c in X.columns]',
+      ...(short ? [`dk_table(Z, "${p.y}", names, [], ${p.lags})`] : [
       `m = pf.feols("${p.y} ~ 0 + " + " + ".join(names), data=Z, vcov=${vcov})`,
-      table,
+      table]),
     ];
   }
   if (method === 'be') {
@@ -244,18 +283,52 @@ function pyModel(f: Frame, p: Plan, need: Set<string>): string[] {
     : [];
   const data = method === 'fd' ? 's' : 'd';
   const zero = method === 'fd' ? '0 + ' : '';
-  if (se === 'hac' || se === 'hc3') {
+  // fepois на коротких месячных рядах с большими числами не сходится, поэтому PPML для них считает statsmodels
+  if (se === 'hac' || se === 'hc3' || (method === 'ppml' && f.kind === 'series')) {
     const cov = se === 'hac' ? `cov_type="HAC", cov_kwds={"maxlags": ${p.lags}, "use_correction": True}, use_t=True` : 'cov_type="HC3", use_t=True';
     if (method === 'iv') {
       need.add('iv');
       const exog = p.x.filter((x) => !p.endog.includes(x));
       return [...head, `s = d.dropna(subset=${pyList([p.y, ...p.x, ...p.z])}).assign(const=1.0)`, `m = IV2SLS(s["${p.y}"], s[${pyList(['const', ...exog])}], s[${pyList(p.endog)}], s[${pyList(p.z)}]).fit(cov_type="kernel", kernel="bartlett", bandwidth=${p.lags}, debiased=True)`, 'print(pd.DataFrame({"b": m.params, "se": m.std_errors, "p": m.pvalues}), int(m.nobs))'];
     }
+    const solo = p.m.out.singletons && p.fe.length;
+    const take = [...diff, ...(solo && method !== 'fd' ? [`s = d.dropna(subset=${pyList([p.y, ...p.x])})`] : []), ...pySolo(p)];
+    if (method === 'ppml') {
+      need.add('sm');
+      need.add('smf');
+      const run = (how: string) => `m = smf.glm("${p.y} ~ ${plus([...p.x, ...p.fe.map((k) => `C(${k})`)])}", data=${solo ? 's' : 'd'}, family=sm.families.Poisson()).fit(${how}tol=1e-12, maxiter=200)`;
+      const show = (b: string, s: string, pv: string) => `print(pd.DataFrame({"b": ${b}, "se": ${s}, "p": ${pv}}).filter(regex="^(?!C\\\\()", axis=0), int(m.nobs))`;
+      if (se === 'hac') return [...head, ...take, run(`cov_type="HAC", cov_kwds={"maxlags": ${p.lags}, "use_correction": True}, `), show('m.params', 'm.bse', 'm.pvalues')];
+      need.add('np');
+      need.add('norm');
+      if (se === 'classic') return [...head, ...take, run(''), '# Дисперсия по модели Пуассона с поправкой (n-1)/(n-k), как у fixest и на сайте', 'se = m.bse * np.sqrt((m.nobs - 1) / m.df_resid)', show('m.params', 'se', '2 * norm.sf((m.params / se).abs())')];
+      if (se === 'hc1') return [
+        ...head, ...take, run(''),
+        '# HC1: вклады наблюдений с поправкой n/(n-k)',
+        'X = m.model.exog; B = np.linalg.inv(X.T @ (X * m.mu[:, None]))',
+        'S = X * (m.model.endog - m.mu)[:, None]',
+        'se = pd.Series(np.sqrt(np.diag(B @ S.T @ S @ B) * m.nobs / m.df_resid), index=m.params.index)',
+        show('m.params', 'se', '2 * norm.sf((m.params / se).abs())'),
+      ];
+      return [
+        ...head, ...take, run(''),
+        '# HC3: остаток делится на 1 - h, где h рычаг наблюдения во взвешенной регрессии',
+        'X = m.model.exog; B = np.linalg.inv(X.T @ (X * m.mu[:, None]))',
+        'h = m.mu * ((X @ B) * X).sum(axis=1)',
+        'S = X * ((m.model.endog - m.mu) / (1 - h))[:, None]',
+        'se = pd.Series(np.sqrt(np.diag(B @ S.T @ S @ B)), index=m.params.index)',
+        show('m.params', 'se', '2 * norm.sf((m.params / se).abs())'),
+      ];
+    }
     need.add('smf');
-    return [...head, ...diff, `m = smf.ols("${p.y} ~ ${zero}${plus([...p.x, ...p.fe.map((k) => `C(${k})`)])}", data=${data}).fit(${cov})`, `print(pd.DataFrame({"b": m.params, "se": m.bse, "p": m.pvalues}).filter(regex="^(?!C\\\\()", axis=0), int(m.nobs))`];
+    return [...head, ...take, `m = smf.ols("${p.y} ~ ${zero}${plus([...p.x, ...p.fe.map((k) => `C(${k})`)])}", data=${solo ? 's' : data}).fit(${cov})`, `print(pd.DataFrame({"b": m.params, "se": m.bse, "p": m.pvalues}).filter(regex="^(?!C\\\\()", axis=0), int(m.nobs))`];
   }
-  if (method === 'iv' && (se === 'dk' || p.endog.length > 1)) return [...head, ...byHand(p, vcov, unit(f), need)];
+  if (method === 'iv' && (se === 'dk' || p.endog.length > 1)) return [...head, ...byHand(p, vcov, unit(f), need, short)];
   if (se === 'dk') {
+    if (short) {
+      need.add('dk');
+      return [...head, ...diff, ...(method === 'fd' ? [] : [`s = d.dropna(subset=${pyList([p.y, ...p.x])})`]), ...pySolo(p), `dk_table(s, "${p.y}", ${pyList(p.x)}, ${pyList(p.fe)}, ${p.lags}${method === 'fd' ? ', const=False' : ''})`];
+    }
     need.add('lm');
     const effects = p.fe.map((k) => (k === 'year' ? 'time_effects=True' : 'entity_effects=True'));
     const s = method === 'fd' ? 's' : `d.dropna(subset=${pyList([p.y, ...p.x])})`;
@@ -282,7 +355,7 @@ function pyModel(f: Frame, p: Plan, need: Set<string>): string[] {
  * 2МНК, которого нет в пакетах: у pyfixest заменить можно только одну переменную, а Дрисколла-Края с инструментами нет нигде.
  * Второй шаг на предсказаниях даёт верные коэффициенты, а чтобы и остатки были от настоящих переменных, y сдвигается на b·(x − x̂).
  */
-function byHand(p: Plan, vcov: string, id: string, need: Set<string>): string[] {
+function byHand(p: Plan, vcov: string, id: string, need: Set<string>, short: boolean): string[] {
   need.add('pf');
   const exog = p.x.filter((x) => !p.endog.includes(x));
   const fe = p.fe.length ? ` | ${p.fe.join(' + ')}` : '';
@@ -298,6 +371,10 @@ function byHand(p: Plan, vcov: string, id: string, need: Set<string>): string[] 
     `s["${p.y}"] -= ((real - s[v]) * b[v]).sum(axis=1)`,
   ];
   if (p.m.col.se !== 'dk') return [...lines, `m = ${second}, data=s, vcov=${vcov})`, 'print(m.tidy()[["Estimate", "Std. Error", "Pr(>|t|)"]], m._N)'];
+  if (short) {
+    need.add('dk');
+    return [...lines, ...pySolo(p), `dk_table(s, "${p.y}", ${pyList(p.x)}, ${pyList(p.fe)}, ${p.lags})`];
+  }
   need.add('lm');
   const effects = p.fe.map((k) => (k === 'year' ? ', time_effects=True' : ', entity_effects=True')).join('');
   return [
@@ -329,7 +406,7 @@ function r(f: Frame, list: Plan[]): string {
     ...(need.has('show') ? ['', 'show_model <- function(m, V, df = df.residual(m)) {', '  b <- coef(m); keep <- !grepl("^factor", names(b)) & !is.na(b)', '  se <- sqrt(diag(V))[names(b)]', '  print(data.frame(b, se, p = 2 * pt(-abs(b / se), df))[keep, ], digits = 8)', '  cat("Наблюдений:", nobs(m), "\\n")', '}'] : []),
     ...(need.has('cl') ? [
       '# Ошибки по одной или двум группам: V1 + V2 - V12, поправка G/(G-1) * (n-1)/(n-k), G меньшее из числа групп',
-      'cluster_vcov <- function(m, g, k = length(coef(m)), own = !grepl("^factor", names(coef(m)))) {',
+      'cluster_vcov <- function(m, g, k = m$rank, own = !grepl("^factor", names(coef(m)))) {',
       '  if (any(!own)) own <- own & names(coef(m)) != "(Intercept)"',
       '  one <- function(x) vcovCL(m, cluster = x, type = "HC0", cadjust = FALSE)',
       '  V <- if (length(g) == 1) one(g[[1]]) else one(g[[1]]) + one(g[[2]]) - one(paste(g[[1]], g[[2]]))',
@@ -377,7 +454,7 @@ function rModel(f: Frame, p: Plan, need: Set<string>): string[] {
       ...head,
       ...(p.fe.length ? [LOOSE] : []),
       whole,
-      ...(p.m.out.singletons ? [ALONE, 'repeat {', `  one <- ${p.fe.map((k) => `table(s$${k})[as.character(s$${k})] == 1`).join(' | ')}`, '  if (!any(one)) break', '  s <- s[!one, ]', '}'] : []),
+      ...rSolo(p),
       `quantile_model(s, "${p.y}", ${cx(p.x)}, ${tauOf(p.m.col)}, effects = ${p.fe.length ? cx(p.fe) : 'NULL'}, groups = ${p.by.length ? cx(p.by) : 'NULL'})`,
     ];
   }
@@ -408,10 +485,12 @@ function rModel(f: Frame, p: Plan, need: Set<string>): string[] {
   const errors = (data: string, k?: string): string[] => {
     need.add('show');
     const end = method === 'ppml' ? ', Inf)' : ')';
-    if (se === 'classic') return [`show_model(m, vcov(m)${end}`];
+    if (se === 'classic') return method === 'ppml'
+      ? ['# Дисперсия по модели Пуассона с поправкой (n-1)/(n-k), как у fixest и на сайте', 'show_model(m, summary(m)$cov.unscaled * (nobs(m) - 1) / df.residual(m), Inf)']
+      : [`show_model(m, vcov(m)${end}`];
     need.add('sandwich');
     if (se === 'hc1' || se === 'hc3') return [`show_model(m, vcovHC(m, type = "${se.toUpperCase()}")${end}`];
-    if (se === 'hac') return [`show_model(m, NeweyWest(m, lag = ${p.lags}, prewhite = FALSE, adjust = TRUE))`];
+    if (se === 'hac') return [`show_model(m, NeweyWest(m, lag = ${p.lags}, prewhite = FALSE, adjust = TRUE)${end}`];
     if (se === 'dk') return (need.add('dk'), [`show_model(m, dk_vcov(m, ${data}$year, ${p.lags}))`]);
     need.add('cl');
     return [`V <- cluster_vcov(m, ${data}[${cx(p.by)}]${k ? `, k = ${k}` : ''}${method === 're' && p.fe.length ? ', own = TRUE' : ''})`, `show_model(m, V$V, ${method === 'ppml' ? 'Inf' : 'V$df'})`];
@@ -457,10 +536,10 @@ function rModel(f: Frame, p: Plan, need: Set<string>): string[] {
   // Без тысяч эффектов хватает обычного lm: такой код проверен запуском
   if (f.kind !== 'pairs' || p.fe.every((k) => k === 'year') || se === 'hac' || se === 'hc3' || se === 'dk') {
     const right = `${zero}${plus([...p.x, ...dummies])}`;
-    const take = method === 'fd' ? diff : [`s <- d[complete.cases(d[, ${cx([p.y, ...p.x, ...p.z])}]), ]`];
+    const take = [...(method === 'fd' ? diff : [`s <- d[complete.cases(d[, ${cx([p.y, ...p.x, ...p.z])}]), ]`]), ...rSolo(p)];
     // Эффекты, которые целиком лежат внутри групп ошибок, в поправке на число параметров не считаются
     const inside = se === 'cluster' ? p.fe.filter((x) => p.by.includes(x)) : [];
-    const k = inside.length ? `length(coef(m))${inside.map((x) => ` - length(unique(s$${x}))`).join('')} + ${inside.length}` : undefined;
+    const k = inside.length ? `m$rank${inside.map((x) => ` - length(unique(s$${x}))`).join('')} + ${inside.length}` : undefined;
     if (method === 'ppml') return [...head, ...take, `m <- glm(${p.y} ~ ${right}, quasipoisson, s, epsilon = 1e-12, maxit = 100)`, ...errors('s', k)];
     if (method === 'iv') {
       need.add('AER');
@@ -598,7 +677,9 @@ function stataModel(f: Frame, p: Plan): string[] {
     if (special) return [...head, `ivreg2 ${eq}, ${special}`];
     return [...head, `ivregress 2sls ${eq}${opt(se === 'hac' ? `vce(hac bartlett ${p.lags})` : vce, 'small')}`];
   }
+  if (se === 'hac' && method === 'ppml') return [...head, `glm ${p.y} ${x}, family(poisson) link(log) vce(hac nwest ${p.lags})`];
   if (se === 'hac') return [...head, `newey ${p.y} ${x}${opt(`lag(${p.lags})`)}`];
+  if (method === 'ppml' && se === 'hc3') return [...head, '* Ошибок HC3 для PPML в Stata нет: здесь HC1, на сайте они другие', `ppmlhdfe ${p.y} ${x}${opt(p.fe.length ? `absorb(${p.fe.map(sid).join(' ')})` : '', 'vce(robust)')}`];
   if (method === 'ppml') return [...head, `ppmlhdfe ${p.y} ${x}${opt(p.fe.length ? `absorb(${p.fe.map(sid).join(' ')})` : '', vce)}`];
   if (!p.fe.length && p.by.length < 2) return [...head, `regress ${p.y} ${x}${opt(vce)}`];
   // У reghdfe ошибок HC3 нет

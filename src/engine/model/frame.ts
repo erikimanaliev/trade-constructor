@@ -1,6 +1,6 @@
 import type { Gap } from '../data/grid';
 import type { Note, SourceId } from '../outcome';
-import type { FeKey, Term } from '../recipe';
+import type { FeKey, ModelColumn, Term } from '../recipe';
 import { low } from './terms';
 import type { DataKind } from './types';
 import { variable } from './vars';
@@ -51,6 +51,8 @@ export interface Frame {
   late?: Note[];
   /** Первый и последний год выборки или номера месяцев */
   span: [number, number];
+  /** То же для каждого столбца: годы, за которые есть все его переменные */
+  own?: Map<ModelColumn, [number, number]>;
 }
 
 const prevCache = new WeakMap<Frame, Map<number, Int32Array>>();

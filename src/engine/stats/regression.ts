@@ -179,7 +179,11 @@ export function spreadOf(score: Vec[], cov: Exclude<Cov, { kind: 'classic' | 'hc
   if (cov.kind === 'dk') {
     const time = periods(cov.time, rows);
     if (time.size < 2) throw new Error('Ошибкам Дрисколла-Края нужны хотя бы два года, а здесь он один. Выберите другие стандартные ошибки');
-    return bartlett(collect(score, time), cov.lags ?? defaultLags(time.size));
+    const S = collect(score, time);
+    // Два года и эффекты стран: вклады стран в каждом году взаимно гасятся, и вместо разброса остаётся шум округления
+    if (S.some((s, a) => Math.max(...s.map(Math.abs)) <= 1e-9 * score[a].reduce((q, v) => q + Math.abs(v), 0)))
+      throw new Error('Ошибки Дрисколла-Края здесь не определены: сумма вкладов каждого года в точности равна нулю. Так бывает, когда лет всего два и в модели есть эффекты стран. Возьмите больше лет или другие стандартные ошибки');
+    return bartlett(S, cov.lags ?? defaultLags(time.size));
   }
   const by = cov.by.map((g) => groups(g, rows));
   const part = (g: Groups) => {

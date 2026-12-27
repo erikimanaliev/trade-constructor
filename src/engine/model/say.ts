@@ -103,8 +103,11 @@ export function sayCoef(c: SayContext, t: Term, e: Estimate, squared?: { linear:
   if (t.by) {
     const a = variable(c.data, t.v);
     const b = variable(c.data, t.by.v);
-    const cond = b.dummy ? `Когда выполняется «${b.label}»` : `Когда ${subject(c, t.by)} больше ${t.by.ln ? 'в 2,7 раза' : (b.step ?? 'на 1')}`;
-    return `${cond}, коэффициент при «${a.label}» ${e.beta > 0 ? 'выше' : 'ниже'} на ${sig(Math.abs(e.beta * (t.by.ln || b.dummy ? 1 : (b.size ?? 1))), 3)}.${weak}`;
+    if (t.by.sq) return `Коэффициент при «${a.label}» меняется вместе с квадратом «${low(b.label)}»: чем он больше, тем коэффициент ${e.beta > 0 ? 'выше' : 'ниже'}.${weak}`;
+    // У логарифма единица это рост в e раз, а у его изменения сто логарифмических пунктов за период
+    const rate = t.by.d && t.by.ln;
+    const cond = b.dummy && !t.by.d ? `Когда выполняется «${b.label}»` : t.by.d ? `Когда ${subject(c, t.by)} ${during[c.data]} меняется ${rate ? `на 1${NBSP}лог.${NBSP}п.` : (b.step ?? 'на 1')} больше` : `Когда ${subject(c, t.by)} больше ${t.by.ln ? 'в 2,7 раза' : (b.step ?? 'на 1')}`;
+    return `${cond}, коэффициент при «${a.label}» ${e.beta > 0 ? 'выше' : 'ниже'} на ${sig(Math.abs(e.beta * (rate ? 0.01 : t.by.ln || b.dummy ? 1 : (b.size ?? 1))), 3)}.${weak}`;
   }
   const v = variable(c.data, t.v);
   const x = subject(c, t);

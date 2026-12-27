@@ -260,7 +260,7 @@ describe('проверки месячных рядов', () => {
     const s = spec();
     const o = await runModel(store, { ...s, task: 'var', cols: [{ ...s.cols[0], y: D('cbr.m'), x: [D('fx.USD')] }] });
     expect(o.model!.tests[0].p).toBeLessThan(0.001);
-    expect(plain(o.model!.tests[0].say)).toMatch(/Вывод ненадёжен: без (марта|апреля) 2020 года/);
+    expect(plain(o.model!.tests[0].say)).toMatch(/Вывод ненадёжен: с отдельной переменной для (марта|апреля) 2020 года/);
     expect(plain(o.say.join(' '))).toMatch(/не подтверждается/);
     expect(o.notes[0].title).toBe('Часть выводов держится на одном или двух месяцах');
   });

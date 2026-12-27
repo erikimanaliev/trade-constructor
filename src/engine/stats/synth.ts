@@ -115,8 +115,9 @@ export function synth(y: Vec, X: Vec[], pre: number, shift = false): SynthFit {
   const gap = y.map((v, t) => v - twin[t]);
   const before = rms(gap.subarray(0, pre));
   const after = rms(gap.subarray(pre));
-  // Разница меньше точности вычислений это ноль
-  const size = [y, ...X].reduce((m, v) => v.reduce((s, x) => Math.max(s, Math.abs(x)), m), 0) * 1e-10;
+  // Разница меньше точности вычислений это ноль. Точность задают только страны двойника: у страны без веса величины могут быть любыми
+  const size = X.reduce((m, v, j) => (w[j] ? v.reduce((s, x) => Math.max(s, Math.abs(x) * w[j]), m) : m), y.reduce((s, x) => Math.max(s, Math.abs(x)), 0)) * 1e-10;
+  for (let t = 0; t < gap.length; t++) if (Math.abs(gap[t]) <= size) gap[t] = 0;
   return { w, twin, gap, before, after, ratio: before > size ? after / before : after > size ? Infinity : NaN };
 }
 

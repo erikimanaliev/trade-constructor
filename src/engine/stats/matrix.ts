@@ -429,8 +429,8 @@ export function leastSquares(x: ArrayLike<number>[], y: ArrayLike<number>[]): { 
   return { coef, resid, xtxi };
 }
 
-/** Ошибки коэффициентов: обычные или Ньюи-Веста с весами Бартлетта. correct умножает их на n/(n - k). */
-export type SeriesCov = 'classic' | { hac: number; correct?: boolean };
+/** Ошибки коэффициентов: обычные или Ньюи-Веста с весами Бартлетта. correct умножает их на n/(n - k), jack делит остаток на 1 − h, как в HC3. */
+export type SeriesCov = 'classic' | { hac: number; correct?: boolean; jack?: boolean };
 
 export interface Ols {
   n: number;
@@ -487,7 +487,8 @@ export function ols(y: ArrayLike<number>, x: ArrayLike<number>[], cov: SeriesCov
   let v: Matrix;
   if (cov === 'classic') v = { rows: k, cols: k, d: xtxi.d.map((c) => c * s2) };
   else {
-    v = multiply(multiply(xtxi, hacMiddle(x, e, cov.hac)), xtxi);
+    const own = (r: number) => x.reduce((s, a, i) => s + a[r] * x.reduce((q, b, j) => q + xtxi.d[i * k + j] * b[r], 0), 0);
+    v = multiply(multiply(xtxi, hacMiddle(x, cov.jack ? e.map((u, r) => u / (1 - own(r))) : e, cov.hac)), xtxi);
     if (cov.correct) v.d = v.d.map((c) => (c * n) / df);
   }
   const se = Float64Array.from(beta, (_, i) => Math.sqrt(v.d[i * k + i]));

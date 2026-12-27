@@ -18,6 +18,20 @@ import { pText, sayCoef, sig } from './say';
 import { low, sameTerm, termCode, termLabel } from './terms';
 import { oneMonth, variable } from './vars';
 
+/**
+ * Доли трёх групп валют дают вместе 100 %. После округления сумма отличается на сотые, матрица кажется обычной,
+ * и модель выдаёт огромные коэффициенты, хотя отдельное влияние каждой доли определить нельзя.
+ */
+export function wholeShares(col: ModelSpec['cols'][number]): void {
+  for (const list of [[col.y, ...col.x], col.instruments ?? []])
+    for (const flow of ['x', 'm'])
+      for (const t of list) {
+        if (t.v !== `set.${flow}.rub` || t.ln || t.sq || t.by) continue;
+        if (['unf', 'oth'].every((c) => list.some((u) => sameTerm(u, { ...t, v: `set.${flow}.${c}` }))))
+          throw new NotAvailable('Доли рубля, валют недружественных стран и прочих валют вместе всегда дают 100 %, поэтому отдельное влияние каждой определить нельзя.', 'Уберите одну из трёх: остальные покажут сдвиг относительно неё.');
+      }
+}
+
 /** Проверки месячных рядов: у них нет обычной таблицы регрессии, ответ это тесты, даты и отклики. */
 export type Check = 'unitroot' | 'coint' | 'var' | 'break' | 'forecast';
 
@@ -215,9 +229,24 @@ function coint(f: Frame, s: Lines): TaskOut {
     },
   ];
   const ctx = { data: 'series' as const, method: 'ols' as const, y: y.t };
+  /** Квадрат и произведение меняют смысл коэффициента при самой переменной: порознь такие коэффициенты эффектом не называют */
+  const together = (x: Line): string | undefined => {
+    const bare = (t: Term): Term => ({ ...t, sq: undefined, by: undefined });
+    const kin = xs.filter((u) => u !== x && (sameTerm(bare(u.t), bare(x.t)) || (u.t.by && sameTerm(u.t.by, x.t)) || (x.t.by && sameTerm(x.t.by, u.t))));
+    if (!kin.length) return undefined;
+    const [line, square] = [xs.findIndex((u) => sameTerm(u.t, bare(x.t))), xs.findIndex((u) => sameTerm(u.t, { ...bare(x.t), sq: true }))];
+    const pair = [x, ...kin].every((u) => !u.t.by) && line >= 0 && square >= 0;
+    if (!pair) return `«${x.label}» читается вместе с ${and(kin.map((u) => q(u.label)))}: порознь эти коэффициенты эффектом не являются.`;
+    const v = [...xs[line].v].sort((a, b) => a - b);
+    const back = (a: number) => (x.t.ln ? Math.exp(a) : a);
+    const slope = (a: number) => m.longRun[line].b + 2 * m.longRun[square].b * a;
+    const at = [v[0], v[Math.floor(v.length / 2)], v[v.length - 1]];
+    const both = !!x.t.ln && !!y.t.ln;
+    return `«${xs[line].label}» и квадрат читаются вместе, потому что наклон зависит от уровня: ${at.map((a) => `при ${sig(back(a), 1)} он ${sig(slope(a))}`).join(', ')}.${both ? ` Это процент изменения на 1${NBSP}%.` : ''}`;
+  };
   const coefs = xs.map((x, k): Coef => {
     const e = m.longRun[k];
-    return { name: termCode('series', x.t), label: x.label, beta: e.b, se: e.se, stat: e.t, p: e.p, ci: [e.b - 1.959963984540054 * e.se, e.b + 1.959963984540054 * e.se], say: sayCoef(ctx, x.t, { beta: e.b, p: e.p }) || undefined };
+    return { name: termCode('series', x.t), label: x.label, beta: e.b, se: e.se, stat: e.t, p: e.p, ci: [e.b - 1.959963984540054 * e.se, e.b + 1.959963984540054 * e.se], say: together(x) ?? (sayCoef(ctx, x.t, { beta: e.b, p: e.p }) || undefined) };
   });
   const back = -m.speed.b;
   const names = and(s.list.map((l) => q(l.name)));
@@ -233,7 +262,7 @@ function coint(f: Frame, s: Lines): TaskOut {
       : yes
         ? `Долгосрочная связь под вопросом: её ${yes === 1 ? 'видит 1' : `видят ${yes}`} из трёх тестов.`
         : `Долгосрочная связь не доказана: ни один из трёх тестов не нашёл её между рядами ${and(s.list.map((l) => q(l.name)))}. Это не значит, что связи точно нет.`,
-    ...(yes ? coefs.flatMap((c) => (c.p < 0.1 && c.say ? [c.say] : [])).slice(0, 2) : []),
+    ...(yes && stable ? [...new Set(coefs.flatMap((c) => (c.p < 0.1 && c.say ? [c.say] : [])))].slice(0, 2) : []),
     ...(yes && stable && back > 0 && back < 1 ? [`За месяц исчезает примерно ${fmt(back * 100, 0)}${NBSP}% отклонения от этой связи.`] : []),
   ];
   const notes: Note[] = [];
@@ -247,8 +276,9 @@ function coint(f: Frame, s: Lines): TaskOut {
     title: `${y.name}: есть ли долгосрочная связь`,
     say,
     tests,
-    // Без долгосрочной связи её коэффициенты ничего не значат, даже если выглядят значимыми
-    cols: !yes ? [] : [
+    // Без долгосрочной связи её коэффициенты ничего не значат, даже если выглядят значимыми. У неустойчивого уравнения
+    // долгого срока нет совсем, пусть связь и нашёл другой тест
+    cols: !yes || !stable ? [] : [
       {
         title: 'В долгом сроке',
         method: `ARDL(${[m.p, ...m.q].join(', ')})`,
@@ -275,7 +305,7 @@ function coint(f: Frame, s: Lines): TaskOut {
     text: [
       `Энгл и Грейнджер: регрессия уровней обычным МНК, затем тест Дики-Фуллера для её остатков, p-value по МакКиннону с учётом числа рядов (${s.list.length}).`,
       `Йохансен: система с ${count(jo.lags, 'лагом', 'лагами', 'лагами')} изменений (выбрано по критерию Акаике), ${s.trend ? 'тренд внутри связи' : 'константа в изменениях'}, статистика следа, критические значения МакКиннона, Хауга и Мишелиса.`,
-      `Тест границ Песарана, Шина и Смита: модель ARDL(${[m.p, ...m.q].join(', ')}) выбрана по критерию Шварца из ${fmt(pick.tried, 0)} вариантов, где у каждого ряда справа есть хотя бы один лаг, случай ${kase}${s.trend ? ' (константа и тренд внутри связи)' : ' (константа)'}.`,
+      `Тест границ Песарана, Шина и Смита: модель ARDL(${[m.p, ...m.q].join(', ')}) выбрана по критерию Шварца из ${fmt(pick.tried, 0)} вариантов, где у каждого ряда справа есть хотя бы один лаг, случай ${kase}${s.trend ? ' (константа без ограничений, тренд внутри связи)' : ' (константа без ограничений)'}.`,
       ...seasonText(s),
       'Тест границ засчитан, если F выше верхней границы, t при скорости возврата за своей границей (когда она есть в таблицах) и уравнение устойчиво.',
       'График показывает остатки регрессии уровней: если связь есть, линия всё время возвращается к нулю.',
@@ -342,7 +372,7 @@ function system(f: Frame, s: Lines): TaskOut {
       const c = granger(fitVar(series, { p: walks ? p + 1 : p, trend, exog: [...s.fixed, ...pulses] }), to, [from], p);
       return walks ? c.pChi2 : c.p;
     });
-    const shaky = h && h.months.length ? `без ${monthsGen(f, s, h.months)} ${pText(h.p)}` : '';
+    const shaky = h && h.months.length ? `с отдельной переменной для ${monthsGen(f, s, h.months)} ${pText(h.p)}` : '';
     if (shaky) weak.set(`${from}_${to}`, shaky);
     const [a, b] = [s.list[from].label, s.list[to].label];
     return {
@@ -363,7 +393,8 @@ function system(f: Frame, s: Lines): TaskOut {
   // Квадрат и произведение логарифмов обратно в проценты самой переменной не переводятся
   const inPercent = (t: Term) => !!t.ln && !t.sq && !t.by;
   const relative = inPercent(y.t);
-  const cumulative = !!y.t.d;
+  // У произведения изменён только первый множитель, и сумма таких откликов уровнем ничего не будет
+  const cumulative = !!y.t.d && !y.t.by;
   const g = generalized(v, STEPS, cumulative);
   const k0 = v.k;
   const up = (b: number, t: Term) => (inPercent(t) ? (Math.exp(b) - 1) * 100 : b);
@@ -435,9 +466,11 @@ function breaks(f: Frame, s: Lines, spec: ModelSpec): TaskOut {
   const line = Float64Array.from({ length: n }, (_, k) => k + 1);
   const x = [ones(n), ...xs.map((l) => l.v)];
   const fixed = [...s.fixed, ...(s.trend ? [line] : [])];
-  const robust = spec.cols[0].se !== 'classic';
-  const lags = spec.cols[0].lags ?? Math.floor(4 * (n / 100) ** (2 / 9));
-  const cov: SeriesCov = robust ? { hac: lags, correct: true } : 'classic';
+  const kind = spec.cols[0].se;
+  const robust = kind !== 'classic';
+  // HC1 это те же ошибки Ньюи-Веста без лагов, у HC3 остаток ещё делится на 1 − h
+  const lags = kind === 'hc1' || kind === 'hc3' ? 0 : spec.cols[0].lags ?? Math.floor(4 * (n / 100) ** (2 / 9));
+  const cov: SeriesCov = kind === 'hc3' ? { hac: 0, jack: true } : robust ? { hac: lags, correct: true } : 'classic';
   const one = supF(y.v, x, { fixed, cov });
   const bp = baiPerron(y.v, x, { fixed, cov });
   const many = bp.count.bic;
@@ -476,12 +509,13 @@ function breaks(f: Frame, s: Lines, spec: ModelSpec): TaskOut {
       ...(sure && bp.count.test !== many ? [{ level: 'info' as const, title: 'Число переломов оценивают по-разному', text: `По критерию Шварца их ${many}, по последовательным тестам на уровне 5 % ${bp.count.test}, по критерию Лю, Ву и Зидека ${bp.count.lwz}. В работе назовите правило, по которому выбрали.` }] : []),
       { level: 'info' as const, title: 'Дата это ещё не причина', text: `Проверка находит, когда изменились данные, но не говорит почему. Месяцы у краёв ряда не проверяются: самый короткий отрезок ${count(bp.h, 'месяц', 'месяца', 'месяцев')}.` },
     ],
-    formulas: [{ f: eq(Y, row(reg('0'), ...X.flatMap((v, k) => [op('+'), reg(String(k + 1)), v]), op('+'), sub(id('ε'), id('t')))) }],
-    where: [...s.list.map((l, k): [string, string] => [plain(k ? X[k - 1] : Y), low(l.label)]), ['j', 'номер отрезка между переломами: коэффициенты у каждого свои'], ['t', 'месяц'], ['ε', 'случайная ошибка']],
+    formulas: [{ f: eq(Y, row(reg('0'), ...X.flatMap((v, k) => [op('+'), reg(String(k + 1)), v]), ...(s.trend ? [op('+'), id('γ'), id('t')] : []), ...(s.fixed.length ? [op('+'), id('B'), sub(id('S'), id('t'))] : []), op('+'), sub(id('ε'), id('t')))) }],
+    where: [...s.list.map((l, k): [string, string] => [plain(k ? X[k - 1] : Y), low(l.label)]), ['j', 'номер отрезка между переломами: коэффициенты у каждого свои'], ...(s.trend ? [['γ', 'линейный тренд, общий для всех отрезков'] as [string, string]] : []), ...(s.fixed.length ? [['S_t', s.season ? 'сезонные переменные и отдельные месяцы' : 'отдельные месяцы'] as [string, string], ['B', 'их влияние, одинаковое на всех отрезках'] as [string, string]] : []), ['t', 'месяц'], ['ε', 'случайная ошибка']],
     text: [
       'Для каждого месяца, кроме 15 % с каждого края, посчитан тест Чоу. Берётся наибольшее значение, а p-value учитывает, что дату выбрали по максимуму (Эндрюс, Хансен).',
       `Несколько переломов ищет метод Бая и Перрона: среди разбиений ищется то, где сумма квадратов ошибок наименьшая, число переломов по критерию Шварца. Самый короткий отрезок ${count(bp.h, 'месяц', 'месяца', 'месяцев')}.`,
-      robust ? `Ошибки Ньюи-Веста, окно ${lags}.` : 'Ошибки обычные.',
+      kind === 'hc1' ? 'Ошибки HC1.' : kind === 'hc3' ? 'Ошибки HC3.' : robust ? `Ошибки Ньюи-Веста, окно ${lags}.` : 'Ошибки обычные.',
+      ...(s.trend ? ['Линейный тренд один на весь ряд: его наклон на всех отрезках одинаковый.'] : []),
       ...(s.season ? ['Сезонность учтена и одинакова на всех отрезках.'] : []),
     ],
     refs: ['andrews1993', 'bai2003'],
@@ -493,19 +527,29 @@ function breaks(f: Frame, s: Lines, spec: ModelSpec): TaskOut {
  * Ложная регрессия: блуждающие ряды кажутся связанными, даже если каждый идёт своим путём (Грейнджер и Ньюболд, 1974).
  * Возвращает p-value теста Энгла-Грейнджера, если в уравнении стоят уровни блуждающих рядов, а связи между ними не видно.
  */
-export function spurious(f: Frame, spec: ModelSpec, col: ModelSpec['cols'][number]): number | null {
+export function spurious(f: Frame, spec: ModelSpec, col: ModelSpec['cols'][number]): number | 'short' | null {
   const level = (t: Term) => !t.d && !t.by && !['season', 'trend', 'event'].includes(t.v) && !oneMonth(t.v);
   const xs = col.x.filter(level).filter((t, k, a) => a.findIndex((u) => u.v === t.v) === k);
   if (!level(col.y) || !xs.length || xs.length > 5 || xs.some((t) => t.v === col.y.v)) return null;
   const extra = col.x.filter((t) => t.v === 'season' || t.v === 'trend' || oneMonth(t.v));
-  const s = lines(f, { ...spec, cols: [{ ...col, x: [...xs, ...extra] }] });
-  const v = s.list.map((l) => clean(s, l.v));
-  if (adf(v[0], { trend: s.trend ? 'ct' : 'c' }).p < 0.05) return null;
-  const { p } = engleGranger(v[0], v.slice(1), { trend: s.trend ? 'ct' : 'c' });
+  let s: Lines;
+  try {
+    s = lines(f, { ...spec, cols: [{ ...col, x: [...xs, ...extra] }] });
+  } catch {
+    return 'short'; // месяцев мало только для этой проверки, сама регрессия посчитана
+  }
+  const trend = s.trend ? 'ct' : 'c';
+  // Ложная связь бывает между блуждающими рядами: если блуждает один y, тест Энгла-Грейнджера ни о чём не говорит
+  const [v, ...rest] = s.list.map((l) => clean(s, l.v));
+  const walks = (a: Float64Array) => adf(a, { trend }).p >= 0.05;
+  const loose = rest.filter(walks);
+  if (!walks(v) || !loose.length) return null;
+  const { p } = engleGranger(v, loose, { trend });
   return p >= 0.05 ? p : null;
 }
 
 export const runCheck = (kind: Check, f: Frame, spec: ModelSpec): { s: Lines; out: TaskOut } => {
+  if (kind !== 'unitroot' && kind !== 'forecast') wholeShares(spec.cols[0]);
   // Прогнозу нужен только сам ряд
   const s = lines(f, kind === 'forecast' ? { ...spec, cols: [{ ...spec.cols[0], x: [] }] } : spec);
   if (kind === 'forecast') return { s, out: forecast(f, s, spec) };

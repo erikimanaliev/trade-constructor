@@ -27,7 +27,7 @@ export interface Dynamic {
 
 export const DEPTH = 4;
 /** С какого года данные нужны самому столбцу: первый год выборки минус его собственные лаги */
-export const since = (f: Frame, col: ModelColumn): number => f.span[0] - Math.max(...[col.y, ...col.x].map(reach));
+export const since = (f: Frame, col: ModelColumn): number => (f.own?.get(col) ?? f.span)[0] - Math.max(...[col.y, ...col.x].map(reach));
 /** Набор без более ранних лет: их загружают ради лагов соседнего столбца, и инструментов у этого столбца они прибавлять не должны */
 function trimmed(f: Frame, col: ModelColumn): Frame {
   const from = since(f, col);

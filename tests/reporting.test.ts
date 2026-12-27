@@ -72,7 +72,7 @@ describe.skipIf(!existsSync('.baci'))('настоящие данные', () => {
     }
   });
   test('в панели стран показатели по торговле за такие годы не берутся', async () => {
-    const f = await loadPanel(disk, { data: 'panel', sample: { years: [2012, 2015], countries: ['KGZ', 'KAZ'] } } as never, new Set(['txk', 'NY.GDP.PCAP.PP.KD']), 0);
+    const f = await loadPanel(disk, { data: 'panel', sample: { years: [2012, 2015], countries: ['KGZ', 'KAZ'] }, cols: [{ y: { v: 'txk' }, x: [{ v: 'NY.GDP.PCAP.PP.KD' }] }] } as never, new Set(['txk', 'NY.GDP.PCAP.PP.KD']), 0);
     const known = (v: string) => Array.from({ length: f.n }, (_, r) => [`${f.keys[0].at(r)} ${f.keys[1].at(r)}`, !Number.isNaN(f.raw(v)[r])] as const).filter(([, ok]) => !ok).map(([k]) => k);
     expect(known('txk')).toEqual(['KGZ 2012', 'KGZ 2013', 'KGZ 2014']);
     expect(known('NY.GDP.PCAP.PP.KD')).toEqual([]);
