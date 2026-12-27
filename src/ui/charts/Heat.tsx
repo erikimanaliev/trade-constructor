@@ -102,7 +102,7 @@ export function HeatChart({ title, axis, series, unit, middle, at, onAt, svg }: 
                   {t}
                 </text>
               ))}
-              <g ref={names}>
+              <g ref={names} className="chart-names">
                 {wide && !narrow && <rect width={label} height={h} fill={PAPER} />}
                 {series.map((s, r) => (
                   <text key={s.id} x={0} y={r * row + (narrow ? 14 : row / 2)} dy={narrow ? 0 : '0.34em'} fontSize={14} fill={now?.r === r ? INK : INK2}>

@@ -91,7 +91,8 @@ export async function picture(recipe: Recipe, out: Outcome, meta: ExportMeta): P
     if (!ref.current) return null;
     await new Promise((r) => setTimeout(r, 1700));
     const chart = ref.current.cloneNode(true) as SVGSVGElement;
-    // Длинная карта по месяцам шире листа: на картинке она сжимается целиком
+    // Длинная карта по месяцам шире листа: на картинке она сжимается целиком, и подписи строк стоят в её начале
+    chart.querySelector('.chart-names')?.removeAttribute('transform');
     const [room, own] = [W - PAD * 2, ref.current.clientWidth];
     const small = own > room ? room / own : 1;
     const ch = ref.current.clientHeight * small;

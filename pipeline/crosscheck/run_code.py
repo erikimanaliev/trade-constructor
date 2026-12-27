@@ -27,8 +27,11 @@ for n in sys.argv[2:] or sorted(x for x in os.listdir(D) if os.path.exists(D+x+'
         # Строки месяцев и лет сайт показывает одним эффектом, константу с эффектами не показывает вовсе. А у PPML код сам пишет, что она спрятана
         more=sorted(k for k in set(idx)-{c['name'] for c in s['coefs']} if k!='const' and not re.fullmatch(r'm\d+|year_\d+',k))
         if miss==['const'] and 'Константа спрятана' in src: miss=[]
-        # Без числа наблюдений не видно, на той ли выборке посчитано: молчание кода это тоже расхождение
-        fine=N==s['n'] and max(w[:2])<lim and w[2]<lim and not miss and not more
+        # Без числа наблюдений не видно, на той ли выборке посчитано: молчание кода это тоже расхождение.
+        # Кроме системного GMM: pydynpd считает там уравнения в разностях, а сайт в уровнях, поэтому код числа не печатает
+        own=re.split(r'\n(?=# \(\d+\))',src)[1:] or [src]; own=own[i] if len(own)==len(got) else ''
+        system='regression.abond(' in own and 'nolevel' not in own
+        fine=(N==s['n'] or N is None and system) and max(w[:2])<lim and w[2]<lim and not miss and not more
         if not fine: bad.append(f'{n} ({i+1})')
         print(f"{n} ({i+1}) N {N}/{s['n']} отн.b {w[0]:.1e} отн.se {w[1]:.1e} p {w[2]:.1e}", 'НЕТ '+','.join(miss) if miss else '', 'ЛИШНИЕ '+','.join(more) if more else '', '' if fine else '<<<')
     if len(got)!=len(site): print(n,'получено',len(got),'из',len(site)); bad.append(n)
