@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { Axis } from '@/engine/data/grid';
 import { fmt, period } from '@/engine/format';
 import { apcaInk } from './ink';
@@ -57,6 +57,10 @@ export function HeatChart({ title, axis, series, unit, middle, at, onAt, svg }: 
   const cell = (r: number, c: number) => series[r]?.y[c];
   const step = (dx: number, dy: number) => setHover((x) => (x ? { r: Math.max(0, Math.min(series.length - 1, x.r + dy)), c: Math.max(0, Math.min(n - 1, x.c + dx)) } : { r: 0, c: n - 1 }));
   const now = hover && series[hover.r] ? hover : null;
+  // Открываем на последних периодах, как и таблицу под графиком
+  useLayoutEffect(() => {
+    if (scroll.current && wide) scroll.current.scrollLeft = scroll.current.scrollWidth;
+  }, [wide, full, w]);
   // Стрелками с клавиатуры можно уйти за край: клетка догоняется прокруткой
   useEffect(() => {
     const el = scroll.current;
@@ -93,19 +97,19 @@ export function HeatChart({ title, axis, series, unit, middle, at, onAt, svg }: 
                   })}
                 </g>
               ))}
+              {timeTicks(axis, Math.max(w, full) - label).map(({ i, text: t }) => (
+                <text key={i} x={label + (i + 0.5) * cw} y={h - 8} textAnchor="middle" fill={INK3}>
+                  {t}
+                </text>
+              ))}
               <g ref={names}>
-                {wide && !narrow && <rect width={label} height={h - 28} fill={PAPER} />}
+                {wide && !narrow && <rect width={label} height={h} fill={PAPER} />}
                 {series.map((s, r) => (
                   <text key={s.id} x={0} y={r * row + (narrow ? 14 : row / 2)} dy={narrow ? 0 : '0.34em'} fontSize={14} fill={now?.r === r ? INK : INK2}>
                     {clip(s.label, narrow ? w : label - 12, 14)}
                   </text>
                 ))}
               </g>
-              {timeTicks(axis, Math.max(w, full) - label).map(({ i, text: t }) => (
-                <text key={i} x={label + (i + 0.5) * cw} y={h - 8} textAnchor="middle" fill={INK3}>
-                  {t}
-                </text>
-              ))}
             </svg>
           </div>
         )}
