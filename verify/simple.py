@@ -5,14 +5,21 @@ import math
 import re
 from collections import Counter
 
+import core
 from core import *
 
-Y = list(range(2012, 2025))
 Z95 = 1.96
 q = lambda s: con.execute(s).df()
 
 
-@functools.cache
+def memo(f):
+    """Запоминает ответ до смены ряда: таблицы 2012 года для ряда 1992 года не подходят."""
+    f = functools.cache(f)
+    forget.append(f.cache_clear)
+    return f
+
+
+@memo
 def M() -> pd.DataFrame:
     """Все пары стран, все товары, тысячи долларов."""
     d = q("select t y,i,j,sum(v) v from b group by all")
@@ -20,22 +27,22 @@ def M() -> pd.DataFrame:
     return d
 
 
-@functools.cache
+@memo
 def flow() -> dict:
     return M().set_index(["y", "i", "j"]).v.to_dict()
 
 
-@functools.cache
+@memo
 def X() -> dict:
     return M().groupby(["y", "i"]).v.sum().to_dict()
 
 
-@functools.cache
+@memo
 def I() -> dict:
     return M().groupby(["y", "j"]).v.sum().to_dict()
 
 
-@functools.cache
+@memo
 def W4() -> pd.DataFrame:
     """Страна, позиция из четырёх знаков, год: экспорт x и импорт m."""
     d = q("""select c,k//100 k,t y,coalesce(sum(v) filter (flow='x'),0) x,coalesce(sum(v) filter (flow='m'),0) m from own group by all""")
@@ -43,12 +50,12 @@ def W4() -> pd.DataFrame:
     return d
 
 
-@functools.cache
+@memo
 def W6() -> pd.DataFrame:
     return q("select k,t y,v from world")
 
 
-@functools.cache
+@memo
 def f6(c: str, fl: str) -> pd.DataFrame:
     """Шестизначный товар, партнёр, год."""
     me, other, table = ("i", "j", "b") if fl == "x" else ("j", "i", "bm")
@@ -57,20 +64,21 @@ def f6(c: str, fl: str) -> pd.DataFrame:
     return d
 
 
-@functools.cache
+@memo
 def distances() -> dict:
     d = q(f"select i,j,dist from '{(DATA / 'gravity/pairs.parquet').as_posix()}'")
     return {(ISO.get(a), ISO.get(b)): c for a, b, c in d.itertuples(index=False)}
 
 
-CLASSES = load(DATA / "refs/classes.json")["2012"]
+CLASSES = load(DATA / "refs/classes.json")
 
 
 def label(scheme: str):
-    m = {h: c for c, v in CLASSES[scheme].items() for h in v.split()}
+    m = {h: c for c, v in CLASSES["1992" if core._now == "HS92" else "2012"][scheme].items() for h in v.split()}
     return lambda k: next((m[k[:n]] for n in (2, 4, 6) if k[:n] in m), "un")
 
 
+@memo
 def mix(c: str, fl: str, scheme: str) -> pd.DataFrame:
     """Класс товаров по годам. Вне СНГ и Китая сайт знает только четыре знака и делит их по составу мировой торговли."""
     lab = label(scheme)
@@ -106,6 +114,7 @@ tot = lambda c, fl, y: X().get((y, c), 0) if fl == "x" else I().get((y, c), 0) i
 bil = lambda a, b, fl, y: flow().get((y, a, b), 0) if fl == "x" else flow().get((y, b, a), 0)
 
 
+@memo
 def comp(c, by, fl, y, level=2):
     if by == "partner":
         d = M()[(M().y == y) & ((M().i if fl == "x" else M().j) == c)]
@@ -114,6 +123,7 @@ def comp(c, by, fl, y, level=2):
     return d.groupby(d.k // (100 if level == 2 else 1))[fl].sum()
 
 
+@memo
 def pick(c, fl, y, partner=None, lev=4):
     d = f6(c, fl)
     d = d[d.y == y]
@@ -122,11 +132,12 @@ def pick(c, fl, y, partner=None, lev=4):
     return d.groupby(d.k // (100 if lev == 4 else 1)).v.sum()
 
 
-def prices(c, fl):
+@memo
+def prices(c, fl, y0, y1):
     """Цепной индекс Фишера по шестизначным товарам, где есть вес; скачки цены больше чем в 5 раз отброшены"""
     d = q(f"select k,t y,w v,q from own where q>0 and flow='{fl}' and c={CODE[c]}").set_index(["y", "k"])
-    P = {2012: 100.0}
-    for y in Y[1:]:
+    P = {y0: 100.0}
+    for y in range(y0 + 1, y1 + 1):
         a = d.loc[y - 1].join(d.loc[y], rsuffix="1", how="inner")
         p0, p1 = a.v / a.q, a.v1 / a.q1
         r = p1 / p0
@@ -135,20 +146,31 @@ def prices(c, fl):
     return P
 
 
+# Какие отборы товаров и партнёров умеет каждый расчёт
+CAN = {"leaders": {"products"}, "import-penetration": {"partners"}}
+
+
 def check(s: dict):
     """Сравнить один ответ сайта. None: этого показателя здесь нет."""
-    i, p, e = s["id"], s["p"], s["extra"]
+    # Отбор, которого второй расчёт не знает, нельзя молча пропускать: он сравнил бы сайт с ответом на другой вопрос
+    alien = [k for k in ("products", "exceptProducts", "partners", "exceptPartners") if s["p"].get(k) not in (None, [], ["world"]) and k not in CAN.get(s["id"], ())]
+    if alien:
+        raise NotImplementedError(f"второй расчёт не знает настройку {', '.join(alien)}")
+    i, p = s["id"], s["p"]
     v, fl, o = p.get("variant"), p.get("flow"), p.get("partner")
     y0, y1 = p["years"]
     c0 = (p.get("countries") or [None])[0]
     out = None
     if i == "leaders":
-        d = W4()[(W4().k == 1001) & (W4().y == 2024)].set_index("c")[fl]
-        out = cells(s, lambda r, y: d.get(r, 0.0) / (d.sum() if v == "share" else 1))
+        d = q(f"select c,t,sum(v) v from own where flow='{fl}' and {pf(p['products']) or 'true'} group by all")
+        d = d.assign(c=d.c.map(ISO)).set_index(["t", "c"]).v
+        out = cells(s, lambda r, y: d.get((y1, r), 0.0) / (d[y1].sum() if v == "share" else 1))
     if i == "balance-gdp":
         out = cells(s, lambda r, y: (X()[y, r] - I()[y, r]) / g(r, y))
     if i == "import-penetration":
-        out = cells(s, lambda r, y: (bil(r, "CHN", "m", y) if e else I()[y, r]) / (g(r, y) - X()[y, r] + I()[y, r]))
+        sellers = ex(p.get("partners") or [])
+        bought = lambda r, y: I()[y, r] if not sellers else NAN if r in sellers else sum(bil(r, z, "m", y) for z in sellers)
+        out = cells(s, lambda r, y: bought(r, y) / (g(r, y) - X()[y, r] + I()[y, r]))
     if i == "income-response":
         if v == "lead":
             out = cells(s, lambda r, y: np.nan if y == y0 else tot(r, fl, y) / tot(r, fl, y - 1) / (g(r, y) / g(r, y - 1)))
@@ -164,10 +186,11 @@ def check(s: dict):
     if i == "instability":
 
         def sd(r, _):
-            if e:
-                z = [W4()[(W4().c == c0) & (W4().y == y) & (W4().k // 100 == int(r))].x.sum() for y in Y]
+            span = range(y0, y1 + 1)
+            if p["by"] == "product":
+                z = [comp(c0, "product", fl, y).get(int(r), 0.0) for y in span]
             else:
-                z = [X()[y, r] for y in Y]
+                z = [tot(r, fl, y) for y in span]
             if min(z) <= 0:
                 return None
             return float(np.std(np.diff(np.log(z)), ddof=1) * 100)
@@ -176,7 +199,7 @@ def check(s: dict):
     if i == "shift":
 
         def sh(r, y):
-            a, b = [comp(r, p["by"], fl, t) for t in (y, p["base"])]
+            a, b = [comp(r, p["by"], fl, t, p["level"]) for t in (y, p["base"])]
             a, b = [z[[not (p["by"] == "partner" and (silent(r, k, y) or silent(r, k, p["base"]))) for k in z.index]] for z in (a, b)]
             j = pd.concat([a / a.sum(), b / b.sum()], axis=1).fillna(0).to_numpy()
             d = j[:, 0] - j[:, 1]
@@ -243,14 +266,14 @@ def check(s: dict):
             x = [comp(c0, "partner", "x", y) for y in (y0, y1)]
             w = [M()[M().y == y].groupby("j").v.sum() for y in (y0, y1)]
         else:
-            x = [comp(c0, "product", "x", y, 4) for y in (y0, y1)]
-            w = [W4()[W4().y == y].groupby("k").x.sum() for y in (y0, y1)]
+            x = [comp(c0, "product", "x", y, p["level"]) for y in (y0, y1)]
+            w = [W4()[W4().y == y].groupby(W4().k // (100 if p["level"] == 2 else 1)).x.sum() for y in (y0, y1)]
         d = pd.concat([x[0].rename("a"), x[1].rename("b"), w[0].rename("A"), w[1].rename("B")], axis=1)
         d = d[(d.a > 0) & (d.b > 0)].nlargest(p["n"], "b")
         out = columns(
             s,
             {
-                (k if isinstance(k, str) else f"{k:04d}"): {
+                (k if isinstance(k, str) else f"{k:0{p['level']}d}"): {
                     "x": r.b,
                     "g": pace(r.A, r.B),
                     "h": pace(r.a, r.b),
@@ -284,9 +307,9 @@ def check(s: dict):
         x = z.groupby("k").v.sum()
         out = columns(s, {f"{k:04d}": {"n": a, "N": w[k], "p": a / w[k], "x": x[k]} for k, a in n.items() if k in w.index})
     if i == "survival":
-        d = f6(c0, fl).pivot_table(index=["k", "p"], columns="y", values="v", aggfunc="sum", fill_value=0).reindex(columns=Y, fill_value=0)
+        d = f6(c0, fl).pivot_table(index=["k", "p"], columns="y", values="v", aggfunc="sum", fill_value=0).reindex(columns=range(y0, y1 + 1), fill_value=0)
         st = np.where(d.to_numpy() >= p["n"], "1", "0").astype(object)
-        dark = {q_: [silent(c0, q_, y) for y in Y] for q_ in d.index.get_level_values("p").unique()}
+        dark = {q_: [silent(c0, q_, y) for y in range(y0, y1 + 1)] for q_ in d.index.get_level_values("p").unique()}
         E, A = Counter(), Counter()
         for (k, q_), row in zip(d.index, st):
             line = "".join("?" if u else z for u, z in zip(dark[q_], row))
@@ -330,7 +353,7 @@ def check(s: dict):
     if i == "lafay" and v == "michaely":
 
         def mi(r, y):
-            a, b = [comp(c0, "product", f_, y) for f_ in "xm"]
+            a, b = [comp(c0, "product", f_, y, p["level"]) for f_ in "xm"]
             return 100 * (a.get(int(r), 0) / a.sum() - b.get(int(r), 0) / b.sum())
 
         out = cells(s, mi)
@@ -357,9 +380,9 @@ def check(s: dict):
 
         def tt(r, y):
             if r not in T:
-                T[r] = prices(r, "x"), prices(r, "m")
+                T[r] = prices(r, "x", y0, y1), prices(r, "m", y0, y1)
             px, pm = T[r][0][y], T[r][1][y]
-            a, b = X()[y, r] / X()[2012, r], I()[y, r] / I()[2012, r]
+            a, b = X()[y, r] / X()[y0, r], I()[y, r] / I()[y0, r]
             return {"income": 100 * a / (pm / 100), "gross": 100 * (b / pm) / (a / px)}[v]
 
         out = cells(s, tt)

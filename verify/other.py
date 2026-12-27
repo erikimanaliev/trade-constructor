@@ -32,13 +32,11 @@ def how(s: pd.Series, variant: str | None, years: list) -> pd.Series:
 
 
 def key_rate() -> pd.Series:
-    """Средняя по календарным дням из дат решений; последний месяц у источника неполный, его берём из файла."""
+    """Средняя по календарным дням из дат решений. Последний месяц считается так же: сверять его с самим файлом бессмысленно."""
     d = load(DATA / "cbr/keyrate.json")
     steps = pd.Series({pd.Timestamp(a): b for a, b in d["steps"]})
     days = steps.reindex(pd.date_range(steps.index[0], pd.Period(d["to"], "M").end_time.normalize())).ffill()
-    out = days.groupby(days.index.strftime("%Y-%m")).mean()[d["from"] :]
-    out.iloc[-1] = d["m"][-1]
-    return out
+    return days.groupby(days.index.strftime("%Y-%m")).mean()[d["from"] :]
 
 
 def reported(who: str, flow: str, partner: str) -> pd.Series:
@@ -76,14 +74,22 @@ def check(s: dict):
     if i == "mirror-gap":
         return cells(s, lambda r, y: 1 - reported(r, "m", o).get(y, NAN) / reported(o, "x", r).get(y, NAN))
     if i == "fresh":
-        rows = {}
+        rows, by = {}, p.get("by") == "product"
         for c in p["countries"]:
             d = load(DATA / f"comtrade/monthly/{c}.json")
-            for item, vals in d["v"][fl][o].items():
-                if (item == "TOTAL") == (p.get("by") != "product"):
-                    rows[c if item == "TOTAL" else item] = how(monthly(vals, d["axis"][0]), v, p["years"])
-        # Товар, которого нет в отчёте за сданный месяц, сайт показывает нулём
-        return cells(s, lambda r, y: None if r not in rows else x if (x := rows[r].get(y, NAN)) == x or p.get("by") != "product" else 0.0)
+            goods = d["v"][fl][o]
+            sent = monthly(goods["TOTAL"], d["axis"][0]).notna()
+            for item, vals in goods.items():
+                if (item == "TOTAL") == by:
+                    continue
+                z = monthly(vals, d["axis"][0])
+                # Товара нет в отчёте за сданный месяц: это ноль, и заменить пропуск надо до суммы и роста, а не после
+                rows[(c, item) if by else (c, "")] = how(z.mask(z.isna() & sent, 0.0) if by else z, v, p["years"])
+        who = {r["id"]: (r.get("country") or p["countries"][0], r.get("item") or r["id"] if by else "") for r in s["rows"]}
+        out = cells(s, lambda r, y: rows[who.get(r, (r, ""))].get(y, NAN))
+        # Группа товаров, о которой страна что-то сообщила за эти годы, не может пропасть из таблицы
+        out += [(f"{' '.join(k)}: строки нет на сайте", None, None) for k, z in rows.items() if k not in who.values() and (z.fillna(0) != 0).any()]
+        return out
     if i == "ru-trade-month":
         d = load(DATA / "cbr/trade.json")
         x, m = (monthly(d[k], d["from"]) * 1000 for k in "xm")

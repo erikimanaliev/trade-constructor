@@ -59,7 +59,10 @@ async function law(what: string, run: (same: (where: string, a: number, b: numbe
       },
       (where, x, lo, hi) => {
         if (Number.isNaN(x ?? NaN)) return;
+        // Без обеих границ проверять нечего: сломанная граница это ошибка закона, а не пройденный закон
+        if (Number.isNaN(lo ?? NaN) || Number.isNaN(hi ?? NaN) || lo > hi) return void bad.push([`${where}: граница не посчиталась`, lo ?? null, hi ?? null]);
         checked++;
+        if (!Number.isFinite(x)) return void bad.push([`${where}: бесконечность`, null, null]);
         const room = 1e-6 * Math.max(1, Math.abs(lo), Number.isFinite(hi) ? Math.abs(hi) : 0);
         if (x < lo - room || x > hi + room) bad.push([`${where}: вне границ`, x, x < lo ? lo : hi]);
       },

@@ -38,6 +38,7 @@ def absent(iso: str, y: int) -> bool:
 
 _tables: dict[str, pd.DataFrame] = {}
 _now = ""
+forget = [_tables.clear]  # Что забыть при смене ряда: посчитанное по одному ряду к другому не подходит
 
 
 def use(series: str) -> None:
@@ -46,7 +47,8 @@ def use(series: str) -> None:
     if series == _now:
         return
     _now = series
-    _tables.clear()
+    for clear in forget:
+        clear()
     raw = (WORK / "raw" / series).as_posix()
     # b лежит по продавцам, bm те же записи по покупателям; own без партнёров, world без стран
     for view, files in (("b", "x/*"), ("bm", "m/*"), ("own", "countries"), ("world", "world")):
@@ -169,30 +171,86 @@ def largest(values) -> float:
     return max((abs(v) for v in values if v is not None and np.isfinite(v)), default=0.0)
 
 
+# Разности: их точность задают слагаемые, а не сам ответ. У безразмерных она известна заранее, у денег зависит от потоков
+UNIT = {k: 1e-6 for k in "income-response ntb rsca nrca arca vollrath introversion krugman shift lafay mirror-gap balance-gdp".split()} | {k: 2e-5 for k in "growth cagr contribution".split()}
+MONEY = {"potential", "ru-trade-month", "services"}
+RATE = {"g", "h", "right", "up"}  # столбцы с темпами прироста
+
+
+def room(s: dict, col: str = "", values=None) -> float:
+    """Сколько простить числу сверх относительной точности. Только разности теряют знаки рядом с большими слагаемыми; продажа, цена или доля
+    точны сами по себе, и мелкая строка рядом с большой обязана сойтись так же."""
+    p, i = s.get("p") or {}, s.get("id")
+    if i in UNIT or col in RATE:
+        return UNIT.get(i, 2e-5)
+    if i in MONEY or col == "d" or p.get("flow") == "balance" or p.get("variant") in ("balance", "michaely"):
+        return max(1e-6, floor(largest(s["y"] if values is None else values)))
+    return 1e-9
+
+
+def shape(s: dict) -> list:
+    """Повторы. Одинаковые строки или периоды сошлись бы каждый сам с собой, хотя таблица уже неверная."""
+    out = []
+    for what, ids in (("строка", [r["id"] for r in s["rows"]]), ("период", s.get("axis") or []), ("столбец", s.get("cols") or [])):
+        out += [(f"{what} {x} повторяется", None, None) for x in sorted({x for x in ids if ids.count(x) > 1})]
+    if len(s["y"]) != len(s["rows"]) * len(s.get("cols") or s.get("axis") or [""]):
+        out.append((f"чисел {len(s['y'])}, а строк {len(s['rows'])}", None, None))
+    return out
+
+
+def expected(s: dict) -> tuple[list, list]:
+    """Какие страны и периоды просили. Страны только там, где строка таблицы это страна."""
+    p, axis = s.get("p") or {}, s["axis"]
+    ids = {r["id"] for r in s["rows"]}
+    asked = [c for c in p.get("countries") or [] if c[:2] == "u:"] + ex([c for c in p.get("countries") or [] if c[:2] != "u:" and c != "all"])
+    rows = asked if ids and ids <= set(asked) else []
+    years = p.get("years")
+    if not years or not axis:
+        return rows, []
+    if all(len(x) == 4 and x.isdigit() for x in axis) and len(axis) > 1:
+        return rows, [str(y) for y in range(years[0], years[1] + 1)]
+    if all(len(x) == 7 for x in axis):
+        return rows, [f"{y}-{m:02d}" for y in range(years[0], years[1] + 1) for m in range(1, 13)]
+    return rows, []
+
+
 def cells(s: dict, get, small: float = 0, tol: float = 1e-6) -> Found:
-    """Таблица «строки и периоды». get(строка, период) даёт число, NaN это «данных нет», None это «здесь не считаем»."""
-    out, w, small = Found(), len(s["axis"]), max(1e-6, small, floor(largest(s["y"])))
+    """Таблица «строки и периоды». get(строка, период) даёт число, NaN это «данных нет», None это «здесь не считаем».
+
+    Пропуск на сайте верен, только если данных нет и здесь: известный ноль это число, и пропасть он не может.
+    Страна или год, которые просили, а на сайте их нет, тоже расхождение, если здесь для них есть число."""
+    out, w, small = Found(shape(s)), len(s["axis"]), max(small, room(s))
+    ask = lambda row, lab: get(row, int(lab) if len(lab) == 4 and lab.isdigit() else lab)
     for r, row in enumerate(s["rows"]):
         for k, lab in enumerate(s["axis"]):
-            a, b = s["y"][r * w + k], get(row["id"], int(lab) if len(lab) == 4 and lab.isdigit() else lab)
+            a, b = s["y"][r * w + k], ask(row["id"], lab)
             if b is None:
                 continue
             blank = not np.isfinite(b)
-            if a is None or blank:
-                if (a is None) != blank and not (a is None and b == 0):
-                    out.append((f"{row['id']}, {lab}", a, None if blank else float(b)))
-                out.checked += a is None and blank
-                continue
             out.checked += 1
-            if not near(a, b, tol, small):
-                out.append((f"{row['id']}, {lab}", a, float(b)))
+            if (a is None) != blank or not (blank or near(a, b, tol, small)):
+                out.append((f"{row['id']}, {lab}", a, None if blank else float(b)))
+    ids, (rows, labs) = [r["id"] for r in s["rows"]], expected(s)
+    for row in [*ids, *(c for c in rows if c not in ids)]:
+        lost = [lab for lab in (labs or s["axis"]) if (row not in ids or lab not in s["axis"]) and known(ask, row, lab)]
+        if lost:
+            out.append((f"{row}: на сайте нет {'строки' if row not in ids else 'периодов ' + ', '.join(lost[:3])}", None, None))
     return out
+
+
+def known(ask, row: str, lab: str) -> bool:
+    """Есть ли у второго расчёта число там, где на сайте нет ни строки, ни столбца."""
+    try:
+        b = ask(row, lab)
+    except (KeyError, IndexError, ZeroDivisionError):
+        return False
+    return b is not None and bool(np.isfinite(b))
 
 
 def columns(s: dict, truth: dict, tol: float = 1e-6) -> Found:
     """Таблица «строки и столбцы». Набор строк тоже должен совпасть."""
-    out, w, ids = Found(), len(s["cols"]), [r["id"] for r in s["rows"]]
-    small = {c: max(1e-6, floor(largest(s["y"][k::w]))) for k, c in enumerate(s["cols"])}
+    out, w, ids = Found(shape(s)), len(s["cols"]), [r["id"] for r in s["rows"]]
+    small = {c: room(s, c, s["y"][k::w]) for k, c in enumerate(s["cols"])}
     for r in set(truth) - set(ids):
         out.append((f"{r}: строки нет на сайте", None, None))
     for i, r in enumerate(ids):
@@ -200,10 +258,10 @@ def columns(s: dict, truth: dict, tol: float = 1e-6) -> Found:
             out.append((f"{r}: лишняя строка на сайте", None, None))
             continue
         for col, b in truth[r].items():
-            a = s["y"][i * w + s["cols"].index(col)]
+            a, blank = s["y"][i * w + s["cols"].index(col)], not np.isfinite(b)
             out.checked += 1
-            if a is None or not near(a, b, tol, small[col]):
-                out.append((f"{r}, {col}", a, float(b)))
+            if (a is None) != blank or not (blank or near(a, b, tol, small[col])):
+                out.append((f"{r}, {col}", a, None if blank else float(b)))
     return out
 
 

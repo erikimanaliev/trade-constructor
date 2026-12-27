@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join, resolve } from 'node:path';
+import { checked, differs } from './compare';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const ROOT = resolve(import.meta.dirname, '..');
@@ -110,24 +111,9 @@ function numbers(dir: string, name: string): any {
   const j = JSON.parse(readFileSync(join(dir, '.verify/site', name), 'utf8'));
   if (name === 'indicators.json') return j.map((s: any) => ({ error: s.error, rows: s.rows?.map((r: any) => r.id), y: s.cols ? s.cols.map((_: string, k: number) => s.y.filter((_: number, n: number) => n % s.cols.length === k)) : s.y }));
   if (name === 'formulas.json') return Object.values(j.answers).map((s: any) => ({ error: s.error, y: s.y }));
-  if (name.startsWith('models')) return Object.values(j).map((s: any) => ({ names: s.names, beta: s.beta, se: s.se, p: s.p, n: s.n, first: s.first, overid: s.overid, dwh: s.dwh, ev: s.ev, hausman: s.hausman, gaps: s.gaps }));
+  if (name.startsWith('models')) return Object.values(j).map(checked);
   return j;
 }
-/** Отличие крупнее того, что второй расчёт прощает из-за округления. Возвращает место, где оно нашлось */
-function differs(a: any, b: any, scale = 0): string {
-  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) > Math.max(2e-6 * Math.abs(b), 2e-6 * Math.min(1, scale), scale * 1e-7, 1e-12) ? ` ${a} вместо ${b}` : '';
-  if (a && b && typeof a === 'object' && typeof b === 'object') {
-    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-    const top = Array.isArray(b) && typeof b[0] === 'number' ? b.reduce((s: number, x: any) => Math.max(s, Math.abs(x ?? 0)), 0) : 0;
-    for (const k of keys) {
-      const where = differs(a[k], b[k], top);
-      if (where) return `/${k}${where}`;
-    }
-    return '';
-  }
-  return (a ?? null) !== (b ?? null) ? ` ${JSON.stringify(a)?.slice(0, 60)} вместо ${JSON.stringify(b)?.slice(0, 60)}` : '';
-}
-
 const PROBES = {
   indicators: { args: ['indicators'], files: ['indicators.json', 'formulas.json'] },
   'models-1': { args: ['models', '1/2'], files: ['models-1.json'] },

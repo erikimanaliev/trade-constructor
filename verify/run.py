@@ -77,15 +77,27 @@ def fail(name: str, why: str) -> None:
 def methods() -> None:
     npx, out = shutil.which("npx"), WORK / "methods.json"
     out.unlink(missing_ok=True)
-    call("methods", npx, "vitest", "run", *(f"tests/{m}.test.ts" for m in METHODS), "--reporter=json", f"--outputFile={out.as_posix()}")
+    code, _ = call("methods", npx, "vitest", "run", *(f"tests/{m}.test.ts" for m in METHODS), "--reporter=json", f"--outputFile={out.as_posix()}")
     if not out.exists():
         return fail("methods", "проверка не запустилась, смотрите .verify/log/methods.log")
+    rows = method_rows(json.loads(out.read_text("utf8"))["testResults"], code)
+    (OUT / "methods.json").write_text(json.dumps(rows, ensure_ascii=False), "utf8")
+
+
+def method_rows(files: list[dict], code: int) -> list[dict]:
+    """Ответ vitest по файлам. Пропущенный тест ничего не проверил, поэтому он не сверка, а отказ."""
     rows = []
-    for f in json.loads(out.read_text("utf8"))["testResults"]:
+    for f in files:
         tests = f["assertionResults"]
         bad = [t["fullName"] for t in tests if t["status"] == "failed"] or ([f.get("message", "файл не запустился")[:300]] if f["status"] == "failed" else [])
-        rows.append({"what": Path(f["name"]).name.split(".test")[0], "checked": len(tests), "bad": len(bad), "worst": [[b, None, None] for b in bad[:3]]})
-    (OUT / "methods.json").write_text(json.dumps(rows, ensure_ascii=False), "utf8")
+        bad += [f"{t['fullName']}: тест пропущен" for t in tests if t["status"] not in ("passed", "failed")]
+        rows.append({"what": Path(f["name"]).name.split(".test")[0], "checked": sum(t["status"] == "passed" for t in tests), "bad": len(bad), "worst": [[b, None, None] for b in bad[:3]]})
+    for m in sorted(set(METHODS) - {r["what"] for r in rows}):
+        rows.append({"what": m, "checked": 0, "bad": 1, "worst": [["файл с тестами не запустился", None, None]]})
+    # Ошибка вне тестов (например, необработанный отказ Promise) видна только по коду выхода
+    if code and not any(r["bad"] for r in rows):
+        rows.append({"what": "vitest", "checked": 0, "bad": 1, "worst": [[f"тесты прошли, но сам запуск закончился ошибкой (код {code}), смотрите .verify/log/methods.log", None, None]]})
+    return rows
 
 
 def code_for(name: str, lang: str, model: str, command: list[str]) -> dict:
@@ -108,12 +120,20 @@ def codes(want, r: str | None) -> list:
     return [(n, lang, m, cmd) for m in models for n, lang, cmd in langs]
 
 
+def code_rows(done: list[dict], lost: list[str]) -> list[dict]:
+    """Итог одного языка. Модель, которую сайт посчитать не смог, это отказ; если выгрузок нет совсем, проверять было нечего, и это тоже отказ."""
+    rows = done + [{"what": x.split()[0], "checked": 0, "bad": 1, "worst": [[x[:300], None, None]]} for x in lost]
+    return rows or [{"what": "код моделей", "checked": 0, "bad": 1, "worst": [["сайт не выгрузил ни одной модели", None, None]]}]
+
+
 def number(x) -> str:
     return "нет данных" if x is None else f"{x:.7g}" if isinstance(x, (int, float)) else str(x)
 
 
 def report(parts: list[str], skipped: list[str], began: float) -> int:
-    rows = [(p, r) for p in parts for r in json.loads((OUT / f"{p}.json").read_text("utf8"))]
+    rows = []
+    for p in parts:  # Часть без единого расчёта ничего не доказала
+        rows += [(p, r) for r in json.loads((OUT / f"{p}.json").read_text("utf8")) or [{"what": p, "checked": 0, "bad": 1, "worst": [["в этой части нет ни одного расчёта", None, None]]}]]
     # Сайт отказался считать: здесь это всегда ошибка, все эти расчёты он раньше делал
     lines, last = [], ""
     for p, r in rows:
@@ -134,6 +154,8 @@ def report(parts: list[str], skipped: list[str], began: float) -> int:
     total = f"{count:,}".replace(",", " ")
     about = f"расчётов {n}, сравнений {total}, BACI {version}, {(time.time() - began) / 60:.0f} мин"
     failed = len({(p, r["what"]) for p, r in rows if r["bad"] or r.get("note")})
+    if not rows:
+        lines = ["", "Ни одна часть не дала результата."]
     if lines:
         text = [f"❌ Не сошлось: {failed} из {n} ({about}).", *lines[:MOST]]
         if len(lines) > MOST:
@@ -196,13 +218,13 @@ def main(only: list[str]) -> int:
             jobs += [(part, f"tests-{n}", r, "verify/models-tests.R", n)] if want(f"tests-{n}") else []
         jobs += [(part, "series", r, "verify/series.R")] if want("series") else []
     jobs += [(methods,)] if want("methods") else []
-    todo = codes(lambda n: want(n) and (n != "code-r" or r), r)
+    langs = [n for n in ("code-py", "code-r") if want(n) and (n != "code-r" or r)]
+    todo = codes(langs.__contains__, r)
     # Модель, которую сайт посчитать не смог: кода от неё нет, и без этой строки пропажу никто бы не заметил
-    lost = [x for x in (LOG / "site-code.log").read_text("utf8").splitlines() if " ERR " in x] if todo else []
+    lost = [x for x in (LOG / "site-code.log").read_text("utf8").splitlines() if " ERR " in x] if langs else []
     done = at_once(jobs + [(code_for, *t) for t in todo])[len(jobs) :]
-    for name in {t[0] for t in todo}:
-        rows = [row for t, row in zip(todo, done) if t[0] == name] + [{"what": x.split()[0], "checked": 0, "bad": 1, "worst": [[x[:300], None, None]]} for x in lost]
-        (OUT / f"{name}.json").write_text(json.dumps(rows, ensure_ascii=False), "utf8")
+    for name in langs:
+        (OUT / f"{name}.json").write_text(json.dumps(code_rows([row for t, row in zip(todo, done) if t[0] == name], lost), ensure_ascii=False), "utf8")
     return report([p for p in NAMES if (OUT / f"{p}.json").exists()], skipped, began)
 
 
