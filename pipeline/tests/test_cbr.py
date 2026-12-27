@@ -184,12 +184,12 @@ class Trade(unittest.TestCase):
     """Файл trade.xls в миниатюре: 1997–1998 годы, экспорт 40 000, импорт 25 000 в месяц."""
 
     def setUp(self):
-        blank = [""] * 14
-        self.month = [blank] * 5 + [["", "", "Экспорт товаров", *[""] * 5, "Импорт товаров", *[""] * 5]] + [blank]
+        blank = [""] * 15
+        self.month = [blank] * 5 + [["", "", "Экспорт товаров", *[""] * 5, "Импорт товаров", *[""] * 5, "Сальдо торгового баланса"]] + [blank]
         for y in (1997, 1998):
             for name in SHORT:
-                self.month.append([float(y), name, 40_000.0, *[""] * 5, 25_000.0, *[""] * 5])
-        self.month.append(["Дата последнего обновления: 11 декабря 2026 года.", *[""] * 13])
+                self.month.append([float(y), name, 40_000.0, *[""] * 5, 25_000.0, *[""] * 5, 15_000.0])
+        self.month.append(["Дата последнего обновления: 11 декабря 2026 года.", *[""] * 14])
         self.year = [blank] * 7 + [[float(y), 480_000.0, *[""] * 5, 300_000.0, *[""] * 5, 180_000.0] for y in (1997, 1998)]
         self.old, _ = self.read(None)
 
@@ -209,6 +209,15 @@ class Trade(unittest.TestCase):
         doc, released = self.read(self.old)
         self.assertEqual((doc["to"], released, doc["y"]["1998"], len(doc["x"])), ("1998-12", "2026-12-11", [480_000.0, 300_000.0], 24))
 
+    def test_balance_of_month(self):
+        # Экспорт и импорт поменялись местами: суммы за год те же, а сальдо нет
+        self.month[-2] = [*self.month[-2][:2], 25_000.0, *[""] * 5, 40_000.0, *[""] * 5, 15_000.0]
+        self.stops("за 1998-12 сальдо не равно")
+
+    def test_year_gone(self):
+        self.year.pop()
+        self.stops("нет лет 1998")
+
     def test_header(self):
         self.month[5] = [""] * 14
         self.stops("изменилась шапка")
@@ -222,7 +231,7 @@ class Trade(unittest.TestCase):
         self.stops("пустые или отрицательные")
 
     def test_year_differs(self):
-        self.month[12] = [*self.month[12][:2], 60_000.0, *self.month[12][3:]]
+        self.month[12] = [*self.month[12][:2], 60_000.0, *self.month[12][3:14], 35_000.0]
         self.stops("месяцы за 1997 не сходятся с годом")
 
     def test_past_changed(self):

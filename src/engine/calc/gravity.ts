@@ -1,5 +1,6 @@
 import type { Columns, Store } from '../data/store';
 import { readReporting } from '../data/trade';
+import { dealIn } from '../model/pairs';
 import { BROADS, BY_CODE, BY_ISO, GROUPS } from '../refs';
 import type { FitOut } from '../stats/api';
 import { fit } from '../stats/fit';
@@ -92,7 +93,8 @@ export async function gravity(store: Store, q: GravityQuery): Promise<GravityRes
     contig: () => flag('contig'),
     lang: () => flag('lang'),
     colony: () => flag('colony'),
-    fta: () => flag('fta'),
+    // Соглашения года расчёта, а не последнего года справочника
+    fta: () => column((x) => dealIn(pairs.deals[x.r], q.year)),
     exussr: () => both(exussr),
     eaeu: () => both(eaeu),
   };

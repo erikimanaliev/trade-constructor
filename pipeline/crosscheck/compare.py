@@ -86,7 +86,9 @@ code = {c["i"]: c["c"] for c in ref["countries"]}
 ex = {code[i] for g in ref["groups"] if g["id"] == "exussr" for i in g["members"]}
 G = {code[i]: v[2019 - gdp["from"]] for i, v in gdp["v"].items() if v[2019 - gdp["from"]]}
 p = pd.read_parquet(ROOT / "data/gravity/pairs.parquet").astype({"i": int, "j": int})
-p = p[p.i.isin(G) & p.j.isin(G)]
+p = p[p.i.isin(G) & p.j.isin(G)].copy()
+# Столбец fta в файле за 2021 год. Соглашения 2019 года лежат в deals: по биту на год, начиная с 1995-го
+p["fta"] = (p.deals.astype("int64") // 2 ** (2019 - 1995)) % 2
 f = con.execute("select i,j,sum(v) v from b where t=2019 group by 1,2").df()
 p = p.merge(f, how="left", on=["i", "j"]).fillna({"v": 0})
 p = p[(p.v > 0) | p.i.isin(rep) | p.j.isin(rep)].copy()

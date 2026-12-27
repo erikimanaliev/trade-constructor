@@ -68,6 +68,12 @@ def build() -> None:
             official[r["code"]] = r["name"]
         else:
             six[r["code"]] = (r["name"], [p for p in r["parents"].split(" / ") if p], False)
+    # Данные стоят в кодах HS2012, а справочник названий 2022 года: в нём из нескольких позиций вынесены товары, которым тогда завели новые
+    for r in rows("hs12_names.csv"):
+        if len(r["code"]) == 4:
+            official[r["code"]] = r["name"]
+        else:
+            six[r["code"]] = (r["name"], [], False)
     for r in rows("hs6_extra.csv"):
         six[r["code"]] = (r["name"], [], True)
     hand = {r["code"]: r["name"] for r in rows("headings_short.csv")}
@@ -76,6 +82,8 @@ def build() -> None:
     heads = sorted({c[:4] for c in codes})
     assert not [h for h in heads if h not in official], "нет названий позиций"
     assert not [c for c in codes if c not in six], "нет названий субпозиций"
+    later = re.compile(r"\b(2404|3827|8485|8524|8549|8806)\b")
+    assert not [c for c in [*heads, *codes] if later.search(official[c] if len(c) == 4 else " ".join([six[c][0], *six[c][1]]))], "в названии стоит позиция, которой в HS2012 нет"
 
     codes92 = [r["code"] for r in rows("hs92_codes.csv")]
     heads92 = sorted({c[:4] for c in codes92})

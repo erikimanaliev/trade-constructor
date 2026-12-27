@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import shutil
 import sys
@@ -29,7 +30,7 @@ def fetch(url: str, to: Path) -> None:
     for pause in (30, 60, 120, 0):
         try:
             return once(url, to)
-        except (OSError, RuntimeError) as e:  # отказ сервера, обрыв связи, неполный файл
+        except (OSError, http.client.HTTPException, RuntimeError) as e:  # отказ сервера, обрыв связи, неполный файл
             if not pause or getattr(e, "code", None) == 403:
                 raise
             print(f"  не вышло ({e}), повторю через {pause} с", flush=True)

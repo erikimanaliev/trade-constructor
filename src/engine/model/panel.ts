@@ -77,6 +77,9 @@ export async function loadPanel(store: Store, spec: ModelSpec, need: Set<string>
    * Набор товаров выходит беднее, чем на самом деле, поэтому такой год в модель не берём.
    */
   const partial = (c: number, year: number) => !!reporting?.old?.[year]?.includes(c);
+  /** Доля партнёра, когда за год не отчиталась ни страна, ни он: BACI их торговли не видит, и в файле стоит ноль вместо пропуска */
+  const other = (v: string) => (v === 'rux' || v === 'rum' ? 643 : v === 'cnx' || v === 'cnm' ? 156 : 0);
+  const silent = (c: number, year: number) => !!reporting?.years[year] && !reporting.years[year].includes(c);
   const make = (v: string): Float64Array => {
     if (v === 'trend') return Float64Array.from(time, (t) => t - first + 1);
     if (v === 'event') return Float64Array.from(time, (t, r) => (hit[unit[r]] && t >= spec.event!.year ? 1 : 0));
@@ -94,7 +97,7 @@ export async function loadPanel(store: Store, spec: ModelSpec, need: Set<string>
     for (let r = 0; r < idx!.c.length; r++) {
       const k = at.get(idx!.c[r]);
       const t = idx!.t[r] + meta.baseYear - lo;
-      if (k !== undefined && t >= 0 && t < T && !partial(idx!.c[r], lo + t)) out[k * T + t] = col[r] ?? NaN;
+      if (k !== undefined && t >= 0 && t < T && !partial(idx!.c[r], lo + t)) out[k * T + t] = other(v) && !col[r] && silent(idx!.c[r], lo + t) && silent(other(v), lo + t) ? NaN : (col[r] ?? NaN);
     }
     return out;
   };

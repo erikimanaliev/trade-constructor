@@ -126,7 +126,7 @@ def update_passport(source: str, **fields) -> None:
     path = DATA / "sources.json"
     doc = read_json(path, {"sources": {}})
     cur = {"enabled": True, **doc["sources"].get(source, {}), **fields, "checked": today(), "next": next_check(source, today())}
-    doc["sources"][source] = {k: cur[k] for k in PASSPORT if k in cur}
+    doc["sources"][source] = {k: cur[k] for k in PASSPORT if cur.get(k) is not None}
     write_json(path, doc, compact=False)
 
 

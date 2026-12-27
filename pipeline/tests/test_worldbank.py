@@ -36,7 +36,7 @@ class Gate(unittest.TestCase):
 
     def test_new_year_and_usual_revision(self):
         for iso in CODES:
-            self.new[iso][2025] = 1.0
+            self.new[iso][2025] = self.new[iso][2024] + 1
         for iso in CODES[2:6]:  # четыре страны из пятидесяти пересчитали весь ряд
             self.new[iso] = {y: v * 1.3 for y, v in self.new[iso].items()}
         for iso in CODES[6:9]:  # трёх стран в этот раз нет
@@ -75,6 +75,16 @@ class Gate(unittest.TestCase):
         same_base("SP.POP.TOTL", "Population, total", "чел.")
         with self.assertRaisesRegex(CheckError, "сменил базовый год: .*2021.*2015 года"):
             same_base("NY.GDP.MKTP.KD", "GDP (constant 2021 US$)", INDICATORS["NY.GDP.MKTP.KD"][1])
+
+    def test_impossible(self):
+        for bad in (lambda v: -v, lambda v: v * 1000):
+            self.new = data()
+            self.new["KAZ"][2024] = bad(self.new["KAZ"][2024])
+            self.stops("отрицательные|невозможные")
+        self.new = data()
+        self.new["KAZ"][2024] *= 1000
+        with self.assertRaisesRegex(CheckError, "KAZ 2024"):
+            check("SP.POP.TOTL", 40, self.new, None, FOCUS)
 
     def test_gdp(self):
         jump = copy.deepcopy(self.new)
