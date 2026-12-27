@@ -40,10 +40,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
-      # Отпечаток всего, от чего зависят числа. Дата последней проверки источников на числа не влияет
+      # Отпечаток всего, от чего зависят числа. Дата последней проверки источников на числа не влияет, а включён ли источник, влияет
       - id: print
         run: |
-          print=$(git ls-tree -r HEAD -- src/engine src/presets data verify scripts/dump-code.ts scripts/node-store.ts pipeline/crosscheck/run_code.py pipeline/crosscheck/run_code.R tests/fixtures package-lock.json .github/workflows/verify.yml | grep -v 'data/sources.json$' | sha256sum | cut -c1-40)
+          print=$({ jq -c '.sources | map_values(.enabled)' data/sources.json; git ls-tree -r HEAD -- src/engine src/presets data verify scripts/dump-code.ts scripts/node-store.ts pipeline/crosscheck/run_code.py pipeline/crosscheck/run_code.R tests/fixtures package-lock.json .github/workflows/verify.yml | grep -v 'data/sources.json$'; } | sha256sum | cut -c1-40)
           echo "print=$print" >> "$GITHUB_OUTPUT"
           jq -r '"raw=verify-\(.version)-\(.sha256)-${{ hashFiles('verify/prepare.py') }}"' data/baci.json >> "$GITHUB_OUTPUT"
       - id: mark
@@ -150,6 +150,9 @@ jobs:
           key: ${{ needs.seen.outputs.raw }}
       - name: Подготовить исходные данные
         run: python verify/prepare.py
+
+      - name: Проверить саму проверку
+        run: python -m unittest discover verify/tests
 
       - name: Проверить
         run: python verify/run.py

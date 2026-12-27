@@ -23,7 +23,7 @@ import { pText } from './say';
 import { fit } from '../stats/fit';
 import { jointZero } from '../stats/regression';
 import { breuschGodfrey } from '../stats/series';
-import { checkOf, lines, runCheck, spurious, type Check } from './tasks';
+import { checkOf, lines, runCheck, spurious, wholeShares, type Check } from './tasks';
 import { low, parts, reach, sameTerm, termLabel } from './terms';
 
 export { VARS, variable } from './vars';
@@ -49,6 +49,7 @@ export function checkSpec(spec: ModelSpec): void {
   for (const c of spec.cols) {
     if (!c.x.length) throw new NotAvailable('В модели нет объясняющих переменных.', 'Добавьте хотя бы одну: без них оценивать нечего.');
     if (c.x.some((t) => sameTerm(t, c.y))) throw new NotAvailable(`«${termLabel(spec.data, c.y)}» стоит и слева, и справа.`, 'Уберите её из объясняющих переменных.');
+    if (spec.data === 'series') wholeShares(c);
     if (c.method === 'ppml' && (c.y.ln || c.y.d)) throw new NotAvailable('PPML берёт саму величину, а не её логарифм или изменение.', 'Уберите преобразование у зависимой переменной или выберите МНК.');
     if (isPanel(c.method)) {
       if (spec.data === 'series' || spec.sample.years[0] >= spec.sample.years[1]) throw new NotAvailable(`Методу «${METHOD[c.method]}» нужны одни и те же страны за несколько лет.`, 'Возьмите больше лет или другой метод.');
@@ -103,7 +104,8 @@ export async function runModel(store: Store, spec: ModelSpec, progress?: Progres
     }
   }
   const fake = f.kind === 'series' ? fits.map((m) => spurious(f, spec, m.col)) : [];
-  const auto = f.kind === 'series' && memory(last);
+  const drift = fake.filter((p): p is number => typeof p === 'number');
+  const auto = f.kind === 'series' && memory(f, last);
   if (auto) tests.push(own(last, auto));
   const random = [...fits].reverse().find((m) => m.col.method === 're');
   const chosen = random && hausmanTests(f, random);
@@ -118,9 +120,11 @@ export async function runModel(store: Store, spec: ModelSpec, progress?: Progres
   }
   const alone = hingeNote(f, held, fits.length);
   const notes: Note[] = [
-    ...(fake.some((p) => p !== null)
-      ? [{ level: 'warn' as const, title: 'Связь может быть ложной', text: `Ряды стоят в уровнях и блуждают, а долгосрочной связи между ними не видно (Энгл-Грейнджер, ${pText(Math.max(...fake.map((p) => p ?? 0)))}). Тогда регрессия показывает значимость, даже если ряды не связаны. Возьмите изменения вместо уровней или откройте проверку «Долгосрочная связь».` }]
-      : []),
+    ...(drift.length
+      ? [{ level: 'warn' as const, title: 'Связь может быть ложной', text: `Ряды стоят в уровнях и блуждают, а долгосрочной связи между ними не видно (Энгл-Грейнджер, ${pText(Math.max(...drift))}). Тогда регрессия показывает значимость, даже если ряды не связаны. Возьмите изменения вместо уровней или откройте проверку «Долгосрочная связь».` }]
+      : fake.includes('short')
+        ? [{ level: 'info' as const, title: 'Ложная связь не проверена', text: 'Для проверки на ложную связь (Энгл-Грейнджер) месяцев слишком мало. Если ряды стоят в уровнях и блуждают, регрессия может показать значимость там, где связи нет.' }]
+        : []),
     ...(alone ? [alone] : []),
     ...(chosen?.notes ?? []),
     ...gmmNotes(fits),
@@ -151,8 +155,9 @@ export async function runModel(store: Store, spec: ModelSpec, progress?: Progres
 
 /** Осталась ли в остатках месячной модели связь с прошлым годом: от этого зависит, каким ошибкам верить */
 const YEAR = 12;
-function memory(m: Fitted): TestResult | null {
+function memory(f: Frame, m: Fitted): TestResult | null {
   const take = (v: Float64Array) => Float64Array.from(m.out.used, (r) => v[r]);
+  const when = Int32Array.from(m.out.used, (r) => f.time[m.d.rows[r]]);
   const cols = m.d.x.filter((c) => m.out.names.includes(c.name));
   const base = { id: 'bg', h0: 'остатки не связаны со своими значениями за прошлые 12 месяцев' };
   let found: Pick<TestResult, 'name' | 'stat' | 'statName'> & { p: number };
@@ -161,14 +166,17 @@ function memory(m: Fitted): TestResult | null {
       // С инструментами обычная вспомогательная регрессия смешивает связь с прошлым и связь остатков с самой переменной.
       // Поэтому прошлые остатки добавляются в ту же модель с инструментами (Godfrey, 1994)
       const e = m.out.resid;
-      const cut = (v: Float64Array) => take(v).slice(YEAR);
-      const past = Array.from({ length: YEAR }, (_, l) => ({ name: `past_${l + 1}`, v: Float64Array.from({ length: e.length - YEAR }, (_, r) => e[r + YEAR - 1 - l]) }));
+      // Прошлое по календарю: после пропуска в рядах предыдущая строка это не предыдущий месяц
+      const at = new Map(Array.from(when, (t, k) => [t, e[k]]));
+      const deep = [...when.keys()].filter((k) => Array.from({ length: YEAR }, (_, l) => when[k] - l - 1).every((t) => at.has(t)));
+      const cut = (v: Float64Array) => ((a) => Float64Array.from(deep, (k) => a[k]))(take(v));
+      const past = Array.from({ length: YEAR }, (_, l) => ({ name: `past_${l + 1}`, v: Float64Array.from(deep, (k) => at.get(when[k] - l - 1)!) }));
       const again = fit({ y: cut(m.d.y), x: [...cols.map((c) => ({ name: c.name, v: cut(c.v) })), ...past], method: 'iv', endog: [...m.out.hat!.keys()], z: m.d.z.map((c) => ({ name: c.name, v: cut(c.v) })), cov: { kind: 'classic' } });
       const w = jointZero(again.beta, again.vcov, past.map((c) => again.names.indexOf(c.name)).filter((a) => a >= 0), again.df);
       if (!w || w.df1 < YEAR) return null;
       found = { name: 'Автокорреляция остатков, тест Годфри для модели с инструментами', stat: w.stat, statName: `F(${w.df1}, ${fmt(w.df2, 0)})`, p: w.p };
     } else {
-      const { lm, p } = breuschGodfrey(m.out.resid, [new Float64Array(m.out.n).fill(1), ...cols.map((c) => take(c.v))], YEAR);
+      const { lm, p } = breuschGodfrey(m.out.resid, [new Float64Array(m.out.n).fill(1), ...cols.map((c) => take(c.v))], YEAR, when);
       found = { name: 'Автокорреляция остатков, тест Бройша-Годфри', stat: lm, statName: 'χ²(12)', p };
     }
   } catch {
@@ -311,7 +319,9 @@ function dataTable(f: Frame, fits: Parameters<typeof table>[1]): ModelResult['da
 export async function modelCsv(store: Store, spec: ModelSpec, progress?: Progress): Promise<string[]> {
   const f = await loadFrame(store, spec, progress);
   const { design } = await import('./design');
-  const t = table(f, spec.task === 'forecast' ? [{ d: { rows: lines(f, { ...spec, cols: [{ ...spec.cols[0], x: [] }] }).rows }, col: { ...spec.cols[0], x: [] } }] : spec.task === 'synth' ? [{ d: { rows: matrix(f, spec).rows }, col: { ...spec.cols[0], x: [] } }] : spec.cols.map((col) => ({ col, d: design(f, col), ...(col.method === 'gmm' ? { gmm: { rows: known(f, col) } } : {}) })));
+  const check = f.kind === 'series' ? checkOf(spec.task) : null;
+  const one = check && { ...spec.cols[0], ...(check === 'forecast' ? { x: [] } : {}) };
+  const t = table(f, one ? [{ d: { rows: lines(f, { ...spec, cols: [one] }).rows }, col: one }] : spec.task === 'synth' ? [{ d: { rows: matrix(f, spec).rows }, col: { ...spec.cols[0], x: [] } }] : spec.cols.map((col) => ({ col, d: design(f, col), ...(col.method === 'gmm' ? { gmm: { rows: known(f, col) } } : {}) })));
   const out = [[...t.keys.map((k) => k.name), ...t.cols.map((c) => c.name)].join(',') + '\n'];
   const PART = 20_000;
   for (let a = 0; a < t.rows.length; a += PART) {

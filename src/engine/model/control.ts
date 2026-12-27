@@ -137,23 +137,23 @@ export function control(f: Frame, spec: ModelSpec, progress?: (s: string) => voi
   const ctx = { data: 'panel' as const, method: 'ols' as const, y: term };
   /** «больше в 2,4 раза», «меньше на 3,1 п. п.» */
   const points = (g: number) => `${sig(Math.abs(g) * 100)}${NBSP}лог.${NBSP}п.`;
-  const gapText = (g: number) => (relative ? shiftText(g) : pace ? `${moreLess(g > 0)} на ${points(g)}` : `${moreLess(g > 0)} на ${inUnits(ctx, g)}`);
+  const gapText = (g: number) => (!g ? 'столько же' : relative ? shiftText(g) : pace ? `${moreLess(g > 0)} на ${points(g)}` : `${moreLess(g > 0)} на ${inUnits(ctx, g)}`);
   /** «+135 %» для таблицы и проверок */
-  const short = (g: number) => (relative ? `${g > 0 ? '+' : '−'}${sig(Math.abs(Math.expm1(g)) * 100, Math.abs(Math.expm1(g)) < 0.1 ? 2 : 1)}${NBSP}%` : `${g > 0 ? '+' : '−'}${pace ? points(g) : inUnits(ctx, g)}`);
+  const short = (g: number) => (!g ? '0' : relative ? `${g > 0 ? '+' : '−'}${sig(Math.abs(Math.expm1(g)) * 100, Math.abs(Math.expm1(g)) < 0.1 ? 2 : 1)}${NBSP}%` : `${g > 0 ? '+' : '−'}${pace ? points(g) : inUnits(ctx, g)}`);
   /** Разрыв числом для графика и таблицы: проценты, лог. пункты или единицы показателя */
   const pct = (g: number) => (relative ? Math.expm1(g) * 100 : pace ? g * 100 : g);
   const lo = Math.min(...ends, end(fit));
   const hi = Math.max(...ends, end(fit));
 
   const afterGap = fit.gap.subarray(pre);
-  const oneSide = afterGap.every((g) => g > 0) || afterGap.every((g) => g < 0);
+  const oneSide = afterGap.every((g) => g >= 0) || afterGap.every((g) => g <= 0);
   const range = post > 1 ? `${years[pre]}–${last}` : String(last);
   const good = loose <= LOOSE && !exact;
   const quiet = !calm || calm.p >= 0.1;
   const worse = place.place - 1;
   const say = idle ? [`${who.n} и двойник совпадают во все годы: «${low(Y.label)}» у них одинаковый и до события, и после. Изучать здесь нечего.`] : [
-    `«${Y.label}», ${who.n}, ${last} год: ${gapText(end(fit))}, чем у двойника, собранного из других стран.`,
-    ...(post > 1 ? [oneSide ? dot(`В среднем${relative ? ' (геометрическом)' : ''} за ${range} годы ${gapText(mean(afterGap))}`) : `За ${range} годы разрыв менял знак.`] : []),
+    `«${Y.label}», ${who.n}, ${last} год: ${gapText(end(fit))}, ${end(fit) ? 'чем' : 'сколько'} у двойника, собранного из других стран.`,
+    ...(post > 1 ? [afterGap.every((g) => !g) ? `За ${range} годы разрыва нет.` : oneSide ? dot(`В среднем${relative ? ' (геометрическом)' : ''} за ${range} годы ${gapText(mean(afterGap))}`) : `За ${range} годы разрыв менял знак.`] : []),
     ...(loose > LOOSE
       ? ['Двойник плохо повторяет страну и до события, поэтому этому разрыву верить нельзя.']
       : exact

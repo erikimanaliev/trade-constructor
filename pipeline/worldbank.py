@@ -167,12 +167,30 @@ def same_base(ind: str, official: str, unit: str) -> None:
            f"{ind}: Всемирный банк сменил базовый год: «{official}», а на сайте единица «{unit}». Её нужно поправить в pipeline/worldbank.py")
 
 
+def possible(ind: str, got: dict[str, dict[int, float]], was: dict[tuple[str, int], float]) -> None:
+    """Числа, которых не бывает: отрицательное население, масштаб, сбитый в тысячу раз."""
+    if was and min(was.values()) >= 0:
+        bad = [f"{iso} {y}" for iso, row in got.items() for y, v in row.items() if v < 0]
+        ensure(not bad, f"{ind}: отрицательные значения, каких раньше не было: {', '.join(bad[:5])}")
+    if ind not in CORE:
+        return
+    # От года к году население не меняется в полтора раза даже в войну (Руанда, Кувейт), а ВВП по официальному курсу в шестьсот (Ирак 1991 года, 440 раз)
+    most = 1.6 if ind == "SP.POP.TOTL" else 600
+    for iso, row in got.items():
+        years = sorted(row)
+        bad = [y for y in years if row[y] <= 0]
+        bad += [b for a, b in zip(years, years[1:]) if row[a] > 0 and row[b] > 0 and not 1 / most < row[b] / row[a] < most]
+        bad += [y for y in years if was.get((iso, y), 0) > 0 and row[y] > 0 and not 0.1 < row[y] / was[iso, y] < 10]
+        ensure(not bad, f"{ind}: невозможные значения: {', '.join(f'{iso} {y}' for y in sorted(set(bad))[:5])}")
+
+
 def check(ind: str, need: int, got: dict[str, dict[int, float]], old: dict | None, focus: list[str]) -> None:
     """Пороги выставлены по прошлым выпускам с 2021 по 2026 год: обычные пересмотры проходят, смена базового года нет."""
     ensure(len(got) >= need, f"{ind}: данные только по {len(got)} странам, обычно не меньше {need}")
+    was = {(iso, old["from"] + n): v for iso, row in old["v"].items() for n, v in enumerate(row) if v is not None} if old else {}
+    possible(ind, got, was)
     if not old:
         return
-    was = {(iso, old["from"] + n): v for iso, row in old["v"].items() for n, v in enumerate(row) if v is not None}
     now = {(iso, y): v for iso, years in got.items() for y, v in years.items()}
     end = max(y for _, y in now)
     ensure(end >= old["to"], f"{ind}: последний год {end}, раньше был {old['to']}")
@@ -227,6 +245,9 @@ def update() -> bool:
         for iso, y in lost:
             if iso in doc["v"] and doc["from"] <= y <= doc["to"]:
                 doc["v"][iso][y - doc["from"]] = None
+        # Страна, от которой после этого ничего не осталось, в счёт не идёт
+        doc["v"] = {iso: row for iso, row in doc["v"].items() if any(v is not None for v in row)}
+        index[ind]["countries"] = len(doc["v"])
 
     changed = [write_json(DATA / "wb" / f"{ind}.json", doc) for ind, doc in files.items()]
     changed.append(write_json(DATA / "wb" / "index.json", index, compact=False))

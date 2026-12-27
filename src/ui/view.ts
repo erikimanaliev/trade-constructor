@@ -28,7 +28,7 @@ export function kindsOf(out: Outcome): ChartKind[] {
   if (out.model) return [...(out.model.paths?.length ? (['irf'] as const) : []), ...(out.model.cols.some((c) => c.coefs.length) ? (['coef'] as const) : []), ...(out.model.fit ? (['fit'] as const) : []), 'table'];
   if (out.columns) return [...(out.columns.scatter ? (['scatter'] as const) : []), 'bar', 'table'];
   const t = out.table;
-  if (!t) return ['table'];
+  if (!t?.axis.labels.length) return ['table'];
   if (t.axis.labels.length < 2) return ['bar', 'table'];
   let negative = false;
   for (const v of t.y) if (v < 0) negative = true;

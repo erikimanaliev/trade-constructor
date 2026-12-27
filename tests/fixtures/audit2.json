@@ -1,0 +1,292 @@
+[
+ {
+  "id": "TC-374",
+  "baci": false,
+  "key": "1fU_LDoIwEPyXOTdGiPHQs39gPBEOha5CLGDaihDSf3cXjCfjZWczj-10wQidKXSDJegVHNQH9QJromE-kG8psBBM93AkykzGB-gi3-eZ4nEok0I9OOEWdBSbwXJSCIVZEvwSKk99ZML10NE_ScFuC4enNSmu67S7nE-_bZvjTjPL1ffun0QqFa5cuWAM8snG1GI0N656TFJ7bOnFl1J6Aw",
+  "want": {
+   "/say[1]": "Когда курс доллара США за месяц меняется на 1 лог. п. больше, коэффициент при «Ключевая ставка» выше на 0,000707. Значимо только на уровне 10 %.",
+   "/model/cols[0]/coefs[2]/say": "Когда курс доллара США за месяц меняется на 1 лог. п. больше, коэффициент при «Ключевая ставка» выше на 0,000707. Значимо только на уровне 10 %."
+  }
+ },
+ {
+  "id": "TC-376",
+  "baci": true,
+  "key": "1lVC7bsJAEPyXqU_ItkJznZUECsRDoDSJKA57EUh-yT4bELombb4in5AiUiq-4fij7Bp-gGb3NDszO3tndNChQl6mBN23DOre9RmpsYbxyhQ93pi8ykgGJzJ1A_0RBcFQRUH0tFZIyraw9Z4ER7ycsmD8Ouc6id-ljqVOX2KsnZAz4bGT2HEKLOLB7G01GD0vR8zLCmhbt6SQ3h6sOfYC4VJHhYXjpTnZXckUiJ_ClmR5Ap40ctEuCXvaTXAPDh0F4fCRwJzHbORL4L_9xf9cv66f_s__wnGsbk8HtnbuHw",
+  "want": {
+   "/model/paths[0]/y[0]": -13.99657,
+   "/model/paths[0]/y[1]": -11.91103,
+   "/model/paths[0]/y[2]": -17.79112,
+   "/model/paths[0]/title": "Событие: на сколько изменение за год показателя «курс к доллару» отличается от 2014 года, лог. п."
+  }
+ },
+ {
+  "id": "TC-377",
+  "baci": true,
+  "key": "1zU4xboNAEPyKNZUjXREjJ8HnCrdpUidKQWAtTj44dBwQC_GLdJb8hXyFJ2UXWbJSuHczmpndnZ0BHfRKoXQ5QWPvfNnaFAqdoR56GBWagigwRebaKnhDDfQHXpN3fCocKfWio8coUgxr9r6syw5iDjA5hyYcdzCV0OBT_qPQF05UYRoWe-v4FUqmdepDRXMiB9F3RnV4--fV3uVtFuYO8ZpP4ieBZ4EXgVhgg-v59UC6HfnTJYMXLXVkoaNRXbrubnXtnbf5nZSd12vPw-lnOk-n6XeZbBe7B4zjHw",
+  "want": {
+   "/say[0]": "В 2024 году больше всего: Железнодорожная техника (2,1 %), Авиационная и космическая техника (0,7 %) и Автомобили и другой наземный транспорт (0,4 %)."
+  }
+ },
+ {
+  "id": "TC-260",
+  "baci": true,
+  "key": "1bZBPa4NAEMW_y5yXxdibN6l_KEkTMeZQg5RFJyqsrrhrrIjfvbMSeuplln2_4fHmrfAE78CgUxWCtz8S2Ov1VqiEEaQPot91LbpBogWlmnoztqjBu4OffhI8-jnN5HKimd1SmlHq0wzCGxQMFhSj3Xadg8Ncx3WKjZGNtNoKizWlLHAOeZYGPD5HV55fgXZ-9oV_GAMpaoq_sRf-4nGQ8OTdT_gx4HkMfyQk8sGj7JLtphSnQ9OoiljddeT0oKvuJGtbQyknbXAk2UJbAw6mAe-N-EKEtIeQGhnMre1t_1BS7CtVY6-mvZV6VLNpvoeSfNr-idpAsdmjny3O5Lptvw",
+  "want": {
+   "/model/cols[0]/coefs[0]/beta": 0.3865773,
+   "/model/cols[0]/coefs[0]/se": 0.1997522,
+   "/model/cols[0]/coefs[0]/stat": 1.935285,
+   "/say[0]": "За год сохраняется примерно 39 % прошлого отклонения (95 %: от 0 до 78 %). Половина его исчезает примерно за год или быстрее.",
+   "/say[1]": "Если рост ВВП на душу больше на 1 процентный пункт, открытость экономики в среднем больше на 0,71 п. п. при прочих равных."
+  }
+ },
+ {
+  "id": "TC-260",
+  "baci": true,
+  "key": "1bVBBboMwEPzLni2L0Bs3VAKq0iaIkEOJUGXBBpAMRmCgCPnvXdOop15m5Zn1aHY2mME7MGhVieDtQwJ7Tm-DUmhBfC-6nR9F20u0QqGmTg8NjuDdwU8-SDz5GWF8eSdMbwlhmPiEwfEGOYMVxWC3XefgMNdxndwwspGW22C1ppQFzkeeJgGPzuGVZ1egne994R-NgRQVxTfsT46CNx6ml_T365P-JDrm8asf81PAswgMxWlR16okuWpbcnrQVXeiR1tDIadR40C0FW0N2OsavBfSV1KIewg5IoOlsb3tD0qKXakq7NS0t9J0M47amgxq0fVXX0Bu7NFzgwu5GvMD",
+  "want": {
+   "/model/cols[0]/coefs[0]/beta": 0.3865773,
+   "/model/cols[0]/coefs[0]/se": 0.1997522,
+   "/model/cols[0]/coefs[0]/stat": 1.935285,
+   "/say[0]": "За год сохраняется примерно 39 % прошлого отклонения (95 %: от 0 до 78 %). Половина его исчезает примерно за год или быстрее.",
+   "/say[1]": "Если инвестиции больше на 1 процентный пункт, открытость экономики в среднем меньше на 1,28 п. п. при прочих равных."
+  }
+ },
+ {
+  "id": "TC-261",
+  "baci": true,
+  "key": "1VU-7bsJAEPyXqU-W7QbpOks8ihCCDDQgiou9EUh-IHw4QdY1afMVfEKKSFT5huOPsmto0syuZmdnZzu00JFCWecE3ZcC6lF1h9xYw_zBVD3fmPJQkAyy-lTZ454a6A2S9JmHT8macf4yZVyuUsZxmjAORytsFc5kjqKOw2ig4jCOt06xTSFch7OYchbMRsEyHQaT2XgRrBdgzUcvkBm1VFk4NivJ7uqcKdlXeCOJkXFn5VQjv-yyqJfel9hdAkDz5VD9jy-RWViYV3ka_uJ__fft6_bpr_4HjiO0e3pnC-f-AA",
+  "want": {
+   "/model/paths[0]/title": "Событие: на сколько сдвиг показателя «открытость экономики» с 2019 года у выбранных отличается от сдвига у остальных"
+  }
+ },
+ {
+  "id": "TC-262",
+  "baci": false,
+  "key": "1LY5BDsIwDAT_4nMOFCSE8pWqB5OYUjUlKI4KVZW_s6642PKsveudVvKdoyVHIX-0RO7f_U6RK4OrlEkUQmWdMRcZMSgv7yS2tgkXJd-fT93FodyG5ijkZAyqrSCHZtkIwvegBu5FXhVOiUfy1zYgWeozR0h27OgB-x5Y7buQWHUK1Mx9neQD39Z-",
+  "want": {
+   "/model/cols[0]/coefs[0]/beta": 10.5163,
+   "/model/cols[0]/coefs[0]/se": 0.8699532,
+   "/model/cols[0]/coefs[0]/stat": 12.08835,
+   "/say[0]": "Связь не доказана: коэффициент при «нефть Brent» нельзя отличить от нуля (p = 0,15).",
+   "/say[1]": "Вывод неустойчив: без января 2015 года связь видна (коэффициент −0,025, p = 0,025)."
+  }
+ },
+ {
+  "id": "TC-267",
+  "baci": true,
+  "key": "1TYyxDsIwDET_5eYMUDFlBSTEUHVhqhhMaoQlmlRpKKAo_47TicXyvdO9jAV2azCGgWEhfhBHKUQYyKDgxk7fCTbDhZdPUXiG7XE4XnA1-DLFmptNszP1KLs_w1uXo-4WikI-aZofFLmaKCbP6wb7U6vk3LXVxB_HU-r-6rUoKhFWXy7lBw",
+  "want": {
+   "/table/y[0]": 0.3809742,
+   "/table/y[1]": 0.3439614,
+   "/table/y[2]": 0.2515825,
+   "/say[0]": "В 2024 году больше всего: Промежуточные товары (38,1 %), Инвестиционные товары (34,4 %) и Потребительские товары (25,2 %)."
+  }
+ },
+ {
+  "id": "TC-269",
+  "baci": false,
+  "key": "1FY4xTsNAEEXv8iuQtoCIylQcgIYmBaFw7LFsZe0xk3WcyLIENLRIUCK4QoQSCSHBGcY3YrbY0f9vVk8zYIPk3KHmnJCgYKk7n8JhU1GPZBgd1iVRsIiMuyZIRWskt7i6ucadw45SiX12NrtwcRhbes5WEQ6ocpPOTbeqmhiFWpZAuZG-ZANR49CmEhoS6z2Lj9tWOO-yEC1mLDzbMdjaYrmzEDik3kohdG-15iaUGO0jbdto0U_90Fd7b_qi7yfzywWmx-lBj3rQX5s_-qV7PRjZT0_6PT0b_dPjAqcYx38",
+  "want": {
+   "/ERR": "ПОГОДАМ: вторым пишут \"сумма\" или \"среднее\""
+  }
+ },
+ {
+  "id": "TC-298",
+  "baci": true,
+  "key": "1bVC7TsMwFP2XO0dVgmCot4JUMZQKYcKCOpjEUSKcuKpNoIq8sPIVfAIDUqd-g_tHPTdVty7XOo97fOyBehJZQq0tNYnxMHSChsRApfIK_Fp1I--Vewd0287XgE61a4O9gbZabRyJ12w6vU6u0vRmlVBhPzq_aTTzJBcvWMjlDPP2XvJ8yDEfZ0vM54WkVeAVw27kcSiqQZ8sczmZ3z3NCYYvqIhuta9tCZn9CVXowLTjN9RFRgFA97rz524kUCq90AlGo974sRR_4z7-HX4O33EX__m2wsJsx49wdVMhrVLG6QCpb_Qn-BCO",
+  "want": {
+   "/say[0]": "«Курс к доллару», Сальвадор, 2005 год: столько же, сколько у двойника, собранного из других стран.",
+   "/say[1]": "В среднем за 2000–2005 годы больше на 1,29."
+  }
+ },
+ {
+  "id": "TC-298",
+  "baci": true,
+  "key": "1ZVC7TsMwFP2XO0dVg2Cot4JUMZQKYcKCOpjEUSKcuKpNoIq8sPIVfEKHSp36De4f9dxUnbrc6DzuybnuqSORJtTYQpMYPobO0JDoqVBegV-pduC9cp-AbtP6CtCpZmWw19NGq7Uj8Z5OJrfJzXh8t0wot1-tX9eaeZLzNyxkcop5_yh5PmWYz9MF5utc0jLwimE38jgU1aCPFpkczR5eZgTDD1REN9pXtoDM_oRKdGDa8Q1VnlIA0J1u_aUbCZTCnVedYDTqg4-l-B8PcXv8O_7Gfdzx33ILsx0ewlV1ibRSGacDpK7W3-BDOAE",
+  "want": {
+   "/say[0]": "«Курс к доллару», Сальвадор, 2005 год: столько же, сколько у двойника, собранного из других стран.",
+   "/say[1]": "За 2001–2005 годы разрыва нет."
+  }
+ },
+ {
+  "id": "TC-287",
+  "baci": false,
+  "key": "1JY7BCoMwEET_Zc5pMUJ7yLl_UHoSD6lGFKIWN1gl-O-dtQSy7Jud2c1Y4azBOoQvXD4MxrkNcGeJ-LeRClqfPLmEZQhCQfz4iZzM2INfBK4qC3sz_O612qbUK4TSS2HpUOliS9Tc0sxR1YwxpH5uGazAoGNiRb_oDU30IkNDvOseXor3EqYEBmynW1G3XV_PB46a7_gB",
+  "want": {
+   "/model/cols[0]/coefs[0]/beta": 129.8323,
+   "/model/cols[0]/coefs[0]/se": 6.767976,
+   "/model/cols[0]/coefs[0]/stat": 19.18332,
+   "/say[0]": "Если курс доллара США больше на 1, нефть Brent в среднем меньше на 1,28 при прочих равных.",
+   "/notes[0]/title": "Ложная связь не проверена"
+  }
+ },
+ {
+  "id": "TC-302",
+  "baci": true,
+  "key": "1LY9NasMwEIXv8lYJaOGYLooLhRygm5Sumi4ce4JNbMtV5PxgvCi9QKHJrr836AF6iMmN8gSR0PDem9GH1GODZGJQ21yQYGld3VUpDNaFiEfSI7Nd410paySPTwZ7SV2QcRRfmVCYLSqbrULYo8xJmfL-qmyCdNJa5yVnsi1s6M3uqNvU-UYc_ezhPnhn8y7zgYHomkEcI4D3nLj0GC6dPDOobeOLYCu7pd1h4Kjs2oDTX_3Rox70k_U40m_90neeg77px2h6O4m4buY4vZxe9Z_7b47xGIPBphTS-N-CbyPJp4tKMAxn",
+  "want": {
+   "/table/y[0]": 6,
+   "/say[0]": "В 2024 году 6."
+  }
+ },
+ {
+  "id": "TC-306",
+  "baci": true,
+  "key": "1Jc3BCsIwEATQf5lzhDZWD3v0H7woPcRk0UCblJimlpJ_d7WXhR0eMxsKqFUYo2MQfHDemhwTFLyT4Jnikl-H0eTkPxJOoA02zkF-foPuuN4u6BUeq-gpRTfbLG7gwgOoU1jZpB_UjT4qOZ3gADo3Urbzf81JNy36qlA8LzJS6xc",
+  "want": {
+   "/say[0]": "Растущие звёзды: 1 строка, 100 % экспорта выбранных товаров. Это «Хлопковое волокно».",
+   "/columns/cols[7]/label": "Доля в экспорте выбранных товаров"
+  }
+ },
+ {
+  "id": "TC-301",
+  "baci": false,
+  "key": "1bY9BDoMgFETvMmsWandcxbj46m9ritoAtTWEu3ewSRdNwwJmhjfwEzbY2mCb9AmbssG8jgp7bA4f6ZhglCj0g_pJA4Mo4Ua9iacIMt8dsYRdxQfYtqnqk2mqpurYOayueAmzxus6EiuGwZlI2xEvLw5OQpgG2nsp4r_Qe10iDRLRP9Sg_4kyy19H89_rbvme5MI5c8eV3w",
+  "want": {
+   "/model/paths[0]/y[1]": -31.23348,
+   "/model/paths[0]/y[2]": -32.83571,
+   "/model/paths[0]/y[3]": -7.935346,
+   "/model/paths[0]/title": "Δ нефть Brent × Нефть Brent: отклик на скачок ряда «Δ ln(нефть Brent), 1 мес. назад» на +9 %"
+  }
+ },
+ {
+  "id": "TC-320",
+  "baci": true,
+  "key": "1HY09DsIwDIXv8uYMISpCysbMDUAMUeLBA0lk3CJU5e51uljy9_52bIgXh08rhAiuhXPSJnDgYqBTJZWk3Kqhjrgjt7WqMH0RX3jcn3g7_CnJ_IMPi5vHWJdW1qynLVzDYvmbSdNebdN7Pxw2pp-VjnEA",
+  "want": {
+   "/say[2]": "Среди товаров, которые покупают хотя бы 20 стран, шире всего расходится «Ферросплавы»: 30 % стран-покупателей."
+  }
+ },
+ {
+  "id": "TC-318",
+  "baci": true,
+  "key": "1JY_LDoIwFET_ZdakUeKKHREkxhdBXIhx0UCNJAUMra8Q_t0pbqbpnLmZewe8EMw9vGr1RjCMHpquUgimR-P_1SSopJX0H7KdfCObh2ZwQNk9W9vXyiC4IMx2hMsipqaHLTWKT9RVFlLXeYirh6-SvUv7s7nv-TN_cWVv2WnnDWiUvXcVq3rFka-r4I7YxyLPIpHsV0dRHMGJzxSf2FkkUSp2mzwVm0gUCfGf2F61FUaW3rjsBdb1G3dgqaUxdUk2jj8",
+  "want": {
+   "/notes[1]/text": "«год 2024»: такая переменная полностью выражается через другие переменные или эффекты, поэтому отдельно оценить её коэффициент по этой выборке нельзя. Это не значит, что влияния нет. Она убрана.",
+   "/model/cols[0]/dropped[0]": "год 2024"
+  }
+ },
+ {
+  "id": "TC-318",
+  "baci": true,
+  "key": "1JZDBboMwEET_Zc_ICvTGjdYOqkgoAnIoUQ4WuCqSgQi7aSLEv2eWXMbyvFnvrhe6URwGdOvNP8XLGtAwdYbi7bD0uloQ6rTX8K963Hynh6tFcKF2-hv93BtH8ZmS8gj40Sho8XWASnWC7ssE-lmzJqca-q6Y5gfJmTzjfMm-qgq6BPQweuYXo134FkS7KLxgtnay7C00GP87dRhnNih58BjYg3Il6lKKNN9XoqkIFfctvrFvkcpCHLO6EJkUTQr8In42Y0crmv5goTN57u_4E1qrnetbsHV9Ag",
+  "want": {
+   "/notes[1]/text": "«год 2021»: такая переменная полностью выражается через другие переменные или эффекты, поэтому отдельно оценить её коэффициент по этой выборке нельзя. Это не значит, что влияния нет. Она убрана.",
+   "/model/cols[0]/dropped[0]": "год 2021"
+  }
+ },
+ {
+  "id": "TC-328",
+  "baci": true,
+  "key": "1fY89D8IgGIT_y80Mfk1sRutkojFxsXHAFrUJlKZgtSH8d4-6O3BvuHvCe0QMkHOBodFvyJgErKs15DQMflfDBLUKin6nmt7T98p2hmDEqBUdWS5mi6WgrK4C995ZWtgWZ7K705q6uRTU42EPAsH9idmicia_GWF1eLqai2-a8ZgXsjGPgGkhQ__SxD8Tm4PKtaF5IOUSrFdy-vyfyijvm4pBSl8",
+  "want": {
+   "/notes[1]/title": "Сравниваются пары стран, а не годы",
+   "/notes[1]/text": "Коэффициенты метода «Между» говорят, чем отличаются пары стран со средними за период значениями: каждая пара «откуда, куда» это одно наблюдение. Что будет у одной пары при изменении переменной, они не показывают."
+  }
+ },
+ {
+  "id": "TC-329",
+  "baci": true,
+  "key": "1LY1BCsIwEEXv8tdZ1CqCOYbiSlzEZMBAnYRpGikld3ci3czi896bDRX2YPBJgWAROUTvShIYxKBDoEwciD3pkmE3-LRwkUgz7APX-w1Pg9eqaJYUFl-Uq06i46Lb_HbSzZWcdGEcxpPpR6Wd_3fGS89MVGmCPRsw7HFoWor01aet_QA",
+  "want": {
+   "/columns/y[6]": 0.001531938,
+   "/columns/y[13]": 0.001758316,
+   "/columns/y[20]": 0.0006999391,
+   "/notes[0]/text": "О поставках в Россию за 2024 год не сообщила ни одна из двух сторон: Беларусь, Иран, Вьетнам и ещё 2 страны. В 2021 году, последнем, за который они видны, на них приходилось 2 % ввоза. Поэтому доли остальных поставщиков завышены."
+  }
+ },
+ {
+  "id": "TC-343",
+  "baci": false,
+  "key": "1VY3BCsMgEET_Zc5STC8l_krIweiWBjQpam2C-O9Z0_ZQ9jDwHjNbkKE6gTzTG6pUAb9agjrDQXxTFVidNPNIYabIImr_dNTMTjpEqKHr-5u4SilHnjGra6zAU3qslpsNCNy5Moxcb0-M0zHOhvHehnJDU7hsDNwClcKLeGo7d35y-pMfPgVaEurIVw8",
+  "want": {
+   "/model/tests[0]/stat": 28.18468,
+   "/model/tests[0]/p": 0.005197946,
+   "/model/tests[0]/say": "Остатки связаны с прошлым, поэтому выбранные стандартные ошибки занижены или завышены. Возьмите ошибки Ньюи-Веста."
+  }
+ },
+ {
+  "id": "TC-351",
+  "baci": false,
+  "key": "1PY3dCoMwDIXfJddFtIzB-iriRaYRZXUdbf2j9N13KmNXIV_ynZNoI9Mo2mbZyaSsaHGDkLmGJfWbJtHAkcGD-FkCDpHDC_vovPQcIkjg5WOl_J7CPpBpdd08lK71vUNw72xhiRaJkxvgFqBohNJ20EvtxD3QWUK2qy1WR-XXJ6B9k4l-FUQdxchw_u34n5xFqL7lnL8",
+  "want": {
+   "/notes[0]/title": "Интервал выходит за возможные значения",
+   "/notes[0]/text": "Доля не бывает меньше 0 и больше 100 %, а модель об этом не знает. Числа за этими границами читайте как «около границы», а сам прогноз берите с осторожностью."
+  }
+ },
+ {
+  "id": "TC-351",
+  "baci": false,
+  "key": "1PY3RCoMwDEX_Jc9FtAxh_RXxIWiksrqOtnNK6b_vVsaeQk5y7s20k-kU7at8yOSiaPOzkLmGI_WbJtPMicGjhFUiDonjA_vig0wcE0jk7eWk_p7CIZIZdNvdlW51PyJ48q6yTJsk62e4FShaoAwj9FpreQI6a8h-taXmaHyygO5JJoW3IOqoRoHzb8e_9Q6h-lZK-QI",
+  "want": {
+   "/notes[1]/title": "Интервал выходит за возможные значения",
+   "/notes[1]/text": "Доля не бывает меньше 0 и больше 100 %, а модель об этом не знает. Числа за этими границами читайте как «около границы», а сам прогноз берите с осторожностью."
+  }
+ },
+ {
+  "id": "TC-352",
+  "baci": true,
+  "key": "1HY2xDsIwDET_5eYMIQIhsnVErEwghpBksAQJct2iquq_Y7NY5_P53YoZcefw7qUiglqhnKQzHKiYQaLyg7gi96kJUx0R77gMNzz0kFhaZQ2er4MGn4tK6ZJeuiw1sYWDD3tnwx64lynLnxGO_uS9YRpiODjMiSk1UYRxR2xqUf1q-bb9AA",
+  "want": {
+   "/say[0]": "В 2024 году на встречную торговлю пришлось 0 % оборота Казахстана с Италией: каждый товар шёл только в одну сторону."
+  }
+ },
+ {
+  "id": "TC-352",
+  "baci": true,
+  "key": "1HY69DsIwDITf5eYMIfwM2RALCwysiCEkEbJUEuS6RVWVd8dhse7s82evmOE3Bu-aMjyoJIpBKsOAUm-QqPzAr4h1KsKUR_g7jrcLHjoILCWzBk_nqwafi0qpEgY1Sw7cw866nemlL3BNU5Q_wx3s1tqOKfrD3mAOTKGIIl4DmnrKX73c2g8",
+  "want": {
+   "/say[0]": "В 2024 году на встречную торговлю пришлось 0 % оборота Армении с Китаем: каждый товар шёл только в одну сторону."
+  }
+ },
+ {
+  "id": "TC-359",
+  "baci": true,
+  "key": "1fU7LCsIwEPyXOSmE4OtUT1bBg48G7EXEQ1ojDbaNpPVF6Wd4URA_qZ_kVgVvsrAwMzszW-AIp82QmI2Cg62xySGWYDhqdYJTIIykzUnJZRArlAxZpFT-Vswhza1WGZwVFmOBNcNFSVvjTqvTZbR6xAWxCXc1WUBvKGlA6eGnbr7k45Hgs4kv-HBE_E6n9UkiQ2sIniJTV0c6o-av3f3ZF4ILT3Df86f_vfSFOu8t4epWPaonzbW6NwZ9t4myfAE",
+  "want": {
+   "/notes[0]/title": "Корреляция не считается",
+   "/notes[0]/text": "Общих периодов с данными у двух рядов два, а нужно хотя бы три: по двум точкам корреляция всегда равна 1 или −1 и ничего не значит. Возьмите больше лет."
+  }
+ },
+ {
+  "id": "TC-360",
+  "baci": true,
+  "key": "1q1YqU7Iy1FHKzU9JVbJSysxLyUxOLMkvUtJRykwBCqRWFFQC2QVKVtVKyfmleSVFmanFSlbRSn4BPkBxx9BgIOnu6acUq6NUmZpYBJIzMjAy0QERsbU6SmWZqeVAzbW1AA",
+  "want": {
+   "/say[1]": "У всех выбранных корзина не богаче, чем обычно у стран того же дохода. Ближе всех к обычному уровню Непал: EXPY на 2 % ниже. Дальше всех Гвинея: на 61 % ниже."
+  }
+ },
+ {
+  "id": "TC-366",
+  "baci": true,
+  "key": "1NY6xCsJAEET_ZeoUGlNdpzaCYpFSsThzWyzEO9m7RCTk350EbBbe7Ft2Joxw2wqvFAQOGoN2viRDBQ0MumSmYeU33EQeYjGVDHfH4dLiwYW3EsVoH09XikFyIZz3N8JXvC1yval3FUfDg15G6eEanloKQ1cWgfnTZ5ZYTYze1MeyVvi_nBmrfNhjnn8",
+  "want": {
+   "/say[0]": "Больше всего ввоз из Китая и вывоз в Казахстан выросли вместе у Беларуси: 31,7 млн $ в год, 21 % прибавок по товарам, вывоз которых в Казахстан вырос (весь вывоз в Казахстан при этом снизился на 11,6 млн $).",
+   "/columns/cols[1]/label": "Доля в прибавках вывоза в Казахстан"
+  }
+ },
+ {
+  "id": "TC-370",
+  "baci": true,
+  "key": "1HYy9CgIxEITfZeoQPBsxrY1CwNNCBLFYkoALXnKs8USOvLt7NgPf_M2Y4DqDocQEB86RA9UiMOCoxkBBisIINyOUd67C6QV3w27vcTf4JpKF16tuY1S26k0kTLnq3PfW9wd7vJy9vZ7QNOP0-X89SJbGk3NCaz8",
+  "want": {
+   "/notes[0]/text": "Сравнить этот год не с чем: за остальные выбранные годы чисел нет."
+  }
+ },
+ {
+  "id": "TC-370",
+  "baci": true,
+  "key": "1HY5NC8IwEET_y5xDaYsXc_MoFKwFRREPMV1paNNI-qWU_Hc3vc0MvLe7YobMBKyrCRJv5-3UKQgMDdEIueJHyg-QjzzN9iJP891TQLupH72huHN9dU63Ma8wNVsOzLemj9Eq7R0isfmLMinKY3K6VkVyO_O-NI7nS3VHYBF9P37jg8BsaIn3daM8P4LO9IQQ_g",
+  "want": {
+   "/notes[0]/text": "Сравнить этот год не с чем: за остальные выбранные годы чисел нет."
+  }
+ },
+ {
+  "id": "TC-371",
+  "baci": true,
+  "key": "1zVDLasMwEPyXPRuhuocS3YxM4hArEX40tCEHYaskoNiJLactwf_eXbeF5g96mV3NzqLZucEVxEMAp7a2IKbiIPip4ga18Qb5s2kmvjens7M0-LSm60HsQs5nQchDvg-gaofGd0dLPKgyxwWZLRHTVYSoXogpEup1klJfromPMsT4lXipqM-21JeLaSteIK4ShbiMSS9xdz_Sd45-Qi9kCO-AQrHnKGUqkwmTMdsWqHYNCN8NFhc-JjUJdcTWZc7mMpvfSb6nuWZ6o1mxKdK_U7zwDW_fYe0prMoNvbcdxWX9oa2RutDLmwEEZ48Y668E8_Dk-b96fZrdea3QKyV8Pdp39DuOXw",
+  "want": {
+   "/notes[1]/text": "Групп для ошибок: 12 в столбце 1 и 16 в столбце 2. Надёжно это работает примерно от 40 групп, при меньшем числе настоящая неопределённость больше показанной."
+  }
+ }
+]

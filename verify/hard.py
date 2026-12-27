@@ -6,18 +6,20 @@ from flows import sh
 
 
 def unseen(c, flow, year, goods=""):
-    """Партнёры, о торговле с которыми за год не сообщила ни одна сторона: код -> (ближайший известный год, доля в торговле того года)."""
+    """Партнёры, о торговле с которыми за год не сообщила ни одна сторона: код -> (общий для всех известный год, доля в торговле того года)."""
     me, other, table = ("i", "j", "b") if flow == "x" else ("j", "i", "bm")
     d = con.execute(f"select {other} p, t, sum(v) v from {table} where {me}={CODE[c]} {goods} group by all").df()
     v = d.pivot(index="p", columns="t", values="v").reindex(columns=list(core.SERIES[core._now])).fillna(0)
-    total, found = v.sum(), {}
+    share, close, hidden = v / v.sum(), sorted(v.columns, key=lambda y: (abs(y - year), y)), {}
     for q in v.index:
-        if q not in ISO or not silent(c, ISO[q], year):
-            continue
-        near = next((y for y in sorted(v.columns, key=lambda y: (abs(y - year), y)) if not silent(c, ISO[q], y)), None)
-        if near is not None and v.at[q, near] > 0:
-            found[q] = (near, v.at[q, near] / total[near])
-    return found
+        if q in ISO and silent(c, ISO[q], year):
+            near = next((y for y in close if not silent(c, ISO[q], y)), None)
+            if near is not None and v.at[q, near] > 0:
+                hidden[q] = share.at[q, near]
+    # Доли разных лет не складываются: для всех берётся один год, ближайший из тех, где видны все эти партнёры или почти все (99 % по их доле)
+    seen = {y: sum(s for q, s in hidden.items() if not silent(c, ISO[q], y)) for y in close}
+    base = next((y for y in close if seen[y] >= 0.99 * max(seen.values())), None)
+    return {q: (base, 0.0 if silent(c, ISO[q], base) else share.at[q, base]) for q in hidden}
 
 
 LOST = 0.2  # Больше этой части торговли не видно: сайт ответа за год не даёт
@@ -156,7 +158,7 @@ def go(id, p):
             e, i, s = th / rest.sum(), o.sum() / th, o.sum() / rest.sum()
             n = (o > 0).sum()
             r[c] = (
-                {"share": s[z] / s[a] - 1, "dext": e[z] / e[a] - 1, "dint": i[z] / i[a] - 1, "ext0": e[a], "ext1": e[z], "int0": i[a], "int1": i[z], "goods": n[z]}
+                {"share": s[z] / s[a] - 1, "dext": e[z] / e[a] - 1, "dint": i[z] / i[a] - 1, "ext0": e[a], "ext1": e[z], "int0": i[a], "int1": i[z], "goods0": n[a], "goods": n[z]}
                 if v == "growth"
                 else {"ext": e, "int": i}[v]
             )

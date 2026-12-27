@@ -405,7 +405,7 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
             <List
               label="Стандартные ошибки"
               value={col.se === 'cluster' ? `cluster:${(col.cluster ?? usualCluster(data, model.sample.years)).join('+')}` : col.se}
-              options={(check ? (['hac', 'classic'] as SeKind[]) : errorsFor(col, data)).flatMap((id) =>
+              options={errorsFor(col, data).flatMap((id) =>
                 id === 'cluster'
                   ? CLUSTERS[data].filter((c) => many || !c.includes('ij')).map((c) => ({ id: `cluster:${c.join('+')}`, label: `Группы: ${c.map((x) => FE_NAME[data][x]).join(' и ')}`, what: SE_WHAT.cluster }))
                   : [{ id: id as string, label: big(errorName(col.method, id)), what: SE_WHAT[id] }],

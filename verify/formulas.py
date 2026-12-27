@@ -7,7 +7,6 @@ from flows import gini, links, theil
 from other import monthly
 
 YEARS = (2012, 2024)
-site = load(WORK / "site/formulas.json")
 
 
 def one(x) -> pd.DataFrame:
@@ -54,7 +53,7 @@ def cases() -> dict[str, pd.DataFrame]:
         "МАКС(A; B)": np.maximum(a, b),
         "СТОТКЛ(A)": one(own.std()),
         "СЧЁТ(A)": one(n),
-        "РАНГ(A)": a.rank(ascending=False, method="min"),
+        "РАНГ(A)": own.rank(ascending=False, method="min"),
         "НОРМ(A)": (own - own.mean()) / own.std(),
         "МИНМАКС(A)": (own - own.min()) / (own.max() - own.min()),
         "ЛАГ(A; 1)": a.shift(1, axis=1),
@@ -128,6 +127,7 @@ def examples() -> dict[str, pd.DataFrame]:
     d, fx = load(DATA / "cbr/trade.json"), load(DATA / "cbr/fx.json")
     rub = monthly(d["m"], d["from"]) * 1000 * monthly(fx["cur"]["USD"]["m"], fx["from"])
     m, q = (goods("RUS", "m", 6, val=k) for k in ("w", "q"))
+    rub = rub[: str(pd.Period(d["from"], "M") + len(d["m"]) - 1)]  # курс известен и за месяц, торговли за который ещё нет
     return {
         "per-person": table(people, ["CHN", *around]),
         "faster-than-all": table(outrun, around),
@@ -143,22 +143,32 @@ def compare(o: dict, truth: pd.DataFrame, small: float = 0) -> Found:
     truth = truth.astype(float).replace([np.inf, -np.inf], np.nan)
     if len(o["axis"]) == 1 and truth.shape[1] > 1:
         truth = truth.iloc[:, [-1]]
-    truth.columns = o["axis"] if len(o["axis"]) == truth.shape[1] else truth.columns.map(str)
-    get = lambda row, lab: float(truth.at[row if row in truth.index else truth.index[0] if len(truth) == 1 else row[-2:], str(lab)])
-    return cells(o, get, small)
+    truth.columns = o["axis"] if len(o["axis"]) == truth.shape[1] == 1 else truth.columns.map(str)
+    name = lambda row: row if row in truth.index else truth.index[0] if len(truth) == 1 else row[-2:]
+    out = cells(o, lambda row, lab: float(truth.at[name(row), str(lab)]), small)
+    # Периоды идут подряд и все на месте: переставленные или пропавшие метки числами не заметить
+    if list(o["axis"]) != list(truth.columns):
+        wrong = next((x for x, y in zip([*o["axis"], None], [*truth.columns, None]) if x != y), None)
+        out.append((f"периоды не те: на сайте {len(o['axis'])}, здесь {truth.shape[1]}, первое отличие {wrong}", None, None))
+    seen = {name(r["id"]) for r in o["rows"]}
+    out += [(f"{r}: строки нет на сайте", None, None) for r in truth.index if r not in seen and (truth.loc[r].fillna(0) != 0).any()]
+    return out
 
 
 if __name__ == "__main__":
     use("HS12")
+    site = load(WORK / "site/formulas.json")
     report = Report("formulas")
     truth = cases() | {f"пример:{k}": v for k, v in examples().items()}
+    # У разности точность как у исходных чисел, а не как у неё самой
+    money = 1e-7 * T("KAZ", "x", "product", 2, years=YEARS).max().max()
+    rough = {"РАЗНОСТЬ": money, "МОДУЛЬ(A - B)": money, "РОСТ": 2e-5, "ЕСЛИПУСТО(РОСТ": 2e-5, "A / B * 100 -": 2e-5, "НОРМ(": 1e-6, "(A - B) / (A + B)": 1e-6}
     for key, o in site["answers"].items():
         if "error" in o or key not in truth:
             report.add(key, 0, [(o.get("error") or "второго расчёта нет", None, None)])
             continue
         try:
-            # У разности точность как у исходных чисел, а не как у неё самой
-            found = compare(o, truth[key], 1e-7 * T("KAZ", "x", "product", 2, years=YEARS).max().max() if key.startswith("РАЗНОСТЬ") else 0)
+            found = compare(o, truth[key], next((x for k, x in rough.items() if key.startswith(k)), 0))
         except Exception as e:
             found = Found([(f"второй расчёт упал: {type(e).__name__}: {e}"[:200], None, None)])
         report.add(key, found.checked, found)

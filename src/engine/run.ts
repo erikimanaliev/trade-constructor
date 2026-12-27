@@ -5,7 +5,7 @@ import { readMacroIndex } from './data/macro';
 import { LoadError, NotAvailable, type Store } from './data/store';
 import { capital, count, fmt, NBSP } from './format';
 import type { Node } from './lang';
-import { explain, symbolic, type Explained } from './lang/explain';
+import { explain, lagSize, symbolic, type Explained } from './lang/explain';
 import { runModel } from './model';
 import { EMPTY, offerOnce, sheetNotes } from './notes';
 import type { ColumnsResult, Method, Note, Outcome, StepInfo, TableResult } from './outcome';
@@ -130,14 +130,22 @@ const span = ([a, b]: [number, number]) => (a === b ? String(a) : `${a}–${b}`)
 const BACKWARD = new Set(['ЛАГ', 'РАЗНОСТЬ', 'РОСТ', 'СКОЛЬЗ', 'CAGR', 'ФИШЕР', 'ЛАСПЕЙРЕС', 'ПААШЕ', 'СОПОСТ', 'ФИЗОБЪЁМ']);
 /** Сами данные есть, а ответа нет, потому что ряд короче отрезка, на который смотрит назад «РОСТ» или «ЛАГ» */
 function startsLate(run: SheetRun): boolean {
-  let back = false;
+  const back: Extract<Node, { t: 'call' }>[] = [];
   const walk = (x: Node): void => {
-    if (x.t === 'call') (back ||= BACKWARD.has(x.f)), x.args.forEach(walk);
+    if (x.t === 'call') (BACKWARD.has(x.f) && back.push(x), x.args.forEach(walk));
     else if (x.t === 'bin') (walk(x.a), walk(x.b));
     else if (x.t === 'neg' || x.t === 'pct') walk(x.a);
   };
   [run.root, ...Object.values(run.calc)].forEach(walk);
-  return back && run.runs.some((r) => Object.values(r.env).some((v) => v.y.some(Number.isFinite)));
+  if (!run.runs.some((r) => Object.values(r.env).some((v) => v.y.some(Number.isFinite)))) return false;
+  // Если пара периодов для сравнения нашлась, ответа нет по другой причине: например, база ноль или ряд постоянный
+  return back.some((n) => run.runs.every((r) => {
+    const v = r.memo.get(n.args[0]);
+    if (!v) return true;
+    const k = n.f === 'СКОЛЬЗ' ? (r.memo.get(n.args[1])?.y[0] ?? 1) - 1 : ['ЛАГ', 'РАЗНОСТЬ', 'РОСТ'].includes(n.f) ? lagSize(n, v, r.memo) : 1;
+    const w = width(v);
+    return !v.y.some((x, i) => i % w >= k && Number.isFinite(x) && Number.isFinite(v.y[i - k]));
+  }));
 }
 
 async function fromSheet(store: Store, sheet: Sheet, about: { title: string; auto: string; ind?: Indicator; p?: Params }, progress?: Progress): Promise<Done> {

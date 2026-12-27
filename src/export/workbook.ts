@@ -4,11 +4,12 @@ import { date as day, fmt, period, plural } from '@/engine/format';
 import { toPlain } from '@/engine/formula';
 import { normalizeId, print, refs, type Node } from '@/engine/lang';
 import { excelFormula, excelPriceSums, HOLE, type ExcelContext, type PriceSheet, type Sheets } from '@/engine/lang/excel';
-import { CUT, priceSums } from '@/engine/lang/functions';
+import { CUT, priced, priceSums } from '@/engine/lang/functions';
 import type { ColumnsResult, Outcome, TableResult } from '@/engine/outcome';
-import type { Recipe, View } from '@/engine/recipe';
+import type { Recipe } from '@/engine/recipe';
 import type { CountryRun, SheetRun } from '@/engine/sheetrun';
 import { scaleOf, type Unit } from '@/engine/unit';
+import { wishOf } from '@/pages/build/wish';
 import { barsOf, choose, kindOf, restOf } from '@/ui/view';
 import { gost } from './bib';
 import { CODE, EMPTY, HEAD, HEAD_R, HEAD_W, LEVEL, LINK, look, MONO, numberFormat, Pen, SUB, TEXT, TITLE, type Look } from './cells';
@@ -283,7 +284,9 @@ function priceBlock(pen: Pen, r: CountryRun, ctx: ExcelContext, x: Node, a: stri
     ['Доля сопоставимых товаров', 'в стоимости периода', []],
   ];
   const known = priceSums(v, q, cut);
-  let index = 100;
+  // Если за первый период нет ни одной поставки с ценой, приравнивать к 100 нечего
+  const own = priced(v, q);
+  let index = own.items.some((_, i) => own.y[i * width(own)] > 0) ? 100 : NaN;
   labels.forEach((l, t) => {
     const c = column(3 + t);
     // «н/д» в столбце сломало бы перемножение: тогда текст в формуле заменяется нулём, а она становится формулой массива
@@ -291,7 +294,7 @@ function priceBlock(pen: Pen, r: CountryRun, ctx: ExcelContext, x: Node, a: stri
     const money = (y: number, f: string): Cell => ({ v: y, f, ...(holes ? { array: true } : {}), s: big });
     const cell = (y: number, f: string, s: Cell['s']): Cell => ({ v: Number.isFinite(y) ? y : HOLE, f: `IFERROR(${f},"${HOLE}")`, s });
     if (!t) {
-      rows.forEach(([name, , list]) => list.push(name.startsWith('Индекс,') ? { v: 100, s: look('#,##0.0').live } : { v: null }));
+      rows.forEach(([name, , list]) => list.push(name.startsWith('Индекс,') ? { v: Number.isNaN(index) ? HOLE : index, s: look('#,##0.0').live } : { v: null }));
       return;
     }
     const y = known[t];
@@ -369,9 +372,10 @@ export const axis = (max: number, share: boolean) => (share ? (max >= 0.1 ? '0%'
 const biggest = (v: number[]) => v.reduce((m, x) => (Number.isFinite(x) ? Math.max(m, Math.abs(x)) : m), 0);
 
 /** Небольшая таблица из строк, которые видны на странице, и обычный график Excel по ней. */
-function tableChart(o: Outcome, t: TableResult, view: View, used: Set<string>, a: Answer): Sheet {
+function tableChart(o: Outcome, t: TableResult, recipe: Recipe, used: Set<string>, a: Answer): Sheet {
+  const { view } = recipe;
   const w = t.axis.labels.length;
-  const wish = kindOf(o, view);
+  const wish = kindOf(o, view, wishOf(recipe));
   const kind = w < 2 || wish === 'bar' ? 'bar' : wish === 'area' || wish === 'share' || wish === 'heat' ? wish : 'line';
   const flat = kind === 'bar';
   const chosen = choose(t, view, kind);
@@ -383,7 +387,10 @@ function tableChart(o: Outcome, t: TableResult, view: View, used: Set<string>, a
   const max = biggest(seen) / scale.div;
   const style = look(share ? numberFormat(t.unit, seen) : max >= 1000 ? '#,##0' : max >= 10 ? '#,##0.0' : numberFormat({ k: 'num' }, [max]));
   s.set(1, 1, { v: o.title, s: TITLE });
-  s.set(2, 1, { v: [scale.label, flat && period(t.axis.labels[chosen.at])].filter(Boolean).join(', '), s: SUB });
+  // Как на странице: на логарифмической шкале остаются только числа больше нуля
+  const log = !!view.log && kind === 'line' && seen.some((v) => v > 0);
+  const lost = log && seen.some((v) => v <= 0);
+  s.set(2, 1, { v: [scale.label, flat && period(t.axis.labels[chosen.at]), lost && 'шкала логарифмическая: числа не больше нуля на ней не показать, они есть на листе «Результат»'].filter(Boolean).join(', '), s: SUB });
 
   const head = 4 + CHART_ROWS + 1;
   const pen = new Pen(s);
@@ -392,7 +399,7 @@ function tableChart(o: Outcome, t: TableResult, view: View, used: Set<string>, a
   const from = (i: number, c: number) => `${quoteSheet(a.sheet.name)}!${addr(a.row + i, a.col + c)}`;
   const over = scale.div === 1 ? '' : `/${scale.div}`;
   for (const i of chosen.rows)
-    pen.line({ v: t.rows[i].label }, ...periods.map((c): Cell => (Number.isNaN(t.y[i * w + c]) ? { v: null, s: EMPTY } : { v: t.y[i * w + c] / scale.div, f: from(i, c) + over, s: style.live })));
+    pen.line({ v: t.rows[i].label }, ...periods.map((c): Cell => (Number.isNaN(t.y[i * w + c]) || (log && !(t.y[i * w + c] > 0)) ? { v: null, s: EMPTY } : { v: t.y[i * w + c] / scale.div, f: from(i, c) + over, s: style.live })));
   const first = head + 1;
   const last = pen.row;
   const colours = chosen.rows.map((_, i) => ({ color: SERIES[i % SERIES.length], dash: i >= SERIES.length }));
@@ -420,7 +427,7 @@ function tableChart(o: Outcome, t: TableResult, view: View, used: Set<string>, a
         ...c,
       }));
   if (series.length && last >= first)
-    s.charts.push({ kind: kind === 'heat' ? 'line' : kind, title: o.title, at, series, yTitle: kind === 'share' ? undefined : scale.label, yFormat: axis(max, share), ...(w > 24 && t.axis.kind === 'month' ? { skip: 12 } : {}), log: !!view.log && kind === 'line' && seen.every((v) => !(v <= 0)) });
+    s.charts.push({ kind: kind === 'heat' ? 'line' : kind, title: o.title, at, series, yTitle: kind === 'share' ? undefined : scale.label, yFormat: axis(max, share), ...(w > 24 && t.axis.kind === 'month' ? { skip: 12 } : {}), log });
   Object.assign(s.opt, { texts: `${addr(head, 2)}:${addr(head, 1 + periods.length)}`, ...(kind === 'heat' ? { heat: `${addr(first, 2)}:${addr(last, 1 + periods.length)}` } : {}) });
   return s;
 }
@@ -507,7 +514,7 @@ export function sheetBook(o: Outcome, run: SheetRun, recipe: Recipe, meta: Expor
     (i, c, v) => put[whose[i]](t.rows[i].item ?? 'total', c, v),
     data ? undefined : 'Числа записаны без формул: данные не поместились в книгу.',
   );
-  const chart = tableChart(o, t, recipe.view, used, a);
+  const chart = tableChart(o, t, recipe, used, a);
   const about = new Sheet(ABOUT);
   const rest = [a.sheet, chart, ...(data?.sheets ?? []), ...gapsSheet(paper, used)];
   aboutSheet(about, o, paper, meta, rest, data?.names ?? new Map(), data ? {} : { notes: ['Данные не поместились в книгу: их слишком много, Excel открывал бы файл слишком долго. На листе «Результат» стоят готовые числа. Чтобы получить формулы, возьмите меньше стран или лет либо укрупните товары.'] });
@@ -520,7 +527,7 @@ export function tableBook(o: Outcome, recipe: Recipe, meta: ExportMeta): Book {
   const t = o.table!;
   const style = { num: numberFormat(t.unit, t.y) };
   const a = answerSheet(o, t, used, [DIM[t.dim], 'Код'], (i) => [t.rows[i].label, codeText(t.rows[i].item ?? t.rows[i].id)], (_, __, v) => (Number.isNaN(v) ? { v: null, s: EMPTY } : { v, s: style }), OWN);
-  return finish(o, recipe, meta, [a.sheet, tableChart(o, t, recipe.view, used, a)], a.fixed);
+  return finish(o, recipe, meta, [a.sheet, tableChart(o, t, recipe, used, a)], a.fixed);
 }
 
 const OWN = 'Показатель считает отдельный алгоритм, поэтому здесь готовые числа без формул.';
@@ -538,7 +545,7 @@ export function columnsBook(o: Outcome, recipe: Recipe, meta: ExportMeta): Book 
   const used = new Set<string>();
   const c = o.columns!;
   const answer = columnsSheet(o.title, c, ANSWER, used);
-  return finish(o, recipe, meta, [answer, columnsChart(o, c, recipe.view, used)], c.y.reduce((s, v) => s + (Number.isNaN(v) ? 0 : 1), 0));
+  return finish(o, recipe, meta, [answer, columnsChart(o, c, recipe, used)], c.y.reduce((s, v) => s + (Number.isNaN(v) ? 0 : 1), 0));
 }
 
 /** Таблица «строки × показатели». Под названием столбца стоит единица, данные идут с седьмой строки. */
@@ -569,13 +576,14 @@ export function columnsSheet(title: string, c: ColumnsResult, name: string, used
 }
 
 /** Точки или столбцы по срезу: график берёт числа прямо с листа «Результат». */
-function columnsChart(o: Outcome, c: ColumnsResult, view: View, used: Set<string>): Sheet {
+function columnsChart(o: Outcome, c: ColumnsResult, recipe: Recipe, used: Set<string>): Sheet {
+  const { view } = recipe;
   const s = newSheet('График', used, { widths: [44, 14] });
   s.set(1, 1, { v: o.title, s: TITLE });
   const w = c.cols.length;
   const j = (id: string) => c.cols.findIndex((x) => x.id === id);
   const name = (k: number, scale: string) => [c.cols[k].label, scale].filter(Boolean).join(', ');
-  if (kindOf(o, view) === 'scatter' && c.scatter) {
+  if (kindOf(o, view, wishOf(recipe)) === 'scatter' && c.scatter) {
     const [x, y, z] = [c.scatter.x, c.scatter.y, c.scatter.size].map((id) => (id ? j(id) : -1));
     const at = (i: number, k: number) => c.y[i * w + k];
     const ok = c.rows.map((_, i) => i).filter((i) => [x, y].every((k) => Number.isFinite(at(i, k)) && (!view.log || at(i, k) > 0)) && (z < 0 || Number.isFinite(at(i, z))));

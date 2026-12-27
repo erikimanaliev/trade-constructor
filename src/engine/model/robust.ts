@@ -80,8 +80,6 @@ export function hinge(f: Frame, m: Fitted, x: Coef): Hinge | null {
   for (let r = 0; r < n; r++) {
     const s = (w ? w[r] : 1) * own[r] * own[r];
     all += s;
-    // у месячных рядов событие одно на весь ряд, затронутых и остальных нет
-    if (event && f.treated && !f.treated[row(r)]) continue;
     const g = part.get(unit(r)) ?? { a: 0, s: 0, h: f.kind === 'series' ? lever(r) : 0, row: row(r) };
     g.a += own[r] * out.resid[r];
     g.s += s;
@@ -95,7 +93,9 @@ export function hinge(f: Frame, m: Fitted, x: Coef): Hinge | null {
   if (part.size < 3) return null;
   // формула не знает, как сдвинутся эффекты, поэтому проверяем и того, у кого самый большой вес, а где пересчёт быстрый, трёх первых
   const list = [...part];
-  const best = (size: (g: { a: number; s: number; h: number }) => number, k = 1) => [...list].sort((a, b) => size(b[1]) - size(a[1])).slice(0, k);
+  // Эффект события могут держать и затронутые, и те, с кем их сравнивают: проверяем обе группы
+  const hit = event && f.treated && f.kind !== 'series' ? list.filter(([, g]) => f.treated![g.row]) : list;
+  const best = (size: (g: { a: number; s: number; h: number }) => number, k = 1, from = list) => [...from].sort((a, b) => size(b[1]) - size(a[1])).slice(0, k);
   const start = w && new Float64Array(d.y.length).fill(1);
   if (start) used.forEach((r, q) => (start[r] = w[q]));
   const series = f.kind === 'series';
@@ -135,7 +135,7 @@ export function hinge(f: Frame, m: Fitted, x: Coef): Hinge | null {
     };
   };
   const moved = (h: Hinge) => Math.abs(h.cut.beta - h.full.beta);
-  return (sure && !series ? list : [...new Set([...best(shift, f.kind === 'pairs' ? 1 : 3), ...best((g) => g.s)])])
+  return (sure && !series ? list : [...new Set([...best(shift, f.kind === 'pairs' ? 1 : 3), ...best((g) => g.s, 1, hit), ...(hit.length < list.length ? best(shift, 1, hit) : [])])])
     .map(without)
     .filter((h) => h !== null)
     .reduce<Hinge | null>((a, b) => (!a || moved(b) > moved(a) ? b : a), null);

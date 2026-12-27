@@ -37,6 +37,18 @@ class Gate(unittest.TestCase):
         doc = brent.build(table(self.monthly), table(self.daily), self.old)
         self.assertEqual((doc["from"], doc["to"], len(doc["v"])), ("1990-01", "1991-12", 24))
 
+    def test_month_not_over(self):
+        # За последний месяц одна котировка: такое среднее ничего не подтверждает, месяц ждёт следующего раза
+        self.daily = [(d, v) for d, v in self.daily if d < "1991-12-03"]
+        self.monthly[-1] = (self.monthly[-1][0], self.daily[-1][1])
+        self.assertEqual(brent.build(table(self.monthly), table(self.daily), self.old)["to"], "1991-11")
+
+    def test_known_month_changed(self):
+        # Уже показанный месяц изменился, а дневных цен за него почти нет
+        self.daily = [(d, v) for d, v in self.daily if not "1991-10-02" <= d <= "1991-10-31"]
+        self.monthly[-3] = (self.monthly[-3][0], self.daily[[d for d, _ in self.daily].index("1991-10-01")][1])
+        self.stops("за 1991-10 в дневном файле только 1 цен")
+
     def test_empty(self):
         self.monthly = []
         self.stops("файл пустой")

@@ -45,6 +45,7 @@ async function pairs(store: Store, p: Params): Promise<Special> {
   const at = new Map(list.map((iso, k) => [BY_ISO.get(iso)!.c, k]));
   const all: number[] = [...new Set(Array.from(d.y))];
   const labels = all.filter((y) => y >= p.years[0] && y <= p.years[1]).sort();
+  if (!labels.length) throw new NotAvailable('За эти годы пошлин нет: набор выходит раз в три года.', 'Выберите отрезок, куда попадает 2010, 2013, 2016 или 2019 год.');
   const y = new Float64Array(list.length * labels.length).fill(NaN);
   let records = 0;
   for (let k = 0; k < d.t.length; k++) {
@@ -54,12 +55,11 @@ async function pairs(store: Store, p: Params): Promise<Special> {
     y[row * labels.length + t] = d.t[k];
     records++;
   }
-  if (labels.length && !records) throw new NotAvailable(`На сайте нет пошлин между этими странами за выбранные годы: ${and([from.i, ...list].map((c) => countryLabel(c)))}. Их нет у CEPII или мы убрали их из-за ошибок в источнике.`, 'Выберите другого поставщика или другие страны.');
+  if (!records) throw new NotAvailable(`На сайте нет пошлин между этими странами за выбранные годы: ${and([from.i, ...list].map((c) => countryLabel(c)))}. Их нет у CEPII или мы убрали их из-за ошибок в источнике.`, 'Выберите другого поставщика или другие страны.');
   const known = (row: number) => labels.filter((_, t) => Number.isFinite(y[row * labels.length + t]));
-  const none = labels.length ? list.filter((_, k) => !known(k).length) : [];
+  const none = list.filter((_, k) => !known(k).length);
   const holes = list.flatMap((iso, k) => (known(k).length && known(k).length < labels.length ? [`${countryLabel(iso)} за ${yearList(labels.filter((q) => !known(k).includes(q)))}`] : []));
   const notes: Note[] = [];
-  if (!labels.length) notes.push({ level: 'warn', title: 'За эти годы пошлин нет', text: 'Набор выходит раз в три года. Выберите отрезок, куда попадает 2010, 2013, 2016 или 2019 год.' });
   if (none.length) notes.push({ level: 'info', title: 'Не по всем странам есть данные', text: `За выбранные годы здесь нет пошлин, которые берут эти страны: ${and(none.map((c) => countryLabel(c)))}. Их нет у CEPII или мы убрали их из-за ошибок в источнике.` });
   if (holes.length) notes.push({ level: 'info', title: 'Часть лет убрана', text: `${holes.join('; ')}: в источнике ошибка или старые ставки, поэтому здесь пропуск.` });
   return { table: { axis: { kind: 'year', labels: labels.map(String) }, dim: 'country', rows: list.map((iso): Row => ({ id: iso, label: countryLabel(iso), country: iso })), y, unit: { k: 'percent' } }, notes, records };

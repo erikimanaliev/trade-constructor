@@ -70,24 +70,23 @@ function scope(o: Outcome, run?: SheetRun): string {
 
 /**
  * За какие годы свёрнут ответ, у которого своей оси времени нет: «СУММА_ЗА(A)» это одно число, и без периода его не прочитать.
- * Если границы заданы в самой формуле, берём их, иначе весь отрезок данных.
+ * Граница, заданная в самой формуле («2021» или «2021-04»), берётся из неё, вместо пропущенной стоит край данных.
  */
 export function inputPeriod(run: SheetRun): string {
   const bounds: string[] = [];
-  let open = false;
+  const all = Object.values(run.runs[0]?.env ?? {}).flatMap((v) => v.axis.labels.filter(Boolean)).sort();
+  const edge = (a: Node | undefined, whole: string | undefined) => (a?.t === 'num' ? String(a.v) : a?.t === 'str' ? a.v : whole);
   const walk = (x: Node): void => {
     if (x.t === 'call') {
       if (x.f.endsWith('_ЗА')) {
-        const own = x.args.slice(1).flatMap((a) => (a.t === 'num' ? [String(a.v)] : []));
-        if (own.length === 2) bounds.push(...own);
-        else open = true;
+        bounds.push(...[edge(x.args[1], all[0]), edge(x.args[2], all.at(-1))].flatMap((b) => (b ? [b] : [])));
       }
       x.args.forEach(walk);
     } else if (x.t === 'bin') (walk(x.a), walk(x.b));
     else if (x.t === 'neg' || x.t === 'pct') walk(x.a);
   };
   [run.root, ...Object.values(run.calc)].forEach(walk);
-  if (open || !bounds.length) for (const v of Object.values(run.runs[0]?.env ?? {})) bounds.push(...v.axis.labels.filter(Boolean));
+  if (!bounds.length) bounds.push(...all);
   if (!bounds.length) return '';
   const list = bounds.sort();
   const [a, b] = [period(list[0]), period(list[list.length - 1])];

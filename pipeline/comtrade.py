@@ -104,7 +104,10 @@ class Table:
         if value is not None:
             # До доллара: округление до тысячи превращало мелкую поставку в ноль, а рост с 0,4 до 3 тыс. $ в «нет сравнения»
             v = round(value / 1000, 3)
-            self.cells.setdefault(key, {})[period] = int(v) if v.is_integer() else v
+            cell = self.cells.setdefault(key, {})
+            # Две разные суммы под одним ключом: какая верна, неизвестно, а раньше молча оставалась последняя
+            ensure(cell.get(period, v) == v, f"Comtrade: {'/'.join(key)}, {period}: в ответе две разные суммы, {cell.get(period)} и {v} тыс. $")
+            cell[period] = int(v) if v.is_integer() else v
 
     def get(self, period: str, *key: str) -> float | None:
         return self.cells.get(key, {}).get(period)

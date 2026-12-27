@@ -147,7 +147,8 @@ export async function runSheet(store: Store, sheet: Sheet, progress?: (text: str
   progress?.('Считаю');
   const runs: CountryRun[] = [];
   const gaps = new Map<string, Gap>();
-  let records = 0;
+  // Стоимость и вес одной и той же торговли лежат в одних записях: такие блоки считаем один раз
+  const records = new Map<string, number>();
   let counted = true;
   const seen = new Set<Grid>();
   let since = Date.now();
@@ -158,7 +159,9 @@ export async function runSheet(store: Store, sheet: Sheet, progress?: (text: str
       env[normalizeId(b.id)] = g;
       if (seen.has(g)) return;
       seen.add(g);
-      records += g.rows;
+      const { id, ...what } = { ...b, weight: undefined, weighed: undefined };
+      const key = `${usesThis(b) ? me : ''}|${JSON.stringify(what)}`;
+      records.set(key, Math.max(records.get(key) ?? 0, g.rows));
       if (g.counted === false) counted = false;
       for (const x of g.gaps) addGap(gaps, wanted.length > 1 && usesThis(b) ? { ...x, who: x.who ?? me } : x);
     });
@@ -180,7 +183,7 @@ export async function runSheet(store: Store, sheet: Sheet, progress?: (text: str
     table: assemble(runs, wanted.length > 1, sheet),
     gaps: [...gaps.values()],
     // Ноль значит «неизвестно»: часть чисел взята из готовых сумм
-    records: counted ? records : 0,
+    records: counted ? [...records.values()].reduce((s, n) => s + n, 0) : 0,
     sources: [...new Set(plan.data.map(sourceOf))],
     ...(skipped.length ? { skipped } : {}),
   };

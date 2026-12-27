@@ -128,6 +128,11 @@ export function ColumnsTable({ t }: { t: ColumnsResult }) {
                   </button>
                 </th>
               ))}
+              {t.texts?.map((x) => (
+                <th key={x.id} scope="col" className="words">
+                  {x.label}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
@@ -140,6 +145,11 @@ export function ColumnsTable({ t }: { t: ColumnsResult }) {
                   const v = t.y[i * n + k];
                   return <td key={c.id}>{Number.isFinite(v) ? show(v, c.unit, scales[k]) : <span className="none">–</span>}</td>;
                 })}
+                {t.texts?.map((x) => (
+                  <td key={x.id} className="words">
+                    {x.v[i]}
+                  </td>
+                ))}
               </tr>
             ))}
           </tbody>

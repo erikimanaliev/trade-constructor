@@ -1,5 +1,5 @@
 import { alive, width, type Val } from '../data/grid';
-import { bare, combine, MIXED, NUM, type Unit } from '../unit';
+import { bare, combine, comparable, MIXED, NUM, type Unit } from '../unit';
 import { FormulaError } from './error';
 import { along, branch, collapse, joinAxis, map, NO_ITEMS_HINT, overTime, present, single, zip } from './ops';
 
@@ -72,7 +72,10 @@ const between = (v: Val, a: Arg | undefined, b: Arg | undefined, f: string, seve
 
 const sum = (x: number[]) => x.reduce((s, v) => s + v, 0);
 const mean = (x: number[]) => sum(x) / x.length;
+/** Все числа одинаковы с точностью до ошибки вычислений: разброса нет, а среднее могло сдвинуться на последний знак */
+const flat = (x: number[]) => Math.max(...x) - Math.min(...x) <= 1e-12 * Math.max(...x.map(Math.abs));
 const std = (x: number[]) => {
+  if (x.length > 1 && flat(x)) return 0;
   const m = mean(x);
   return Math.sqrt(sum(x.map((v) => (v - m) ** 2)) / (x.length - 1));
 };
@@ -125,7 +128,7 @@ export interface PriceSums {
 }
 
 /** Стоимость за те периоды, которые есть и у стоимости, и у веса. */
-const priced = (v: Val, q: Val): Val => zip([v, q], (a) => a, v.unit);
+export const priced = (v: Val, q: Val): Val => zip([v, q], (a) => a, v.unit);
 
 /** Суммы по товарам, которые есть в периоде и в прошлом: из них собирается звено индекса. Первый период пустой. */
 export function priceSums(v: Val, q: Val, cut: number): PriceSums[] {
@@ -213,13 +216,15 @@ const math = (name: string, f: (x: number) => number, unit: Unit | 'same') => (a
 };
 
 /** Как свернуть месяцы в год: слово из второго аргумента ПОГОДАМ. */
-export const yearHow = (word: string): 'sum' | 'mean' | null => (/^(сум|sum)/i.test(word) ? 'sum' : /^(ср|mean|average)/i.test(word) ? 'mean' : null);
+export const yearHow = (word: string): 'sum' | 'mean' | null => (/^\s*(сумм?а?|sum|total)\.?\s*$/i.test(word) ? 'sum' : /^\s*(ср|сред|средн|среднее|срзнач|mean|avg|average)\.?\s*$/i.test(word) ? 'mean' : null);
 
 export const FUNCTIONS: Fn[] = [
   { name: 'СУММА', alias: ['SUM'], group: 'rows', sign: 'СУММА(A)', what: 'Складывает строки: всех партнёров или все товары. Несколько блоков складывает поэлементно.', min: 1, max: 9, run: pooled('СУММА', sum, tally) },
   { name: 'ДОЛЯ', alias: ['SHARE'], group: 'rows', sign: 'ДОЛЯ(A; [B])', what: 'Доля каждой строки в сумме строк. Со вторым блоком: доля A в B. Если среди строк есть отрицательные, доли бывают меньше нуля и больше 100 %.', min: 1, max: 2, run: (a) => {
     const v = table(a[0], 'ДОЛЯ');
-    return zip([v, a[1] === undefined ? collapse(rows(v, 'ДОЛЯ'), tally(sum), v.unit, true) : table(a[1], 'ДОЛЯ')], (x, y) => (y === 0 ? NaN : x / y), { k: 'share' });
+    const of = a[1] === undefined ? null : table(a[1], 'ДОЛЯ');
+    if (of && !comparable(v.unit, of.unit)) return fail('ДОЛЯ: у двух блоков разные единицы, поэтому один не может быть долей другого. Чтобы просто поделить, напишите A / B');
+    return zip([v, a[1] === undefined ? collapse(rows(v, 'ДОЛЯ'), tally(sum), v.unit, true) : of!], (x, y) => (y === 0 ? NaN : x / y), of && of.dim !== 'total' && v.dim !== 'total' ? { k: 'share', apart: true } : { k: 'share' });
   } },
   { name: 'СРЕДНЕЕ', alias: ['AVERAGE', 'СРЗНАЧ', 'MEAN'], group: 'rows', sign: 'СРЕДНЕЕ(A)', what: 'Среднее по строкам, где в этом году есть торговля. Для нескольких блоков среднее между ними.', min: 1, max: 9, run: pooled('СРЕДНЕЕ', mean) },
   { name: 'МЕДИАНА', alias: ['MEDIAN'], group: 'rows', sign: 'МЕДИАНА(A)', what: 'Середина ряда: половина строк больше, половина меньше. Строки без торговли в этом году не считаются.', min: 1, max: 9, run: pooled('МЕДИАНА', median) },
@@ -239,7 +244,7 @@ export const FUNCTIONS: Fn[] = [
         return Number.isNaN(x) ? NaN : lo + 1;
       };
     });
-    return { ...v, unit: { k: 'count' }, y: v.y.map((x, k) => above[k % w](x)), rest: v.rest.map((x, t) => above[t](x)), on: Uint8Array.from(v.y, (_, k) => +alive(v, k)) };
+    return { ...v, unit: { k: 'count' }, y: v.y.map((x, k) => (alive(v, k) ? above[k % w](x) : NaN)), rest: v.rest.map(() => NaN), on: Uint8Array.from(v.y, (_, k) => +alive(v, k)) };
   } },
   { name: 'НОРМ', alias: ['ZSCORE', 'ZОЦЕНКА'], group: 'rows', sign: 'НОРМ(A)', what: 'Сколько стандартных отклонений от среднего по строкам. Удобно складывать разные показатели в один индекс.', min: 1, max: 1, run: (a) => {
     const v = rows(a[0], 'НОРМ');
@@ -316,6 +321,7 @@ export const FUNCTIONS: Fn[] = [
       const p = present(r);
       const q = present(i < 0 ? Y.rest : Y.y.subarray(i * w, (i + 1) * w));
       if (p.length < 3) return NaN;
+      if (flat(p) || flat(q)) return NaN;
       const [mp, mq] = [mean(p), mean(q)];
       return sum(p.map((v, n) => (v - mp) * (q[n] - mq))) / Math.sqrt(sum(p.map((v) => (v - mp) ** 2)) * sum(q.map((v) => (v - mq) ** 2)));
     }, NUM);
@@ -335,7 +341,10 @@ export const FUNCTIONS: Fn[] = [
       return x.length === 12 ? how(x) : NaN;
     });
     const rest = Float64Array.from(yearly(v.rest));
-    return v.dim === 'total' ? single(axis, rest, v.unit) : { axis, dim: v.dim, items: v.items, unit: v.unit, rest, y: Float64Array.from(v.items.flatMap((_, i) => yearly(v.y.subarray(i * w, (i + 1) * w)))) };
+    if (v.dim === 'total') return single(axis, rest, v.unit);
+    // Год живой, если торговля была хотя бы в одном его месяце. Год, в котором плюс и минус дали ноль, тоже живой
+    const on = Uint8Array.from(v.items.flatMap((_, i) => years.map((y) => +v.axis.labels.some((l, t) => l.startsWith(y) && alive(v, i * w + t)))));
+    return { on, ...(v.named ? { named: true } : {}), axis, dim: v.dim, items: v.items, unit: v.unit, rest, y: Float64Array.from(v.items.flatMap((_, i) => yearly(v.y.subarray(i * w, (i + 1) * w)))) };
   } },
 
   { name: 'HHI', alias: ['ХХИ'], group: 'conc', sign: 'HHI(A)', what: 'Индекс Херфиндаля-Хиршмана от 0 до 10 000: сумма квадратов долей в процентах. Доли считаются среди положительных строк: отрицательные, например отрицательное сальдо, не участвуют.', min: 1, max: 1, run: agg('HHI', shares((s) => herfindahl(s) * 10000), { k: 'hhi' }) },

@@ -68,11 +68,14 @@ export function modelNotes(f: Frame, spec: ModelSpec, fits: Fitted[], extra: { v
 
   const few = some((m) => m.col.se === 'cluster' && Math.min(...(m.out.clusters ?? [Infinity])) < 40);
   if (few.length) {
-    const g = Math.min(...few.flatMap((m) => m.out.clusters ?? []));
+    const least = few.map((m) => Math.min(...(m.out.clusters ?? [])));
+    const g = Math.min(...least);
+    const alike = least.every((v) => v === g);
+    const each = and(few.map((m, k) => `${fmt(least[k], 0)} в столбце ${fits.indexOf(m) + 1}`));
     out.push({
       level: 'warn',
       title: 'Мало групп для ошибок',
-      text: `Ошибки посчитаны по ${count(g, 'группе', 'группам', 'группам')}${where(cols(few, fits))}. Надёжно это работает примерно от 40 групп, при меньшем числе настоящая неопределённость больше показанной.`,
+      text: `${alike ? `Ошибки посчитаны по ${count(g, 'группе', 'группам', 'группам')}${where(cols(few, fits))}` : `Групп для ошибок: ${each}`}. Надёжно это работает примерно от 40 групп, при меньшем числе настоящая неопределённость больше показанной.`,
     });
   }
 
@@ -145,7 +148,7 @@ export function modelNotes(f: Frame, spec: ModelSpec, fits: Fitted[], extra: { v
       text: `Когда справа стоит вчерашнее значение того же показателя и есть эффекты стран или пар, коэффициент при нём занижен (смещение Никелла). Чем меньше лет, тем сильнее${where(cols(nickell, fits))}.${f.kind === 'panel' && !fits.some((m) => m.gmm) ? ' Без этого смещения считает метод «Динамическая панель (GMM)».' : ''}`,
     });
 
-  const drops = fits.flatMap((m) => m.out.dropped.map((x) => m.d.labels.get(x) ?? x));
+  const drops = fits.flatMap((m) => m.out.dropped.map((x) => m.d.labels.get(x) ?? x.replace(/^year_(\d+)$/, 'год $1')));
   if (drops.length)
     out.push({
       level: 'info',
@@ -154,7 +157,11 @@ export function modelNotes(f: Frame, spec: ModelSpec, fits: Fitted[], extra: { v
     });
 
   if (some((m) => m.col.method === 'be').length)
-    out.push({
+    out.push(f.kind === 'pairs' ? {
+      level: 'info',
+      title: 'Сравниваются пары стран, а не годы',
+      text: 'Коэффициенты метода «Между» говорят, чем отличаются пары стран со средними за период значениями: каждая пара «откуда, куда» это одно наблюдение. Что будет у одной пары при изменении переменной, они не показывают.',
+    } : {
       level: 'info',
       title: 'Сравниваются страны, а не годы',
       text: 'Коэффициенты метода «Между странами» говорят, чем отличаются страны со средними за период значениями. Что будет в одной стране при изменении переменной, они не показывают.',

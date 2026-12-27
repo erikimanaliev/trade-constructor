@@ -168,10 +168,8 @@ function tableGrid(title: string, t: TableResult, view: View): Grid {
 
 function columnsGrid(title: string, c: ColumnsResult): Grid {
   const w = c.cols.length;
-  const own = c.cols.every((x) => x.id !== c.sort); // порядок задан самими строками
-  const key = Math.max(0, c.cols.findIndex((x) => x.id === c.sort));
-  const value = (i: number) => (Number.isFinite(c.y[i * w + key]) ? c.y[i * w + key] : -Infinity);
-  const top = c.rows.map((_, i) => i).sort((a, b) => (own ? a - b : value(b) - value(a))).slice(0, ROWS);
+  // Строки уже стоят в порядке показателя, тот же порядок на странице и в Excel. Пересортировка теряла бы, например, самые большие падения
+  const top = [...c.rows.keys()].slice(0, ROWS);
   const texts = c.texts ?? [];
   const cols = c.cols.map((x, j) => ({ ...writer(top.map((i) => c.y[i * w + j]), x.unit), name: x.label, j }));
   const rows = top.map((i) => [c.rows[i].label, ...cols.map((x) => x.cell(c.y[i * w + x.j])), ...texts.map((x) => x.v[i])]);
@@ -187,7 +185,7 @@ function columnsGrid(title: string, c: ColumnsResult): Grid {
       ...c.cols.flatMap((x) => (x.what ? [`${x.label}: ${x.what}.`] : [])),
       ...holes(rows),
       ...new Set(cols.flatMap((x) => x.notes)),
-      ...(top.length < c.rows.length ? [`В таблице ${count(top.length, 'строка', 'строки', 'строк')} из ${fmt(c.rows.length, 0)}, порядок по столбцу «${c.cols[key].label}». Все числа есть в книге Excel.`] : []),
+      ...(top.length < c.rows.length ? [`В таблице ${count(top.length, 'строка', 'строки', 'строк')} из ${fmt(c.rows.length, 0)}, порядок тот же, что на сайте. Все числа есть в книге Excel.`] : []),
     ],
   };
 }

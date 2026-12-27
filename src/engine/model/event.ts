@@ -54,13 +54,28 @@ export function eventStudy(f: Frame, spec: ModelSpec, m: Fitted, names: Record<s
     return null; // на переменную для каждого года данных не хватает, а сама модель при этом считается
   }
 
-  const relative = m.col.method === 'ppml' || !!m.col.y.ln;
-  const show = (b: number) => (relative ? (Math.exp(b) - 1) * 100 : b);
+  // Изменение логарифма это темп: exp(b) − 1 дало бы отношение темпов, а не сдвиг уровня, поэтому остаются логарифмические пункты
+  const pace = !!m.col.y.d;
+  const relative = m.col.method === 'ppml' || (!!m.col.y.ln && !pace);
+  const show = (b: number) => (relative ? (Math.exp(b) - 1) * 100 : pace && m.col.y.ln ? b * 100 : b);
   const at = (y: number) => out.names.indexOf(`y${y}`);
   const known = years.filter((y) => y === base || (at(y) >= 0 && Number.isFinite(out.se[at(y)])));
   const Y = low(names[m.col.y.v] ?? variable(f.kind, m.col.y.v).label);
+  // С остальными сравнивают только эффекты года, и только если незатронутые в выборке есть
+  const others = Array.from(m.out.used).some((q) => !treated[q]);
+  const against = others && m.fe.some((k) => k === 't' || k === 'it' || k === 'jt');
+  const unit = relative ? ', %' : pace && m.col.y.ln ? ', лог. п.' : '';
+  // С эффектами года это разность разностей: у выбранных показатель мог и упасть, если у остальных он упал сильнее
   const path = {
-    title: `${spec.event.label}: насколько ${Y} ${relative ? `отличается от уровня ${base} года, %` : `отличается от уровня ${base} года`}`,
+    title: `${spec.event.label}: ${
+      pace
+        ? against
+          ? `на сколько изменение за год показателя «${Y}» у выбранных отличается от остальных по сравнению с ${base} годом`
+          : `на сколько изменение за год показателя «${Y}» отличается от ${base} года`
+        : against
+          ? `на сколько сдвиг показателя «${Y}» с ${base} года у выбранных отличается от сдвига у остальных`
+          : `насколько ${Y} отличается от уровня ${base} года`
+    }${unit}`,
     x: known.map(String),
     y: known.map((y) => (y === base ? 0 : show(out.beta[at(y)]))),
     lo: known.map((y) => (y === base ? 0 : show(out.ci[at(y)][0]))),
@@ -69,9 +84,6 @@ export function eventStudy(f: Frame, spec: ModelSpec, m: Fitted, names: Record<s
   };
   const before = known.filter((y) => y < base).map(at);
   const w = before.length ? jointZero(out.beta, out.vcov, before, out.df) : undefined;
-  // С остальными сравнивают только эффекты года, и только если незатронутые в выборке есть
-  const others = Array.from(m.out.used).some((q) => !treated[q]);
-  const against = others && m.fe.some((k) => k === 't' || k === 'it' || k === 'jt');
   const test: TestResult | undefined = w && {
     id: 'pretrend',
     name: 'Отклонения до события',

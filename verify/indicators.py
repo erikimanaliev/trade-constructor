@@ -37,12 +37,12 @@ def number(x) -> float:
 def flows(s: dict) -> Found:
     import flows as f
 
-    p, axis, out = s["p"], s["axis"] or [""], Found()
+    p, axis, out = s["p"], s["axis"] or [""], Found(core.shape(s))
     countries = core.ex([c for c in p["countries"] if c[:2] != "u:"]) + [c for c in p["countries"] if c[:2] == "u:"] or [None]
     truth = {c: f.calc(s["id"], p, c) for c in countries}
-    seen, small = set(), core.floor(core.largest(s["y"]))
-    if s["id"] == "contribution":  # прирост партнёра мал рядом с общим итогом
-        small = 1e-5
+    seen, small = set(), core.room(s)
+    # Сальдо точно настолько, насколько точны его экспорт и импорт: у мелкой строки и запас мелкий
+    both = {c: f.calc(s["id"], {**p, "flow": "turnover"}, c) for c in countries} if s["id"] == "trade" and p.get("flow") == "balance" else {}
     for n, row in enumerate(s["rows"]):
         c = row.get("country") or countries[0]
         item = row.get("item") or (row["id"] if row["id"] in ("ext", "int", "value", "price", "volume") else "")
@@ -53,20 +53,18 @@ def flows(s: dict) -> Found:
             continue
         seen.add((c, item))
         for k, lab in enumerate(axis):
-            a, b = number(s["y"][n * len(axis) + k]), float(m.at[item, int(lab) if str(lab).isdigit() else ""])
-            where = f"{row['id']}, {lab}"
-            if np.isnan(a):
-                out.checked += 1
-                # На сайте пропуск, хотя здесь число: допустимо, только если торговля неизвестна
-                if np.isfinite(b) and b != 0:
-                    out.append((where, None, b))
-                continue
+            year = int(lab) if str(lab).isdigit() else ""
+            a, b = number(s["y"][n * len(axis) + k]), float(m.at[item, year])
             out.checked += 1
-            if not np.isfinite(b) or not near(a, b, 1e-6, small):
-                out.append((where, a, b))
+            if np.isnan(a) and f.unknown(p, c, item, year):
+                continue  # Торговля неизвестна, а не равна нулю: на сайте здесь пропуск
+            if np.isnan(a) != (not np.isfinite(b)) or not (np.isnan(a) or near(a, b, 1e-6, 2e-7 * both[c].at[item, year] if both else small)):
+                out.append((f"{row['id']}, {lab}", None if np.isnan(a) else a, b if np.isfinite(b) else None))
     for c, m in truth.items():
-        if len(m) > 1:
-            out += [(f"{c}, {i}: строки нет на сайте", None, None) for i in m.index[(m.fillna(0) != 0).any(axis=1)] if (c, i) not in seen]
+        out += [(f"{c}, {i}: строки нет на сайте", None, None) for i in m.index[(m.fillna(0) != 0).any(axis=1)] if (c, i) not in seen]
+        lost = [str(y) for y in m.columns if str(y) not in map(str, axis) and np.isfinite(m[y].astype(float)).any()]
+        if lost:
+            out.append((f"{c}: на сайте нет периодов {', '.join(lost[:3])}", None, None))
     return out
 
 
@@ -87,7 +85,8 @@ def complicated(s: dict) -> Found:
         r = r[r.out1 > 0]
     if s["id"] == "corridor":  # разности средних: точность как у самих потоков
         money = core.floor(core.largest(s["y"]))
-    names, out, seen = s.get("cols") or [int(x) for x in s["axis"]], Found(), set()
+    names, out, seen = s.get("cols") or [int(x) for x in s["axis"]], Found(core.shape(s)), set()
+    fine = s["id"] not in ("eci", "eci-years", "pci", "space", "cms")  # собственные векторы и вклады в деньгах точны до доли от целого
     scale = {c: np.nanmax(np.abs(r[c].astype(float).replace([np.inf, -np.inf], np.nan))) for c in r.columns}
     if s["id"] == "cms":  # вклады в деньгах: разности потоков всей страны
         big = [c for c in r.columns if c in ("usd", "world", "goods", "markets", "rest", "d", "v0", "v1") and scale[c] > 100]
@@ -104,9 +103,9 @@ def complicated(s: dict) -> Found:
             b = float(r.at[key, c]) if c in r.columns else np.nan
             out.checked += 1
             if np.isnan(a):
-                if np.isfinite(b) and b != 0:
+                if np.isfinite(b):
                     out.append((f"{row['id']}, {c}", None, b))
-            elif not np.isfinite(b) or not near(a, b, 1e-6, money if s["id"] == "corridor" else core.floor(scale[c])):
+            elif not np.isfinite(b) or not near(a, b, 1e-6, money if s["id"] == "corridor" else (1e-6 if c in ("rsca", "tbi", "gap") else 1e-9) if fine else core.floor(scale[c])):
                 out.append((f"{row['id']}, {c}", a, b))
     rest = [i for i in r.index if i not in seen]
     if s["id"] == "dependence" and any(row["id"] == "rest" for row in s["rows"]):  # мелкие строки сайт складывает в «прочие»
@@ -130,10 +129,14 @@ def main(part: str, only: str = "") -> None:
     whole, part = part, part.split("-")[0]
     run = {"flows": flows, "complex": complicated, "simple": simple.check, "other": other.check}[part]
     report = Report(whole)
+    off = not load(core.DATA / "sources.json")["sources"]["comtrade"].get("enabled", True)
     todo = [s for s in load(WORK / "site/indicators.json") if part_of(s) == part and only in s["key"]]
     if whole != part:
         todo = todo[int(whole[-1]) - 1 :: 2]
     for s in sorted(todo, key=lambda s: bool(s["p"].get("long"))):
+        if "error" in s and off and "Comtrade на сайте сейчас отключены" in s["error"]:
+            report.add(s["key"], 1, [])  # Источник выключил владелец сайта, и отказ здесь верный ответ
+            continue
         if "error" in s:
             report.add(s["key"], 0, [], f"сайт отказался считать: {s['error']}")
             continue

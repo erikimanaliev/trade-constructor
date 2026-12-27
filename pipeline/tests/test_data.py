@@ -27,7 +27,8 @@ class Passports(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertLessEqual(set(p), set(PASSPORT))
                 self.assertTrue({"checked", "next", "period", "records", "enabled"} <= set(p))
-                self.assertTrue(p.get("version") or p.get("released"))
+                # У набора с ценами Brent даты выпуска нет, а день последней котировки за неё не выдаём
+                self.assertEqual(bool(p.get("version") or p.get("released")), source != "brent")
                 self.assertLessEqual(p["period"][0], p["period"][1])
                 self.assertGreater(p["records"], 0)
                 self.assertRegex(p["checked"], r"^20\d\d-\d\d-\d\d$")

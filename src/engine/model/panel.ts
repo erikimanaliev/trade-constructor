@@ -6,6 +6,7 @@ import type { FeKey, ModelSpec } from '../recipe';
 import { COUNTRIES } from '../refs';
 import type { Frame, Lost } from './frame';
 import { isoSet } from './pairs';
+import { parts } from './terms';
 import { variable } from './vars';
 
 interface Wb {
@@ -31,18 +32,22 @@ export async function loadPanel(store: Store, spec: ModelSpec, need: Set<string>
     Promise.all([...codes].map(async (c) => [c, await store.json<Wb>(`wb/${c}.json`)] as const)).then((x) => new Map(x)),
   ]);
 
-  const [ask0, ask1] = s.years;
-  let first = ask0;
-  let last = ask1;
-  if (idx) {
-    first = Math.max(first, meta.years[0]);
-    last = Math.min(last, meta.years[1]);
-  }
-  for (const w of macro.values()) {
-    first = Math.max(first, w.from);
-    last = Math.min(last, w.to);
-  }
-  if (first > last) throw new NotAvailable('У выбранных переменных нет общих лет', idx ? `Показатели по торговле есть за ${meta.years[0]}–${meta.years[1]} годы.` : 'Выберите другие годы.');
+  // Годы, за которые есть все переменные столбца. Столбцы друг другу выборку не укорачивают: общие границы это самые широкие из них
+  const bounds = (vars: Iterable<string>): [number, number] => {
+    let [a, b] = s.years;
+    for (const v of [...vars, ...(s.minPop ? [POP] : [])]) {
+      if (SPECIAL.has(v)) continue;
+      const w = macro.get(v);
+      a = Math.max(a, w ? w.from : meta.years[0]);
+      b = Math.min(b, w ? w.to : meta.years[1]);
+    }
+    return [a, b];
+  };
+  const own = new Map(spec.cols.map((c) => [c, bounds([c.y, ...(spec.task === 'synth' ? [] : [...c.x, ...(c.instruments ?? [])])].flatMap(parts))] as const));
+  const full = [...own.values()].filter(([a, b]) => a <= b);
+  const first = Math.min(...full.map(([a]) => a));
+  const last = Math.max(...full.map(([, b]) => b));
+  if (full.length < own.size) throw new NotAvailable('У выбранных переменных нет общих лет', idx ? `Показатели по торговле есть за ${meta.years[0]}–${meta.years[1]} годы.` : 'Выберите другие годы.');
   const lo = first - back;
   const T = last - lo + 1;
 
@@ -72,6 +77,9 @@ export async function loadPanel(store: Store, spec: ModelSpec, need: Set<string>
    * Набор товаров выходит беднее, чем на самом деле, поэтому такой год в модель не берём.
    */
   const partial = (c: number, year: number) => !!reporting?.old?.[year]?.includes(c);
+  /** Доля партнёра, когда за год не отчиталась ни страна, ни он: BACI их торговли не видит, и в файле стоит ноль вместо пропуска */
+  const other = (v: string) => (v === 'rux' || v === 'rum' ? 643 : v === 'cnx' || v === 'cnm' ? 156 : 0);
+  const silent = (c: number, year: number) => !!reporting?.years[year] && !reporting.years[year].includes(c);
   const make = (v: string): Float64Array => {
     if (v === 'trend') return Float64Array.from(time, (t) => t - first + 1);
     if (v === 'event') return Float64Array.from(time, (t, r) => (hit[unit[r]] && t >= spec.event!.year ? 1 : 0));
@@ -89,7 +97,7 @@ export async function loadPanel(store: Store, spec: ModelSpec, need: Set<string>
     for (let r = 0; r < idx!.c.length; r++) {
       const k = at.get(idx!.c[r]);
       const t = idx!.t[r] + meta.baseYear - lo;
-      if (k !== undefined && t >= 0 && t < T && !partial(idx!.c[r], lo + t)) out[k * T + t] = col[r] ?? NaN;
+      if (k !== undefined && t >= 0 && t < T && !partial(idx!.c[r], lo + t)) out[k * T + t] = other(v) && !col[r] && silent(idx!.c[r], lo + t) && silent(other(v), lo + t) ? NaN : (col[r] ?? NaN);
     }
     return out;
   };
@@ -125,5 +133,6 @@ export async function loadPanel(store: Store, spec: ModelSpec, need: Set<string>
     treated: spec.event ? Uint8Array.from(unit, (u) => hit[u]) : undefined,
     late: reporting ? oldCodes(reporting, list.map((c) => c.i), [first, last], true) : undefined,
     span: [first, last],
+    own,
   };
 }

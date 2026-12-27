@@ -1,6 +1,6 @@
 import type { Column } from './api';
 import { chiTail, normalTwoSided } from './dist';
-import { apply, cross, invert, quad, table, times, type Matrix, type Vec } from './regression';
+import { apply, cross, eigen, invert, quad, table, times, type Matrix, type Vec } from './regression';
 
 /**
  * Динамическая панель: y зависит от своего прошлого значения, а у каждой страны есть постоянное отличие.
@@ -116,6 +116,9 @@ export function gmm(p: GmmInput): GmmOut {
   for (const t of years) tools.push(same(`year_${t}`, (r) => (time[r] === t ? 1 : 0)));
   if (system) tools.push({ name: 'const', level: false, own: true, side: 'level', at: () => 1 });
 
+  // Один и тот же порядок, как бы ни были перечислены переменные: из повторов всегда остаётся один и тот же инструмент
+  tools.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+
   const right: ((r: number) => number)[] = [...x.map((c) => (r: number) => c.v[r]), ...years.map((t) => (r: number) => (time[r] === t ? 1 : 0)), ...(system ? [() => 1] : [])];
   const blocks: Block[] = live.map((g) => {
     const list = [...g.diff.map(([r, q]) => [r, q] as const), ...(system ? g.level.map((r) => [r, -1] as const) : [])];
@@ -166,10 +169,7 @@ export function gmm(p: GmmInput): GmmOut {
   const XZ = ZX[0].map((_, a) => ZX.map((row) => row[a]));
   const whole = (M: Matrix) => {
     const { keep, inv } = invert(M, undefined, 1e-12);
-    if (keep.length === M.length) return { inv, rank: keep.length };
-    const out = M.map(() => new Array<number>(M.length).fill(0));
-    keep.forEach((a, i) => keep.forEach((b, j) => (out[a][b] = inv[i][j])));
-    return { inv: out, rank: keep.length };
+    return keep.length === M.length ? { inv, rank: keep.length } : pseudo(M);
   };
   const step = (A: Matrix) => {
     const XZA = times(XZ, A);
@@ -287,3 +287,17 @@ const dotted = (a: ArrayLike<number>, b: ArrayLike<number>) => {
   return s;
 };
 const flip = (A: Matrix): Matrix => A[0].map((_, b) => A.map((row) => row[b]));
+
+/**
+ * Обратная по Муру и Пенроузу для вырожденной матрицы весов: стран меньше, чем инструментов. Так же поступают plm и pydynpd.
+ * Обращать часть строк нельзя: какая часть останется, зависит от порядка переменных, и вместе с ней меняется оценка.
+ */
+function pseudo(M: Matrix): { inv: Matrix; rank: number } {
+  // Ранг не должен зависеть от единиц, поэтому он считается по матрице с единицами на диагонали
+  const size = M.map((row, a) => Math.sqrt(row[a]));
+  const unit = eigen(M.map((row, a) => row.map((v, b) => (size[a] && size[b] ? v / size[a] / size[b] : 0)))).values;
+  const rank = unit.filter((v) => v > 1e-10 * Math.max(...unit)).length;
+  const { values, vectors } = eigen(M);
+  const top = values.map((v, q) => ({ v, q })).sort((a, b) => b.v - a.v).slice(0, rank);
+  return { inv: M.map((_, a) => M.map((_, b) => top.reduce((s, { v, q }) => s + (vectors[a][q] * vectors[b][q]) / v, 0))), rank };
+}

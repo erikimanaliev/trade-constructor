@@ -12,13 +12,13 @@ const contig = (a: number, b: number) => ((a + b) % 5 === 0 ? 1 : 0);
 
 function world(drop: [string, string][] = [], reported = ISO): Store {
   const m = { i: [] as number[], j: [] as number[], g: [] as number[], v: [] as number[] };
-  const p = { i: [] as number[], j: [] as number[], dist: [] as number[], distw: [] as number[], contig: [] as number[], lang: [] as number[], lang9: [] as number[], colony: [] as number[], comcol: [] as number[], sibling: [] as number[], fta: [] as number[] };
+  const p = { i: [] as number[], j: [] as number[], dist: [] as number[], distw: [] as number[], contig: [] as number[], lang: [] as number[], lang9: [] as number[], colony: [] as number[], comcol: [] as number[], sibling: [] as number[], deals: [] as number[] };
   ISO.forEach((a, x) =>
     ISO.forEach((b, y) => {
       if (a === b) return;
       const d = dist(x, y);
       p.i.push(code(a)); p.j.push(code(b)); p.dist.push(d); p.distw.push(d); p.contig.push(contig(x, y));
-      p.lang.push(0); p.lang9.push(0); p.colony.push(0); p.comcol.push(0); p.sibling.push(0); p.fta.push(0);
+      p.lang.push(0); p.lang9.push(0); p.colony.push(0); p.comcol.push(0); p.sibling.push(0); p.deals.push(0);
       if (drop.some(([q, w]) => q === a && w === b)) return;
       const v = Math.exp(-20 + 0.8 * Math.log(GDP[a]) + 0.7 * Math.log(GDP[b]) - 1.1 * Math.log(d) + 0.5 * contig(x, y));
       // Половина стоимости в продовольствии, половина в машинах

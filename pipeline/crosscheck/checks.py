@@ -28,6 +28,8 @@ OUT = Path(__file__).resolve().parents[2] / "data" / "checks.json"
 AGENT = {"User-Agent": "trade-constructor-pipeline/1.0"}
 CEPII = "https://www.cepii.fr/CEPII/en/bdd_modele/bdd_modele_item.asp?id=37"
 NB = "\u00a0"
+SHORT = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]
+ISO2 = {"KAZ": "KZ", "UZB": "UZ"}
 NAMES = {"RUS": 643, "KAZ": 398, "CHN": 156, "UZB": 860, "ARM": 51, "KGZ": 417}
 
 
@@ -124,13 +126,15 @@ def from_files(s: dict, raw: Path) -> dict:
     ws = openpyxl.load_workbook(cbr / "cur_str_new.xlsx", data_only=True)["ЭКСПОРТ месяцы"]
     line = next(i for i in range(1, 30) if str(ws.cell(i, 1).value).strip().lower() == "всего")
     ruble = next(i for i in range(line, line + 6) if "в российских рублях" in str(ws.cell(i, 2).value))
-    last = max(c for c in range(3, ws.max_column + 1) if ws.cell(ruble, c).value is not None)
     month, val = max((k, v) for k, v in s["set.x.rub"].items() if v is not None)
-    rows.append(row(f"Доля рубля в оплате экспорта, {month[5:]}.{month[:4]}, %", val, float(ws.cell(ruble, last).value), "валютная структура расчётов, Банк России", "https://www.cbr.ru/statistics/macro_itm/svs/", show=num(2), tol=1e-3))
+    # Берём из файла тот же месяц, а не последний: файл мог уйти вперёд
+    label = f"{SHORT[int(month[5:]) - 1]}.{month[2:4]}"
+    last = next(c for r in range(1, line) for c in range(3, ws.max_column + 1) if str(ws.cell(r, c).value).strip().lower() == label)
+    rows.append(row(f"Доля рубля в оплате экспорта, {month[5:]}.{month[:4]}, %", val, float(ws.cell(ruble, last).value), "валютная структура расчётов, Банк России", "https://www.cbr.ru/statistics/macro_itm/external_sector/etg/", show=num(2), tol=1e-3))
 
     for key, iso, code, what, k in (("gdp.kz", "KAZ", "NY.GDP.MKTP.CD", "ВВП Казахстана", 1000), ("pop.uz", "UZB", "SP.POP.TOTL", "Население Узбекистана", 1)):
         v = get(f"https://api.worldbank.org/v2/country/{iso}/indicator/{code}?date=2024&format=json")[1][0]["value"]
-        rows.append(row(f"{what}, 2024", s[key]["2024"], v / k, "Всемирный банк, открытый доступ к данным", f"https://data.worldbank.org/indicator/{code}?locations={iso[:2]}", show=money if k > 1 else (lambda v: f"{ru(v / 1e6, 3)}{NB}млн")))
+        rows.append(row(f"{what}, 2024", s[key]["2024"], v / k, "Всемирный банк, открытый доступ к данным", f"https://data.worldbank.org/indicator/{code}?locations={ISO2[iso]}", show=money if k > 1 else (lambda v: f"{ru(v / 1e6, 3)}{NB}млн")))
     for a, p, f, y in (("CHN", "KGZ", "x", "2025"), ("KGZ", "CHN", "m", "2025"), ("CHN", "KAZ", "x", "2025"), ("KAZ", "CHN", "m", "2025"), ("CHN", "RUS", "x", "2024")):
         time.sleep(1.5)
         d = get(f"https://comtradeapi.un.org/public/v1/preview/C/A/HS?reporterCode={NAMES[a]}&period={y}&partnerCode={NAMES[p]}&cmdCode=TOTAL&flowCode={f.upper()}&customsCode=C00&motCode=0&partner2Code=0")["data"]
@@ -173,7 +177,7 @@ def others(s: dict) -> dict:
     for iso, name, group, key, text in (("KAZ", "Казахстана", "27-27_Fuels", "kz.rca.fuels", "топливо"), ("KAZ", "Казахстана", "72-83_Metals", "kz.rca.metals", "металлы"), ("UZB", "Узбекистана", "50-63_TextCloth", "uz.rca.textiles", "текстиль и одежда"), ("ARM", "Армении", "16-24_FoodProd", "am.rca.food", "продукты и табак")):
         rows.append(row(f"RCA {name}, {text}, 2019", s[key]["2019"], rca(iso, group), f"{W}, расчёт по группам товаров", url, WHY.get(key, "Формула одна, исходные данные разные: у WITS отчёт самой страны, у BACI сведённые отчёты обеих сторон."), 0.15, num))
     rows.append(row("RCA Казахстана, металлы, 2021", s["kz.rca.metals"]["2021"], rca("KAZ", "72-83_Metals", 2021), f"{W}, расчёт по группам товаров", url, "Отчёт Казахстана за 2021 год неполный: меди в нём на 0,11 млрд $, а покупатели показали 4,07 млрд $. BACI это исправляет, WITS нет.", 0.15, num))
-    return {"title": "С другими публикациями", "text": "Здесь исходные данные другие, поэтому полного совпадения быть не должно. Галочка стоит, если разница укладывается в обычную для таких источников: 5–6 % для сумм и 15 % для RCA.", "rows": rows}
+    return {"title": "С другими публикациями", "text": "Здесь исходные данные другие, поэтому полного совпадения быть не должно. Галочка стоит, если разница укладывается в обычную для таких источников: 5–6 % для сумм и 15 % для RCA. Отчёт Казахстана о ввозе из Китая у обоих один и тот же, поэтому там допуск 0,05 %.", "rows": rows}
 
 
 def presets(path: Path) -> dict | None:

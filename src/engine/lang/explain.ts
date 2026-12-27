@@ -1,4 +1,4 @@
-import { width, type Val } from '../data/grid';
+import { alive, width, type Val } from '../data/grid';
 import { eq, frac, id, num, op, paren, row, sub, sum, sup, text, type F } from '../formula';
 import { fmt, NBSP } from '../format';
 import { show, type Unit } from '../unit';
@@ -77,7 +77,9 @@ export function explain(n: Node, env: Env, item: string, t: number, memo: Map<No
       case 'bin': {
         // Сравнение, сумма с простым числом, степень и деньги на деньги зависят от единиц счёта
         const [ua, ub] = [x.a, x.b].map((y) => SCALED.has(memo.get(y)?.unit.k ?? '') && y.t !== 'num');
-        const own = raw || (x.op === '^' ? ua : x.op === '*' ? ua && ub : x.op !== '/' && ua !== ub);
+        // У доллара на человека своего масштаба нет: ответ в единицах счёта, поэтому и числа внутри нужны в них
+        const lost = !!memo.get(x)?.unit.mixed;
+        const own = raw || (x.op === '^' ? ua : x.op === '*' ? ua && ub || lost : x.op === '/' ? lost : ua !== ub);
         const [a, b] = [numeric(x.a, own), numeric(x.b, own)];
         return x.op === '/' ? frac(a, b) : x.op === '^' ? sup(paren(a), b) : row(low(x.a, x.op) ? paren(a) : a, op(SIGN[x.op] ?? x.op), low(x.b, x.op, true) ? paren(b) : b);
       }
@@ -128,7 +130,7 @@ export function explain(n: Node, env: Env, item: string, t: number, memo: Map<No
 
 function listParts(v: Val, label: string): Part[] {
   const c = v.axis.kind === 'none' ? 0 : v.axis.labels.indexOf(label);
-  const list = v.items.map((i, r) => ({ id: i.id, label: i.label, value: v.y[r * width(v) + c] })).filter((x) => x.value);
+  const list = v.items.map((i, r) => ({ id: i.id, label: i.label, value: counts(v, r * width(v) + c) ? v.y[r * width(v) + c] : 0 })).filter((x) => x.value);
   const all = list.reduce((s, x) => s + (Number.isNaN(x.value) ? 0 : x.value), 0);
   return list.filter((x) => !Number.isNaN(x.value)).map((x) => ({ ...x, share: x.value / all })).sort((a, b) => b.value - a.value);
 }
@@ -153,11 +155,15 @@ const value1 = (v: number, u: Unit, raw: boolean): F => {
   return num(`${Math.abs(v) >= 1000 ? fmt(v, 0) : String(Number(v.toPrecision(4))).replace('.', ',').replace('-', '−')}${unit}`);
 };
 
+/** Входит ли клетка в сумму строк: строка без торговли входит, только если её назвал пользователь */
+const counts = (v: Val, k: number) => alive(v, k) || (!!v.named && !!v.y[k]);
+
 /** Сумма строк периода, как её считает ДОЛЯ: без пропусков, а если не торговали совсем, то ноль. */
 function columnSum(v: Val, label: string): number {
   const c = v.axis.kind === 'none' ? 0 : v.axis.labels.indexOf(label);
-  const col = v.items.map((_, r) => v.y[r * width(v) + c]).filter((y) => !Number.isNaN(y));
-  return col.length ? col.reduce((s, y) => s + y, 0) : NaN;
+  const col = v.items.flatMap((_, r) => (counts(v, r * width(v) + c) ? [v.y[r * width(v) + c]] : []));
+  const y = col.filter((k) => !Number.isNaN(k));
+  return y.length ? y.reduce((s, k) => s + k, 0) : col.length ? NaN : 0 * v.rest[c];
 }
 
 /** Считается ли часть формулы по месяцам. */

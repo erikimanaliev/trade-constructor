@@ -153,6 +153,9 @@ export function vifOf(f: Frame, m: Fitted): { label: string; v: number }[] {
   return vif(X, fe).filter((x) => plain(x.name)).map((x) => ({ label: m.d.labels.get(x.name)!, v: x.v }));
 }
 
+/** Стоит ли та же переменная ещё и в произведении с другой */
+const mixed = (d: Design, t: Term) => [...d.terms.values()].some((u) => u.by && [u, u.by].some((w) => w.v === t.v && !!w.ln === !!t.ln && !!w.d === !!t.d && (w.lag ?? 0) === (t.lag ?? 0)));
+
 /** Квадрат без первой степени не читается, а вместе они дают точку, где кривая поворачивает. */
 function turns(f: Frame, d: Design, out: FitOut, col: ModelColumn): Map<string, Turn> {
   const res = new Map<string, Turn>();
@@ -161,7 +164,8 @@ function turns(f: Frame, d: Design, out: FitOut, col: ModelColumn): Map<string, 
     if (!t?.sq) return;
     const linear = [...d.terms].find(([, u]) => u.v === t.v && !!u.ln === !!t.ln && !u.sq && !!u.d === !!t.d && (u.lag ?? 0) === (t.lag ?? 0) && !u.by)?.[0];
     const a = linear ? out.names.indexOf(linear) : -1;
-    if (a < 0) return;
+    // В произведении с другой переменной у каждого её значения свой поворот: одной точки на всех нет
+    if (a < 0 || mixed(d, t)) return;
     const [b1, b2] = [out.beta[a], out.beta[b]];
     const x = -b1 / (2 * b2);
     // дельта-метод: производные точки поворота по двум коэффициентам
@@ -228,7 +232,7 @@ export function toColumn(f: Frame, m: Fitted, names: Record<string, string>): Fi
     if (!t) return [{ ...base, label: 'Константа' }];
     const turn = m.turns.get(name);
     const squared = turn ? { linear: false, turn: turnText(turn, out.p[k], f, t.v), ends: turn.ends } : linear.has(name) ? { linear: true } : undefined;
-    return [{ ...base, label: d.labels.get(name)!, say: (m.gmm?.past === name ? sayPast({ ...base, label: '' }, olderLags(m, out)) : m.quant ? sayQuantile(ctx, t, { beta: out.beta[k], p: out.p[k] }, m.quant.tau) : partner(t) && out.p[k] < 0.1 ? `Читается вместе с произведением: это влияние только при «${low(termLabel(f.kind, partner(t)!, names))}» = 0, а при других значениях оно другое.` : col.method === 'fd' && (t.d || col.y.d) ? `Коэффициент ${sig(out.beta[k])} (${pText(out.p[k])}) связывает изменения изменений: переменная уже взята как изменение, а метод вычитает прошлый год ещё раз.` : sayCoef(ctx, step(t), { beta: out.beta[k], p: out.p[k] }, squared)) || undefined }];
+    return [{ ...base, label: d.labels.get(name)!, say: (m.gmm?.past === name ? sayPast({ ...base, label: '' }, olderLags(m, out)) : m.quant ? sayQuantile(ctx, t, { beta: out.beta[k], p: out.p[k] }, m.quant.tau) : t.sq && !t.by && mixed(d, t) && out.p[k] < 0.1 ? 'Читается вместе с самой переменной и её произведением: точка поворота зависит от второй переменной, поэтому одной на все наблюдения нет.' : partner(t) && out.p[k] < 0.1 ? `Читается вместе с произведением: это влияние только при «${low(termLabel(f.kind, partner(t)!, names))}» = 0, а при других значениях оно другое.` : col.method === 'fd' && (t.d || col.y.d) ? `Коэффициент ${sig(out.beta[k])} (${pText(out.p[k])}) связывает изменения изменений: переменная уже взята как изменение, а метод вычитает прошлый год ещё раз.` : sayCoef(ctx, step(t), { beta: out.beta[k], p: out.p[k] }, squared)) || undefined }];
   });
   const stats: { label: string; value: string }[] = [{ label: 'Наблюдений', value: fmt(out.n, 0) }];
   const add = (label: string, value: string | undefined) => value !== undefined && stats.push({ label, value });
@@ -269,7 +273,7 @@ export function toColumn(f: Frame, m: Fitted, names: Record<string, string>): Fi
     coefs,
     stats,
     n: out.n,
-    dropped: out.dropped.map((x) => d.labels.get(x) ?? x),
+    dropped: out.dropped.map((x) => d.labels.get(x) ?? x.replace(/^year_(\d+)$/, 'год $1')),
     converged: out.converged,
   };
 }

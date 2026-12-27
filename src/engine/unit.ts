@@ -27,6 +27,8 @@ export interface Unit {
   digits?: number;
   /** Перемножены или поделены разные величины: своего имени у такой единицы нет, но и простым числом её считать нельзя */
   mixed?: boolean;
+  /** Доля, у каждой строки которой свой знаменатель: складывать такие доли нельзя */
+  apart?: boolean;
 }
 
 export const USD: Unit = { k: 'money', cur: 'usd' };
@@ -103,6 +105,9 @@ export function withUnit(s: string, label: string): string {
 const same = (a: Unit, b: Unit) => a.k === b.k && a.cur === b.cur && (a.k !== 'num' || (a.label === b.label && !a.mixed && !b.mixed));
 const plain = (u: Unit) => u.k === 'num' && !u.label && !u.mixed;
 const inPercent = (u: Unit) => u.k === 'percent' || u.k === 'pp';
+/** Можно ли одну величину назвать долей другой: доллары от долларов, тонны от тонн, но не доллары от людей */
+export const comparable = (a: Unit, b: Unit) => same(a, b) || (bare(a) && bare(b)) || plain(a) || plain(b) || ((inPercent(a) || a.k === 'share') && (inPercent(b) || b.k === 'share'));
+
 /** Число без размерности: на него можно умножить или разделить что угодно, и единица не изменится */
 export const bare = (u: Unit) => plain(u) || u.k === 'ratio' || u.k === 'share' || u.k === 'count' || u.k === 'index';
 

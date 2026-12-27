@@ -261,7 +261,7 @@ def trade_doc(book, old: dict | None) -> tuple[dict, str]:
     month = book.sheet_by_name("Ежемесячные")
     year = book.sheet_by_name("Годовые")
     top = " ".join(str(c) for r in range(4, 7) for c in month.row_values(r))
-    ensure("Экспорт товаров" in top and "Импорт товаров" in top, "trade.xls: изменилась шапка таблицы")
+    ensure("Экспорт товаров" in top and "Импорт товаров" in top and any("Сальдо" in str(month.row_values(r)[14:15]) for r in range(4, 7)), "trade.xls: изменилась шапка таблицы")
     x, m, released = {}, {}, ""
     for r in range(7, month.nrows):
         row = month.row_values(r)
@@ -269,6 +269,9 @@ def trade_doc(book, old: dict | None) -> tuple[dict, str]:
             label = f"{int(row[0])}-{MONTHS[str(row[1]).strip()[:3].lower()]:02d}"
             if label >= FIRST:
                 x[label], m[label] = row[2], row[8]
+                # Сальдо Банк России считает сам: по нему видно, что столбцы не поменялись местами
+                known = all(isinstance(row[c], float) for c in (2, 8, 14))
+                ensure(not known or abs(row[2] - row[8] - row[14]) <= 2, f"trade.xls: за {label} сальдо не равно экспорт минус импорт")
         elif "обновлени" in str(row[0]):
             released = ru_date(str(row[0]))
     ensure(bool(x) and list(x) == month_range(FIRST, max(x)), "trade.xls: месяцы идут с пропуском")
@@ -279,6 +282,10 @@ def trade_doc(book, old: dict | None) -> tuple[dict, str]:
         if isinstance(row[0], float) and row[0] >= int(FIRST[:4]):
             ensure(abs(row[1] - row[7] - row[13]) <= 2, f"trade.xls: за {int(row[0])} сальдо не равно экспорт минус импорт")
             years[str(int(row[0]))] = [row[1], row[7]]
+    # Без годовой строки сверять месяцы не с чем. Последний полный год может появиться в годовой таблице позже, чем в месячной
+    full = [y for y in sorted({k[:4] for k in x}) if f"{y}-12" in x and f"{y}-01" in x]
+    lost = sorted((set(full[:-1]) | set((old or {}).get("y", {}))) - set(years))
+    ensure(not lost, f"trade.xls: в годовой таблице нет лет {', '.join(lost)}")
     for y, (ex, im) in years.items():
         sx, sm = (sum(v for k, v in s.items() if k.startswith(y)) for s in (x, m))
         ensure(close(sx, ex, 0.003) and close(sm, im, 0.003), f"trade.xls: месяцы за {y} не сходятся с годом")

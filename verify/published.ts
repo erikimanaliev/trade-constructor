@@ -19,6 +19,7 @@ import { decodeParquet } from '../src/engine/data/store';
 import { BY_ISO } from '../src/engine/refs';
 import { runRecipe } from '../src/engine/run';
 import { fit } from '../src/engine/stats/fit';
+import { correlation } from './rank';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const HERE = import.meta.dirname;
@@ -34,19 +35,6 @@ const add = (what: string, checked: number, bad: Row[], info = '') => {
 };
 
 const median = (x: number[]) => [...x].sort((a, b) => a - b)[Math.floor(x.length / 2)];
-function ranks(x: number[]) {
-  const order = x.map((_, n) => n).sort((a, b) => x[a] - x[b]);
-  const r: number[] = [];
-  order.forEach((n, k) => (r[n] = k));
-  return r;
-}
-function correlation(a: number[], b: number[]) {
-  const [x, y] = [ranks(a), ranks(b)];
-  const m = (a.length - 1) / 2;
-  const s = (u: number[], v: number[]) => u.reduce((t, _, k) => t + (u[k] - m) * (v[k] - m), 0);
-  return s(x, y) / Math.sqrt(s(x, x) * s(y, y));
-}
-
 async function ask(id: string, p: any): Promise<Map<string, Record<string, number>>> {
   const { outcome: o } = (await runRecipe(store, { v: 1, view: {}, mode: 'indicator', id, p: { ...INDICATOR.get(id)!.defaults, ...p } } as any)) as any;
   const names: string[] = o.columns ? o.columns.cols.map((c: any) => c.id) : o.table.axis.labels;
@@ -54,16 +42,20 @@ async function ask(id: string, p: any): Promise<Map<string, Record<string, numbe
   return new Map(rows.map((r: any, n: number) => [r.id, Object.fromEntries(names.map((c, k) => [c, y[n * names.length + k]]))]));
 }
 
+/** Часть строк публикации, которая обязана найтись на сайте: по нескольким удачным строкам судить о показателе нельзя */
+const COVER = 0.9;
+
 /** У сайта и у публикации один смысл: обычная страна отличается не больше чем на most, порядок стран почти тот же. Числа меньше least считаем за least: 0,1 % против 0,2 % это не двойная разница */
 function similar(what: string, ours: Map<string, number>, theirs: Map<string, number>, most: number, order: number, least = 1e-9) {
-  const both = [...theirs].filter(([k, v]) => Number.isFinite(v) && Number.isFinite(ours.get(k) ?? NaN));
+  const wanted = [...theirs].filter(([k, v]) => Number.isFinite(v) && asked.has(k.split('|')[0]));
+  const both = wanted.filter(([k]) => Number.isFinite(ours.get(k) ?? NaN));
   const [a, b] = [both.map(([k]) => ours.get(k)!), both.map(([, v]) => v)];
   const off = median(a.map((x, n) => Math.abs(x - b[n]) / Math.max(Math.abs(x), Math.abs(b[n]), least)));
   const shift = median(a.map((x, n) => x - b[n])) / median(b.map(Math.abs));
   const same = correlation(a, b);
   if (process.argv[2] === 'far') console.log(both.map(([k], n) => [k, +a[n].toFixed(2), +b[n].toFixed(2)] as [string, number, number]).sort((p, q) => Math.abs(q[1] - q[2]) - Math.abs(p[1] - p[2])).slice(0, 14).join(' | '));
   const bad: Row[] = [];
-  if (both.length < 10) bad.push([`общих стран всего ${both.length}`, null, null]);
+  if (both.length < 10 || both.length < COVER * wanted.length) bad.push([`общих строк ${both.length} из ${wanted.length}`, null, null]);
   if (!(off <= most)) bad.push([`обычное отличие ${(off * 100).toFixed(1)} %, а должно быть не больше ${most * 100} %`, null, null]);
   if (!(same >= order)) bad.push([`порядок стран совпадает на ${same.toFixed(3)}, а должен не меньше чем на ${order}`, null, null]);
   add(what, both.length, bad, `отличие ${(off * 100).toFixed(1)} %, сдвиг ${(shift * 100).toFixed(1)} %, порядок ${same.toFixed(3)}`);
@@ -74,15 +66,23 @@ const have = BY_ISO;
 // Карликовые страны и территории не берём: там одна поставка меняет всё, а отчётов часто нет вовсе
 const people = JSON.parse(readFileSync(join(HERE, '../data/wb/SP.POP.TOTL.json'), 'utf8'));
 const list = Object.keys(V.openness).filter((c) => have.has(c) && people.v[c]?.[V.year - people.from] >= 1e6);
+const asked = new Set(list);
 const years = [V.year, V.year];
 const pluck = async (id: string, p: any, times = 1) => new Map([...(await ask(id, { countries: list, years, ...p }))].map(([k, r]) => [k, r[YEAR] * times]));
 const theirs = (key: string) => new Map(Object.entries(V[key] as Record<string, number>));
 
 similar('Открытость экономики, Всемирный банк', await pluck('openness', { flow: 'turnover' }, 100), theirs('openness'), 0.15, 0.9);
+const GEMS = ['7101', '710210', '710231', '710239', '7103', '7104'];
 for (const [kind, name] of Object.entries({ fuels: 'топливо', ores: 'руды и металлы', food: 'продовольствие', agri: 'сельхозсырьё', manuf: 'промышленные товары' }))
   // Ввоз у стран похож: доля топлива у средней половины стран 10–18 %, а в вывозе 1–24 %. Чем теснее доли, тем легче странам поменяться местами из-за разницы данных, поэтому порог ниже
-  for (const flow of ['x', 'm']) similar(`Доля группы «${name}» ${flow === 'x' ? 'в вывозе' : 'во ввозе'}, Всемирный банк`, await pluck('commodity', { flow, variant: kind }, 100), theirs(`${kind}.${flow}`), 0.15, flow === 'x' ? 0.85 : 0.8, 5);
-similar('Концентрация покупателей (HHI), WITS', await pluck('hhi', { flow: 'x', by: 'partner', variant: 'hhi' }, 1e-4), theirs('hhi'), 0.2, 0.85);
+  for (const flow of ['x', 'm']) {
+    const ours = await pluck('commodity', { flow, variant: kind }, 100);
+    // Драгоценные камни (МСТК 667) у ЮНКТАД, а с ней и у сайта, стоят рядом с золотом, а Всемирный банк относит их к промышленным товарам
+    if (kind === 'manuf') for (const [c, part] of await pluck('goods-share', { flow, partners: [], products: GEMS }, 100)) ours.set(c, (ours.get(c) ?? NaN) + (part || 0));
+    similar(`Доля группы «${name}» ${flow === 'x' ? 'в вывозе' : 'во ввозе'}, Всемирный банк`, ours, theirs(`${kind}.${flow}`), 0.15, flow === 'x' ? 0.85 : 0.8, 5);
+  }
+// WITS печатает нормированный индекс: (H - 1/n) / (1 - 1/n)
+similar('Концентрация покупателей (HHI), WITS', await pluck('hhi', { flow: 'x', by: 'partner', variant: 'norm' }, 1e-4), theirs('hhi'), 0.2, 0.85);
 
 const shares = new Map<string, number>();
 const rca = new Map<string, number>();
@@ -149,8 +149,11 @@ const BOOK: (Book & { more?: string[] })[] = [
   { name: 'Торговые соглашения, запаздывание', y: 'trade', home: true, fe: ['it', 'jt', 'pair'], n: 28482, want: { rta: [0.291, 0.095], lag4: [0.414, 0.071], lag8: [0.169, 0.046], lag12: [0.119, 0.032] } },
   { name: 'Торговые соглашения и глобализация', y: 'trade', home: true, fe: ['it', 'jt', 'pair'], n: 28482, more: BORDERS, want: { rta: [0.116, 0.092], lag4: [0.288, 0.065], lag8: [0.069, 0.051], lag12: [0.002, 0.031] } },
 ];
-/** Число совпадает с напечатанным, если отличается меньше чем на единицу последнего знака */
-const printed = (x: number) => Math.max(0.001, 10 ** -(String(x).split('.')[1]?.length ?? 0));
+/**
+ * Число совпадает с напечатанным, если отличается меньше чем на единицу последнего знака. Напечатано три знака после запятой, нули в конце здесь
+ * не записаны: 0.01 это 0.010. Два знака бывают только у коэффициентов больше единицы (-1.22).
+ */
+const printed = (x: number) => (Math.abs(x) >= 1 && (String(x).split('.')[1]?.length ?? 0) < 3 ? 0.01 : 0.001);
 for (const m of BOOK) {
   const rows = Int32Array.from({ length: N }, (_, r) => r).filter((r) => (m.home || D.i[r] !== D.j[r]) && (m.y === 'trade' || D.trade[r] > 0));
   const cut = (v: Float64Array) => Float64Array.from(rows, (r) => v[r]);
@@ -182,8 +185,17 @@ const ECI: Record<string, number> = {
 };
 const eci = await ask('eci', { countries: ['all'], years: [2023, 2023] });
 const both = Object.keys(ECI).filter((c) => Number.isFinite(eci.get(c)?.eci));
+const absent = Object.keys(ECI).filter((c) => !both.includes(c));
 const order = correlation(both.map((c) => eci.get(c)!.eci), both.map((c) => ECI[c]));
-add('Сложность экономики: порядок стран', both.length, order >= 0.85 ? [] : [[`порядок стран совпадает на ${order.toFixed(3)}, а должен не меньше чем на 0.85`, null, null]], `порядок ${order.toFixed(3)}`);
+add(
+  'Сложность экономики: порядок стран',
+  both.length,
+  [
+    ...(absent.length ? [[`нет стран: ${absent.join(', ')}`, null, null] as Row] : []),
+    ...(order >= 0.85 ? [] : [[`порядок стран совпадает на ${order.toFixed(3)}, а должен не меньше чем на 0.85`, null, null] as Row]),
+  ],
+  `порядок ${order.toFixed(3)}`,
+);
 
 // 4. Слепой пересчёт ---------------------------------------------------------------
 // Эти числа посчитал отдельный чат, который не открывал ни сайт, ни код: формулы он взял из статей, а где статья недоступна, по памяти.

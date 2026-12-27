@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import datetime
+import http.client
 import json
 import time
 import urllib.request
@@ -27,7 +28,7 @@ def get(url: str):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "trade-constructor-verify/1.0"}), timeout=90) as r:
                 return json.loads(r.read())
-        except OSError:
+        except (OSError, http.client.HTTPException):
             if n == 4:
                 raise
             time.sleep(5 * (n + 1))

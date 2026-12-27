@@ -34,6 +34,8 @@ const UNKNOWN_SIBLINGS = new Set(['CHN-HKG', 'HKG-CHN', 'CHN-TWN', 'TWN-CHN', 'I
 /** Последний год, за который CEPII сообщает о соглашениях */
 export const FTA_LAST = 2021;
 const FTA_FIRST = 1995;
+/** Действовало ли между парой торговое соглашение: в числе deals по биту на год с 1995 по 2021 */
+export const dealIn = (bits: number, year: number) => (bits >>> (Math.min(year, FTA_LAST) - FTA_FIRST)) & 1;
 
 /**
  * Пары стран по годам. Строка есть, если хотя бы одна из двух стран отчиталась за этот год:
@@ -193,7 +195,7 @@ export async function loadPairs(store: Store, spec: ModelSpec, need: Set<string>
   };
   const fta = () => {
     const bits = P.deals;
-    return each((r) => (bits[U[r]] >>> (Math.min(Y[r], FTA_LAST) - FTA_FIRST)) & 1);
+    return each((r) => dealIn(bits[U[r]], Y[r]));
   };
   const tariff = () => {
     const T0 = duties!;

@@ -244,6 +244,15 @@ def complexity(x: np.ndarray, rows: np.ndarray, cols: np.ndarray) -> np.ndarray:
 
 def panel(con, out: Path, years: list[int], names: dict[int, str], base: int = BASE_YEAR) -> int:
     """Одна строка на страну и год: объёмы и индексы для панельных моделей. Определения расписаны в docs/data.md."""
+    # Когда за год не отчиталась ни страна, ни Россия (Китай), их торговля неизвестна: доля пустая, а не ноль
+    reports = read_json(DATA / "refs" / "reporting.json")
+    # В основном ряду нет отчётов, сданных в кодах старше HS2012
+    old = reports.get("old", {}) if base == BASE_YEAR else {}
+    told = {int(y): set(have) - set(old.get(y, [])) for y, have in reports["years"].items()}
+    con.execute("create or replace temp table silent (c usmallint, t utinyint, p usmallint)")
+    dark = [(c, y - base, p) for y in years if y in told for p in (CHINA, RUSSIA) if p not in told[y] for c in names if c not in told[y]]
+    if dark:
+        con.executemany("insert into silent values (?,?,?)", dark)
     con.execute("create or replace temp table px as select c,p,t,sum(x) x,sum(m) m from cp group by all")
     con.execute("create or replace temp table wk as select k4,t,sum(x) w from c4 group by all having sum(x)>0")
     con.execute("create or replace temp table wt as select t,sum(w) w,count(*) n from wk group by all")
@@ -287,9 +296,11 @@ def panel(con, out: Path, years: list[int], names: dict[int, str], base: int = B
         ensure(100 < np.isfinite(value).sum() < 180, f"ECI за {y} год: стран {np.isfinite(value).sum()}")
         con.executemany("insert into eci values (?,?,?)", [(int(c), t, float(v)) for c, v in zip(cs, value) if np.isfinite(v)])
 
-    sql = """
+    # Известная поставка остаётся, даже если обе стороны числятся молчащими
+    part = lambda name, p: f"(case when {name}>0 or not exists (select 1 from silent s where s.c=p.c and s.t=p.t and s.p={p}) then {name} end)::float {name}"
+    sql = f"""
         select c, t, p.x::double x, p.m::double m, hxp::float hxp, hmp::float hmp, hxk::float hxk, hmk::float hmk, txk::float txk,
-               coalesce(nxk,0)::usmallint nxk, dxk::usmallint dxk, glw::float glw, cnx::float cnx, cnm::float cnm, rux::float rux, rum::float rum, eci::float eci
+               coalesce(nxk,0)::usmallint nxk, dxk::usmallint dxk, glw::float glw, {part('cnx', CHINA)}, {part('cnm', CHINA)}, {part('rux', RUSSIA)}, {part('rum', RUSSIA)}, eci::float eci
         from partners p join goods using (c,t) left join six using (c,t) left join eci using (c,t) order by c,t"""
     con.execute(f"create or replace temp table panel as {sql}")
     bad = con.execute(

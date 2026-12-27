@@ -100,7 +100,7 @@ export function forecast(f: Frame, lines: Lines, spec: ModelSpec): TaskOut {
   ];
 
   // Доли валют в расчётах: за пределами от 0 до 100 % их не бывает
-  const bounded = info.id.startsWith('set.') && !term.ln && Array.from({ length: H }, (_, k) => k).some((k) => next.mean[k] - Z95 * next.se[k] < 0 || next.mean[k] + Z95 * next.se[k] > 100);
+  const bounded = info.id.startsWith('set.') && Array.from({ length: H }, (_, k) => k).some((k) => back(next.mean[k] - Z95 * next.se[k]) < 0 || back(next.mean[k] + Z95 * next.se[k]) > 100);
 
   const cover = tests0.map((r) => share(r.in95));
   const [cLo, cHi] = [Math.min(...cover), Math.max(...cover)];

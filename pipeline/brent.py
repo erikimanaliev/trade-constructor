@@ -4,7 +4,9 @@
 """
 from __future__ import annotations
 
+import calendar
 import csv
+import datetime as dt
 import io
 from collections import defaultdict
 
@@ -13,6 +15,8 @@ from common import DATA, close, ensure, fetch, month_range, moved, previous, upd
 URL = "https://raw.githubusercontent.com/datasets/oil-prices/main/data/brent-{}.csv"
 FILE = DATA / "oil" / "brent.json"
 FROM = "1990-01"
+# Столько рабочих дней без цены бывает в обычном месяце из-за праздников и редких пропусков
+HOLIDAYS = 4
 
 
 def parse(text: str) -> list[tuple[str, float]]:
@@ -22,6 +26,11 @@ def parse(text: str) -> list[tuple[str, float]]:
     dates = [d for d, _ in got]
     ensure(dates == sorted(set(dates)), "Brent: даты идут не по порядку или повторяются")
     return got
+
+
+def workdays(month: str) -> int:
+    y, m = map(int, month.split("-"))
+    return sum(dt.date(y, m, d).weekday() < 5 for d in range(1, calendar.monthrange(y, m)[1] + 1))
 
 
 def build(monthly_csv: str, daily_csv: str, old: dict | None) -> dict:
@@ -38,8 +47,15 @@ def build(monthly_csv: str, daily_csv: str, old: dict | None) -> dict:
         ensure(bool(days) and close(v, sum(days) / len(days), 0.015 if len(days) >= 19 else 0.07),
                f"Brent: среднее за {m} в месячном файле {v} не сходится с дневными ценами")
 
+    was = dict(zip(month_range(old["from"], old["to"]), old["v"])) if old else {}
+    # Новую цену месяца сверяем, только когда месяц закончился и дневные цены на месте: одна котировка подтвердит любое число
+    for m in sorted(monthly, reverse=True)[:12]:
+        if monthly[m] == was.get(m) or workdays(m) - len(by_month[m]) <= HOLIDAYS:
+            continue
+        ensure(m == max(monthly) and m not in was, f"Brent: за {m} в дневном файле только {len(by_month[m])} цен, сверить среднее не с чем")
+        del monthly[m]  # месяц ещё идёт, подождём следующего обновления
+
     if old:
-        was = dict(zip(month_range(old["from"], old["to"]), old["v"]))
         ensure(max(monthly) >= old["to"], f"Brent: новый файл кончается на {max(monthly)}, прежний на {old['to']}")
         # Последние месяцы EIA уточняет, старые меняться не должны
         bad = moved(dict(list(was.items())[:-3]), monthly, 0.02)
@@ -48,10 +64,10 @@ def build(monthly_csv: str, daily_csv: str, old: dict | None) -> dict:
 
 
 def update() -> bool:
-    daily = fetch(URL.format("daily")).decode()
-    doc = build(fetch(URL.format("monthly")).decode(), daily, previous(FILE))
+    doc = build(fetch(URL.format("monthly")).decode(), fetch(URL.format("daily")).decode(), previous(FILE))
     changed = write_json(FILE, doc)
-    update_passport("brent", released=parse(daily)[-1][0], period=[doc["from"], doc["to"]], records=len(doc["v"]))
+    # Даты выпуска в файлах нет, а день последней котировки это не она
+    update_passport("brent", released=None, period=[doc["from"], doc["to"]], records=len(doc["v"]))
     print(f"Brent: {doc['from']}…{doc['to']}, последняя цена {doc['v'][-1]}")
     return changed
 

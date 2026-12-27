@@ -265,7 +265,9 @@ export function selectArdl(series: ArrayLike<number>, xSeries: ArrayLike<number>
   const det = DET[kase];
   const outer = alive(fixed, from).length;
   const always = [...all.slice(0, det), ...all.slice(all.length - outer)];
-  if (n <= all.length + 2) throw tooShort(y.length, all.length + from + 3);
+  // Самому полному набору лагов месяцев может не хватить, а остальным хватает: отказ нужен, только если не проходит и самый короткий
+  const least = always.length + 1 + xs.length * (minQ + 1);
+  if (n <= least + 2) throw tooShort(y.length, least + from + 3);
   const free = [y.slice(from), ...all.slice(det, all.length - outer)];
   const cols = always.length ? leastSquares(always, free).resid : free;
   const G = cols.map((a) => cols.map((b) => dot(a, b)));
@@ -298,6 +300,7 @@ export function selectArdl(series: ArrayLike<number>, xSeries: ArrayLike<number>
   const list: ArdlChoice[] = [];
   const walk = (j: number, ssr: number, p: number, q: number[]) => {
     if (j === xs.length) {
+      if (n <= always.length + used.length + 2) return;
       list.push({ p, q, value: n * (Math.log((2 * Math.PI * ssr) / n) + 1) + penalty * (always.length + used.length + 1) });
       return;
     }

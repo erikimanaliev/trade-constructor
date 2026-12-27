@@ -6,7 +6,9 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
+import re
 import shutil
 import sys
 import tarfile
@@ -29,7 +31,7 @@ def fetch(url: str, to: Path) -> None:
     for pause in (30, 60, 120, 0):
         try:
             return once(url, to)
-        except (OSError, RuntimeError) as e:  # отказ сервера, обрыв связи, неполный файл
+        except (OSError, http.client.HTTPException, RuntimeError) as e:  # отказ сервера, обрыв связи, неполный файл
             if not pause or getattr(e, "code", None) == 403:
                 raise
             print(f"  не вышло ({e}), повторю через {pause} с", flush=True)
@@ -52,6 +54,15 @@ NOWHERE = "not in ('697', '849')"
 HEIRS = "case {0} when 58 then 56 when 711 then 710 when 736 then 729 when 891 then 688 when 530 then 531 else {0} end"
 
 
+def tables(names: list[str], hs: str, version: str) -> list[str]:
+    """Годовые таблицы архива. Имя каждой, например BACI_HS12_Y2012_V202601.csv, обязано назвать тот ряд и тот выпуск, который нужен: старый архив не должен получить метку нового."""
+    found = sorted(n for n in names if n.startswith("BACI_"))
+    alien = [n for n in found if not re.fullmatch(rf"BACI_{hs}_Y\d{{4}}_V{version}\.csv", n)]
+    if alien or not found:
+        raise RuntimeError(f"В архиве {hs} не выпуск {version}: {', '.join(alien[:3]) or 'таблиц нет'}")
+    return found
+
+
 def baci(hs: str) -> None:
     """Сырые записи CEPII как есть, только из csv в parquet: t, i, j, k, v, q."""
     out = RAW / hs
@@ -66,7 +77,7 @@ def baci(hs: str) -> None:
         if not zipped.exists():
             fetch(f"https://www.cepii.fr/DATA_DOWNLOAD/baci/data/BACI_{hs}_V{PIN['version']}.zip", zipped)
         with zipfile.ZipFile(zipped) as z:
-            for name in sorted(n for n in z.namelist() if n.startswith("BACI_")):
+            for name in tables(z.namelist(), hs, PIN["version"]):
                 csv = Path(z.extract(name, out))
                 year = name.split("_Y")[1][:4]
                 con.execute(f"""copy (select t::smallint t, ({HEIRS.format("i::int")})::smallint i, ({HEIRS.format("j::int")})::smallint j, k::int k, v::double v,

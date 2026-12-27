@@ -110,9 +110,11 @@ export interface LagTest {
 }
 
 /** Бройш-Годфри: связаны ли остатки регрессии на столбцы x со своими лагами. Работает и тогда, когда среди x есть лаги y. */
-export function breuschGodfrey(e: Float64Array, x: ArrayLike<number>[], lags: number): LagTest {
+export function breuschGodfrey(e: Float64Array, x: ArrayLike<number>[], lags: number, time?: ArrayLike<number>): LagTest {
   const n = e.length;
-  const past = Array.from({ length: lags }, (_, i) => Float64Array.from({ length: n }, (_, t) => (t > i ? e[t - i - 1] : 0)));
+  // С time прошлое ищется по календарю: месяц, которого в выборке нет, даёт ноль, как и месяцы до её начала
+  const at = new Map(Array.from({ length: n }, (_, t) => [time ? time[t] : t, e[t]]));
+  const past = Array.from({ length: lags }, (_, i) => Float64Array.from({ length: n }, (_, t) => at.get((time ? time[t] : t) - i - 1) ?? 0));
   const r = ols(e, [...past, ...x]);
   const w = jointZero(r, past.map((_, i) => i));
   const lm = n * r.r2;

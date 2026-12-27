@@ -29,7 +29,7 @@
  "Импорт Казахстана из Китая, {0}, как сообщила страна": "Imports of Kazakhstan from China, {0}, as reported by the country",
  "Экспорт Китая в Россию, {0}, как сообщила страна": "Exports of China to Russia, {0}, as reported by the country",
  "С другими публикациями": "Against other publications",
- "Здесь исходные данные другие, поэтому полного совпадения быть не должно. Галочка стоит, если разница укладывается в обычную для таких источников: 5–6 % для сумм и 15 % для RCA.": "The source data are different here, so an exact match is not expected. The tick is shown if the gap is usual for such sources: 5–6% for totals and 15% for RCA.",
+ "Здесь исходные данные другие, поэтому полного совпадения быть не должно. Галочка стоит, если разница укладывается в обычную для таких источников: 5–6 % для сумм и 15 % для RCA. Отчёт Казахстана о ввозе из Китая у обоих один и тот же, поэтому там допуск 0,05 %.": "The source data are different here, so an exact match is not expected. The tick is shown if the gap is usual for such sources: 5–6% for totals and 15% for RCA. Kazakhstan's report on imports from China is the same in both, so the tolerance there is 0.05%.",
  "Импорт Казахстана из Китая, {0}, как сообщил Казахстан": "Imports of Kazakhstan from China, {0}, as reported by Kazakhstan",
  "WITS, Всемирный банк": "WITS, World Bank",
  "BACI приводит импорт к ценам без перевозки и страховки и сверяет отчёты обеих сторон, поэтому небольшое расхождение ожидаемо.": "BACI brings imports to prices without freight and insurance and reconciles both sides' reports, so a small gap is expected.",

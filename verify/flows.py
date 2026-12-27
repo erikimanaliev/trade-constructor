@@ -43,6 +43,14 @@ def links(V, Q, cut, kind="F"):
     return pd.Series(out, index=ys)
 
 
+def unknown(p, c, item, y) -> bool:
+    """Пропуск на сайте верен, если торговля неизвестна: страны за этот год в данных нет или с выбранным партнёром не отчиталась ни одна сторона."""
+    if c not in CODE or not isinstance(y, int):
+        return False
+    other = item if item in CODE else p.get("partner") if p.get("partner") in CODE else (p.get("partners") or [None])[0] if len(p.get("partners") or []) == 1 else None
+    return absent(c, y) or (other in CODE and silent(c, other, y))
+
+
 def calc(id, p, c):
     """-> таблица (строки item или '') по годам для страны c"""
     y = tuple(p["years"])
@@ -60,7 +68,10 @@ def calc(id, p, c):
     A = lambda flow=f, by=by, **k: T(c, flow, by, lv, **{**kw, **k})
     v = p.get("variant")
     if id == "trade":
-        return A(val={"tons": "q"}.get(v, "v"))
+        if v == "tons":  # торговля есть, а веса нет: вес неизвестен, а не равен нулю
+            q = A(val="q")
+            return q.mask((q == 0) & (A(val="v").reindex(q.index) > 0))
+        return A()
     if id == "growth":
         t = A()
         return (t / t.shift(1, axis=1) - 1) * 100

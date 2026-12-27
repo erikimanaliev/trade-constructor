@@ -39,7 +39,9 @@ const deep = (tokens: string[]) => tokens.length > 0 && expandCountries(tokens).
 
 /** Торговля страны, разложенная по классам. Для СНГ и Китая точно, для остальных по мировому составу каждой позиции. */
 export async function loadByClass(store: Store, q: ClassQuery): Promise<ByClass> {
-  const exact = q.reporter === 'world' || deep([q.reporter]) || deep(q.partners ?? []);
+  // Назвали партнёра и тут же исключили: подробность зависит от тех, кто остался
+  const no = new Set(expandCountries(q.exceptPartners ?? []));
+  const exact = q.reporter === 'world' || deep([q.reporter]) || deep(expandCountries(q.partners ?? []).filter((i) => !no.has(i)));
   const { scheme, ...rest } = q;
   const [cls, g, world] = await Promise.all([
     classifier(store, scheme),

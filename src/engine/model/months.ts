@@ -23,11 +23,10 @@ export async function loadMonths(store: Store, spec: ModelSpec, need: Set<string
   );
   let first = spec.sample.months ? monthIndex(spec.sample.months[0]) : spec.sample.years[0] * 12;
   let last = spec.sample.months ? monthIndex(spec.sample.months[1]) : spec.sample.years[1] * 12 + 11;
-  let lo = first - back;
   // Раньше ряды Банка России начинались с января 2012 года. Модели, которые начинаются тогда же или позже, более ранних
   // месяцев для сдвигов и разностей не берут: старые ссылки и готовые расчёты дают прежние числа
   const start = MAIN_FROM * 12;
-  if (first >= start && ids.some((v) => variable('series', v).source === 'cbr')) lo = Math.max(lo, start);
+  const floor = first >= start && ids.some((v) => variable('series', v).source === 'cbr') ? start : -Infinity;
   // Ряд, который входит только с лагом, может кончиться раньше: его последние месяцы ещё нужны следующим
   const early = new Map<string, number>();
   const look = (t: Term) => {
@@ -40,10 +39,10 @@ export async function loadMonths(store: Store, spec: ModelSpec, need: Set<string
     const b = s.from + s.v.length - 1 - [...s.v].reverse().findIndex((v) => v !== null);
     first = Math.max(first, a);
     last = Math.min(last, b + (early.get(id) ?? 0));
-    lo = Math.max(lo, a);
   }
   if (first > last) throw new NotAvailable('У выбранных рядов нет общих месяцев', 'Выберите другой отрезок или уберите ряд, который начинается позже.');
-  lo = Math.min(lo, first);
+  // Ряд мог начаться раньше остальных: его прежние месяцы нужны для сдвигов, а у остальных там останется пропуск
+  const lo = Math.min(Math.max(first - back, floor), first);
   const n = last - lo + 1;
   const time = Int32Array.from({ length: n }, (_, r) => lo + r);
   const step = spec.event ? spec.event.year * 12 + (spec.event.month ?? 1) - 1 : 0;
