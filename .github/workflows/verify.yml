@@ -151,6 +151,9 @@ jobs:
       - name: Подготовить исходные данные
         run: python verify/prepare.py
 
+      - name: Проверить саму проверку
+        run: python -m unittest discover verify/tests
+
       - name: Проверить
         run: python verify/run.py
       - name: Отчёт

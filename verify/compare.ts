@@ -1,6 +1,15 @@
-/** Сравнение ответов испорченного и исправного сайта: замечаем только то, что заметит второй расчёт. */
+/** Сравнение чисел для законов и для проверки самой проверки: замечаем только то, что заметит второй расчёт. */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+/** Число в границах: пустая строка, вне их: что не так. null: числа нет, проверять нечего. Сломанная граница или бесконечность это отказ, а не пройденный закон */
+export function outside(x: number, lo: number, hi: number): string | null {
+  if (Number.isNaN(x ?? NaN)) return null;
+  if (Number.isNaN(lo ?? NaN) || Number.isNaN(hi ?? NaN) || lo > hi) return 'граница не посчиталась';
+  if (!Number.isFinite(x)) return 'бесконечность';
+  const room = 1e-6 * Math.max(1, Math.abs(lo), Number.isFinite(hi) ? Math.abs(hi) : 0);
+  return x < lo - room || x > hi + room ? 'вне границ' : '';
+}
+
 /** Число, которое второй расчёт сверяет до 1e-4: rel относительно самого числа, abs по разности (вероятности) */
 const rel = (v: any): any => (typeof v === 'number' ? { rel: v } : (v?.map?.(rel) ?? null));
 const abs = (v: any): any => (typeof v === 'number' ? { abs: v } : (v?.map?.(abs) ?? null));

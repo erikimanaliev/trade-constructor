@@ -12,6 +12,7 @@ import { INDICATOR } from '../src/engine/catalog';
 import type { Columns, Store } from '../src/engine/data/store';
 import { loadGrid } from '../src/engine/data/trade';
 import { runRecipe } from '../src/engine/run';
+import { outside } from './compare';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const OUT = resolve(import.meta.dirname, '../.verify/out');
@@ -58,13 +59,10 @@ async function law(what: string, run: (same: (where: string, a: number, b: numbe
         if (!Number.isFinite(a) || !Number.isFinite(b) || far(a, b, scale)) bad.push([where, a ?? null, b ?? null]);
       },
       (where, x, lo, hi) => {
-        if (Number.isNaN(x ?? NaN)) return;
-        // Без обеих границ проверять нечего: сломанная граница это ошибка закона, а не пройденный закон
-        if (Number.isNaN(lo ?? NaN) || Number.isNaN(hi ?? NaN) || lo > hi) return void bad.push([`${where}: граница не посчиталась`, lo ?? null, hi ?? null]);
+        const wrong = outside(x, lo, hi);
+        if (wrong === null) return;
         checked++;
-        if (!Number.isFinite(x)) return void bad.push([`${where}: бесконечность`, null, null]);
-        const room = 1e-6 * Math.max(1, Math.abs(lo), Number.isFinite(hi) ? Math.abs(hi) : 0);
-        if (x < lo - room || x > hi + room) bad.push([`${where}: вне границ`, x, x < lo ? lo : hi]);
+        if (wrong) bad.push([`${where}: ${wrong}`, x, x < lo ? lo : hi]);
       },
     );
     if (!checked) bad.push(['закон не проверил ни одного числа', null, null]);

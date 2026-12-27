@@ -7,7 +7,6 @@ from flows import gini, links, theil
 from other import monthly
 
 YEARS = (2012, 2024)
-site = load(WORK / "site/formulas.json")
 
 
 def one(x) -> pd.DataFrame:
@@ -158,6 +157,7 @@ def compare(o: dict, truth: pd.DataFrame, small: float = 0) -> Found:
 
 if __name__ == "__main__":
     use("HS12")
+    site = load(WORK / "site/formulas.json")
     report = Report("formulas")
     truth = cases() | {f"пример:{k}": v for k, v in examples().items()}
     # У разности точность как у исходных чисел, а не как у неё самой

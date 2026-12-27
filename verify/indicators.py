@@ -129,10 +129,14 @@ def main(part: str, only: str = "") -> None:
     whole, part = part, part.split("-")[0]
     run = {"flows": flows, "complex": complicated, "simple": simple.check, "other": other.check}[part]
     report = Report(whole)
+    off = not load(core.DATA / "sources.json")["sources"]["comtrade"].get("enabled", True)
     todo = [s for s in load(WORK / "site/indicators.json") if part_of(s) == part and only in s["key"]]
     if whole != part:
         todo = todo[int(whole[-1]) - 1 :: 2]
     for s in sorted(todo, key=lambda s: bool(s["p"].get("long"))):
+        if "error" in s and off and "Comtrade на сайте сейчас отключены" in s["error"]:
+            report.add(s["key"], 1, [])  # Источник выключил владелец сайта, и отказ здесь верный ответ
+            continue
         if "error" in s:
             report.add(s["key"], 0, [], f"сайт отказался считать: {s['error']}")
             continue
