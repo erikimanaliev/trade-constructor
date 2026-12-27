@@ -5,6 +5,7 @@ import { absentNote, oldCodes, silentYears, type Reporting } from './data/report
 import { readMeta, readReporting, type OneFlow } from './data/trade';
 import { and, count, NBSP, years as spans } from './format';
 import { refs, type Node } from './lang';
+import { lagSize } from './lang/explain';
 import { CUT, priceSums } from './lang/functions';
 import type { Note } from './outcome';
 import type { Sheet, TradeBlock } from './recipe';
@@ -42,10 +43,14 @@ interface Input {
 const NOTES: ((x: Input) => Note[] | Promise<Note[]>)[] = [vanished, revisions, empty, missing, mirrored, inOldCodes, holes, incomplete, versions, smallBase, reexport, macroHoles, belowZero, few, mixedPrices, unitPrices, halfWeighed, weightCover, priceCover, unions, sides, lastIsPreliminary];
 
 export async function sheetNotes(store: Store, sheet: Sheet, run: SheetRun): Promise<Note[]> {
-  const [meta, reporting] = await Promise.all([readMeta(store), readReporting(store)]);
+  const trade = run.blocks.filter((b): b is TradeBlock => b.kind === 'trade' && run.runs[0]?.env[b.id.toUpperCase()] !== undefined);
+  // Показателям Всемирного банка и рядам ЦБ сведения о выпуске BACI не нужны: если файл не открылся, считаем без него
+  const [meta, reporting] = await Promise.all([readMeta(store), readReporting(store)]).catch((e) => {
+    if (trade.length) throw e;
+    return [{ years: [Infinity, -Infinity] as [number, number] }, { years: {} } as Reporting] as const;
+  });
   const [from, to] = sheet.years;
   const span = Array.from({ length: to - from + 1 }, (_, t) => from + t).filter((y) => y >= meta.years[0] && y <= meta.years[1]);
-  const trade = run.blocks.filter((b): b is TradeBlock => b.kind === 'trade' && run.runs[0]?.env[b.id.toUpperCase()] !== undefined);
   const x: Input = { store, sheet, run, span, lastYear: meta.years[1], reporting, trade, nodes: [run.root, ...Object.values(run.calc)] };
   const out = (await Promise.all(NOTES.map((f) => f(x)))).flat();
   const rank = { stop: 0, warn: 1, info: 2 };
@@ -86,7 +91,27 @@ const named = (x: Input) => [...new Set(x.trade.flatMap((b) => (b.partners.lengt
 
 function empty(x: Input): Note[] {
   if (x.run.table.y.some((v) => !Number.isNaN(v))) return [];
-  return [EMPTY];
+  return [unpaired(x) ?? EMPTY];
+}
+
+/** КОРРЕЛ молчит и тогда, когда данные есть: общих периодов мало или один из рядов не меняется. */
+function unpaired(x: Input): Note | null {
+  const title = 'Корреляция не считается';
+  let most = 0;
+  for (const n of calls(x, ['КОРРЕЛ']))
+    for (const r of x.run.runs) {
+      const [a, b] = n.args.map((k) => r.memo.get(k));
+      if (!a || !b) continue;
+      const at = new Map(b.axis.labels.map((l, t) => [l, t]));
+      const row = (v: Val, i: number) => (v.dim === 'total' ? 0 : i);
+      for (let i = 0; i < Math.max(a.items.length, b.items.length); i++) {
+        const pairs = a.axis.labels.filter((l, t) => at.has(l) && Number.isFinite(a.y[row(a, i) * width(a) + t]) && Number.isFinite(b.y[row(b, i) * width(b) + at.get(l)!])).length;
+        most = Math.max(most, pairs);
+      }
+    }
+  if (!most) return null;
+  if (most < 3) return { level: 'stop', title, text: `Общих периодов с данными у двух рядов ${most === 1 ? 'один' : 'два'}, а нужно хотя бы три: по двум точкам корреляция всегда равна 1 или −1 и ничего не значит. Возьмите больше лет.` };
+  return { level: 'stop', title, text: 'Данные есть, но один из рядов за эти годы не меняется. Корреляция с постоянным числом не определена.' };
 }
 
 function missing(x: Input): Note[] {
@@ -307,10 +332,25 @@ function few(x: Input): Note[] {
   const filled = axis.labels.filter((_, t) => x.run.table.rows.some((_, i) => !Number.isNaN(x.run.table.y[i * w + t]))).length;
   if (filled >= 5 || filled < 1) return [];
   const n = count(filled, 'год', 'года', 'лет');
+  const pairs = x.run.table.rows.some((_, i) => axis.labels.filter((_, t) => !Number.isNaN(x.run.table.y[i * w + t])).length > 1);
+  if (!pairs) return [warn(`Всего ${n} с данными`, filled > 1 ? 'Ни в одной строке нет двух лет с данными, поэтому сравнивать годы между собой не с чем.' : 'Сравнить этот год не с чем: за остальные выбранные годы чисел нет.')];
   return [{ level: filled < 3 ? 'warn' : 'info', title: `Всего ${n} с данными`, text: 'Разницу между годами видно, а о тенденции по такому короткому ряду судить рано.' }];
 }
 
 const TINY = 1000;
+
+const perHead = (x: Input, id: string): boolean => x.run.blocks.some((b) => b.id.toUpperCase() === id && ((b.kind === 'macro' && /PCAP/.test(b.code)) || (b.kind === 'calc' && !!x.run.calc[id] && [...refs(x.run.calc[id])].some((k) => k !== id && perHead(x, k)))));
+
+/** Какие периоды служат базой: у CAGR это первый из двух, у ИНДЕКС названный, у РОСТ все, от которых есть с чем сравнить. */
+function bases(n: Extract<Node, { t: 'call' }>, v: Val, memo: Map<Node, Val>): (t: number) => boolean {
+  const { labels } = v.axis;
+  if (n.f === 'РОСТ') return ((k) => (t) => t + k < labels.length)(lagSize(n, v, memo));
+  const arg = n.args[1];
+  if (!arg) return (t) => t === 0;
+  const want = arg.t === 'str' ? arg.v : String(memo.get(arg)?.y[0]);
+  const list = labels.flatMap((l, t) => (l === want || l.startsWith(`${want}-`) ? [t] : []));
+  return n.f === 'CAGR' ? (t) => t === list[0] : (t) => list.includes(t);
+}
 
 /** Прирост в процентах от копеечной базы впечатляет, но ничего не значит. */
 function smallBase(x: Input): Note[] {
@@ -321,12 +361,13 @@ function smallBase(x: Input): Note[] {
   for (const n of calls(x, ['РОСТ', 'CAGR', 'ИНДЕКС']))
     for (const r of x.run.runs) {
       const v = r.memo.get(n.args[0]);
-      if (!v || v.unit.k !== 'money') continue;
+      // Доллары на человека малы сами по себе: это не маленькая поставка
+      if (!v || v.unit.k !== 'money' || [...refs(n.args[0])].some((k) => perHead(x, k))) continue;
       const vw = width(v);
+      const base = bases(n, v, r.memo);
       v.items.forEach((it, i) => {
         const line = v.y.subarray(i * vw, (i + 1) * vw);
-        // Первый год ряда тоже база; смотрим на все годы, кроме последнего
-        if (!line.subarray(0, Math.max(1, vw - 1)).some((q) => q > 0 && q < TINY)) return;
+        if (!line.some((q, t) => base(t) && q > 0 && q < TINY)) return;
         for (const s of shown) if ((s.country ?? '') === r.id && (v.dim === 'total' || s.item === it.id)) hit.add(s.label);
       });
     }
@@ -363,7 +404,9 @@ function halfWeighed(x: Input): Note[] {
       if (k.t === 'bin' && k.op === '/') take(k.a, k.b);
       if (k.t === 'call' && ['ФИШЕР', 'ЛАСПЕЙРЕС', 'ПААШЕ', 'ФИЗОБЪЁМ', 'СОПОСТ'].includes(k.f)) take(k.args[0], k.args[1]);
     });
-  if (!bad.size) return [];
+  // Если вес известен у всех поставок, завышать нечему
+  const whole = x.run.runs.every((r) => [...tons].every((i) => ((c) => !!c && c[0].every((v, t) => v >= c[1][t] * (1 - 1e-6)))((r.env[i] as Grid | undefined)?.cover)));
+  if (!bad.size || whole) return [];
   const names = and([...bad]);
   return [warn('Цена может быть завышена', `В ${bad.size > 1 ? 'блоках' : 'блоке'} ${names} стоимость всех поставок, а вес известен только у части. Выберите там «В долларах, где известен вес».`)];
 }
@@ -396,7 +439,7 @@ function priceCover(x: Input): Note[] {
     x.run.runs.flatMap((r) => {
       const [v, q] = n.args.slice(0, 2).map((a) => r.memo.get(a));
       if (!v || !q) return [];
-      const cut = n.args[2]?.t === 'num' ? n.args[2].v : CUT;
+      const cut = (n.args[2] && r.memo.get(n.args[2])?.y[0]) ?? CUT;
       return priceSums(v, q, cut).flatMap((s, t) => (s.all > 0 ? [{ who: r.label, year: v.axis.labels[t], part: s.p1q1 / s.all, cut }] : []));
     }),
   );

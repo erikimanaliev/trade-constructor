@@ -193,6 +193,8 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
       case 'СЧЁТ':
         return counted(a, at);
       case 'РАНГ': {
+        // У строки без торговли места нет
+        if (Number.isNaN(pick(c.memo.get(x)!, item, at) ?? NaN)) return no();
         // Нулевые строки без торговли в месте не участвуют. Мешают они, только если есть отрицательные
         if (column(a, at).some((y) => y < 0) && living(a, at, true).length) return no();
         if (a.t === 'ref') return atom(`RANK(${cell(a, at).s},${area(a, at)})`);
@@ -221,6 +223,8 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
       case 'СКОЛЬЗ': {
         const k = b.t === 'num' ? b.v : no();
         const i = v.axis.labels.indexOf(at);
+        // До начала ряда окно неполное, и среднего нет
+        if (i + 1 < k) return atom('NA()');
         return many('AVERAGE', a, v.axis.labels.slice(i + 1 - k, i + 1));
       }
       case 'НАКОП':
@@ -228,7 +232,7 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
       case 'CAGR': {
         const l = stretch(x.args);
         const span = (l.length - 1) / (v.axis.kind === 'month' ? 12 : 1);
-        return atom(`IF(${known(cell(a, l[0])).s}>0,((${bin(cell(a, l[l.length - 1]), '/', cell(a, l[0])).s})^(1/${span})-1)*100,NA())`);
+        return atom(`IF(AND(${known(cell(a, l[0])).s}>0,${known(cell(a, l[l.length - 1])).s}>=0),((${bin(cell(a, l[l.length - 1]), '/', cell(a, l[0])).s})^(1/${span})-1)*100,NA())`);
       }
       case 'СРЕДНЕЕ_ЗА':
         return many('AVERAGE', a, stretch(x.args), false);

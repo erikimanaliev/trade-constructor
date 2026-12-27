@@ -291,6 +291,8 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
   const cover: Grid['cover'] = q.weight || q.weighed ? [new Float64Array(size), new Float64Array(size)] : undefined;
   /** Для веса: стоимость тех же клеток. По ней видно, где вес просто не сообщили */
   const worth = q.weight ? new Map<string, Float64Array>() : null;
+  /** Весь известный вес без знака: ноль в сальдо может быть разницей двух равных весов */
+  const heavy = new Map<string, Float64Array>();
   let rows = 0;
   let counted = true;
 
@@ -308,7 +310,7 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
         const goods = src.product === 'k6' || src.product === 'k4' ? c.k : src.product ? c[src.product] : null;
         const len = own ? own.length : value.length;
         // Готовые суммы не говорят, из скольких записей они сложены
-        if (!c.n && !(src.product === 'k6' && src.path.includes('/f/'))) counted = false;
+        if (!c.n && !(src.product === 'k6' && src.path.includes('/f/') && !src.path.endsWith('/weights.parquet'))) counted = false;
         for (let s = 0; s < len; s++) {
           const r = own ? own[s] : s;
           const v = value[r];
@@ -339,6 +341,9 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
             const m = worth.get(id) ?? new Float64Array(size);
             m[t] += c.u ? weighed(c)[r] + c.u[r] : c.v[r];
             worth.set(id, m);
+            const h = heavy.get(id) ?? new Float64Array(size);
+            h[t] += v;
+            heavy.set(id, h);
           }
           let a = cells.get(id);
           if (!a) cells.set(id, (a = new Float64Array(size)));
@@ -356,7 +361,7 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
   if (q.by === 'partner') for (const i of picked.length ? picked : kin(q.reporter).map((g) => g.partner)) if (!cells.has(i)) cells.set(i, new Float64Array(size));
   if (q.by === 'total' && !cells.size) cells.set('total', new Float64Array(size));
   // Товар привезли, а веса нет ни у одной поставки: это неизвестный вес, а не ноль тонн
-  for (const [id, m] of worth ?? []) m.forEach((v, t) => v > 0 && !cells.get(id)![t] && (cells.get(id)![t] = NaN));
+  for (const [id, m] of worth ?? []) m.forEach((v, t) => v > 0 && !heavy.get(id)![t] && (cells.get(id)![t] = NaN));
   const ids = [...cells.keys()];
   let gaps: Gap[];
   if (q.reporter === 'world') {
