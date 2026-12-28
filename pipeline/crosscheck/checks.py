@@ -196,6 +196,7 @@ NOT_CHECKED = [
 
 SERIES = {"import": "импорт России", "usd": "курс доллара", "brent": "нефть Brent"}
 METHODS = "Методы для месячных рядов"
+PAPERS = "Известные статьи"
 SUP = (
     "Статистика совпала, а вероятность считается по-разному: strucchange берёт приближение Хансена 1997 года, сайт решает уравнение Эстреллы 2003 года. "
     "Прямая имитация, 48 тысяч повторов, дала 0,0083 ± 0,0008, это ближе к сайту. Вывод в обоих случаях один: перелом есть."
@@ -253,7 +254,9 @@ def main() -> None:
     if not (o.site and o.raw):
         a.error("нужны --site и --raw или один --methods")
     s = json.loads(o.site.read_text())
-    groups = [g for g in (from_files(s, o.raw), others(s), presets(o.presets), o.methods and methods(o.methods)) if g]
+    # Блок статей пишет verify/papers.ts, здесь он только переносится
+    papers = next((g for g in json.loads(OUT.read_text())["groups"] if g["title"] == PAPERS), None)
+    groups = [g for g in (from_files(s, o.raw), others(s), papers, presets(o.presets), o.methods and methods(o.methods)) if g]
     OUT.write_text(json.dumps({"date": datetime.date.today().isoformat(), "groups": groups, "notChecked": NOT_CHECKED}, ensure_ascii=False, indent=1) + "\n")
     for g in groups:
         print("\n" + g["title"])

@@ -10,6 +10,7 @@
  *    Данные: github.com/pachadotdev/tradepolicy, CC BY 4.0, отобраны нужные столбцы и годы. Ответы: r.tiid.org/R_structural_gravity.
  * 3. Индекс сложности экономики за 2023 год (список в Википедии по Атласу и OEC): другие коды товаров, поэтому только порядок стран.
  * 4. Слепой пересчёт (blind.json): 27 чисел, посчитанных по формулам из статей тем, кто кода сайта не видел.
+ * 5. Таблицы известных статей (papers.ts): Santos Silva и Tenreyro (2006), Arellano и Bond (1991).
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -19,6 +20,7 @@ import { decodeParquet } from '../src/engine/data/store';
 import { BY_ISO } from '../src/engine/refs';
 import { runRecipe } from '../src/engine/run';
 import { fit } from '../src/engine/stats/fit';
+import { close, papers } from './papers';
 import { correlation } from './rank';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -206,6 +208,9 @@ if (JSON.parse(readFileSync(join(HERE, '../data/baci.json'), 'utf8')).version ==
     const got = (await ask(id, p)).get(row)?.[col] ?? NaN;
     add(`Слепой пересчёт: ${INDICATOR.get(id)!.name}, ${source}`, 1, Math.abs(got - want) <= 2e-6 * Math.abs(want) ? [] : [[`${row} ${col}`, got, want]]);
   }
+
+// 5. Известные статьи ----------------------------------------------------------------
+for (const p of await papers()) add(p.what, p.lines.length, p.lines.filter((l) => !close(l)).map((l) => [l.name, l.got, l.want]));
 
 mkdirSync(OUT, { recursive: true });
 writeFileSync(join(OUT, 'published.json'), JSON.stringify(report));
