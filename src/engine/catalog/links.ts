@@ -9,6 +9,7 @@ import { makeProductFilter, type Level } from '../products';
 import type { Params } from '../recipe';
 import { BY_CODE, country, countryLabel } from '../refs';
 import { sameFor } from '../say';
+import { blindFor, doubtFor } from '../unseen';
 import { sheetCountries } from '../sheet';
 import { USD } from '../unit';
 import { background } from './background';
@@ -248,6 +249,7 @@ export const LINK_INDICATORS: Indicator[] = [
           { keep: true, texts: [{ id: 'state', label: 'Что случилось', get: (x) => (x.b >= c ? 'появился' : 'пропал') }] },
         ),
         broken: back.broken,
+        blind: await doubtFor(store, [me], p.years, { flow, ...q }),
         notes: [
           ...(silent.length ? [warn('Пропажа может быть только на бумаге', `За ${and(silent.map(String))} ${silent.length > 1 ? 'годы' : 'год'} отчётов ${countryLabel(me, 'g')} в BACI нет, видно лишь то, что сообщили партнёры. Если партнёр не назвал эту торговлю, здесь она выглядит прекратившейся.`)] : []),
           ...notes,
@@ -334,6 +336,7 @@ export const LINK_INDICATORS: Indicator[] = [
           'x',
           { bar: 'p' },
         ),
+        blind: await blindFor(store, [me], year, goods(p)),
         ...back,
         records: rows,
         steps: {

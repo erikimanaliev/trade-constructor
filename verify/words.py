@@ -16,7 +16,7 @@ from collections import Counter
 
 from words_core import ROOT, Columns, Reader, Table, Wrong, flat, load, need, table, unknown
 from words_models import model
-from words_own import OWN
+from words_own import OWN, blind, cut, halted
 
 # ---------- По-английски то же самое ----------
 
@@ -25,8 +25,8 @@ SENSE = [
     ("не доказано", r"не доказан|доказать, что они разные, нельзя|под вопросом", r"not proven|No difference proven|cannot be proven|cannot prove|in doubt|in question"),
     ("не видно", r"связь не видна|не подтверждается", r"no association is visible|association is not visible|not confirmed"),
     ("только на уровне 10 %", r"только на уровне 10", r"only at the 10"),
-    ("нельзя сравнивать", r"не все годы можно сравнивать|нельзя сравнивать|сравнивать нельзя|не сравнить|не сравниваем|сравнить можно не везде|сравнить годы нельзя", r"cannot be compared|not all years can be compared|do not compare"),
-    ("максимум", r"\bмаксимум за|максимум \d|выше всего|выше всех", r"\b(?:highest|maximum|high of|peak)\b"),
+    ("нельзя сравнивать", r"не все годы можно сравнивать|нельзя сравнивать|сравнивать нельзя|сравнивать \d{4} год с \d{4} нельзя|не сравнить|не сравниваем|сравнить можно не везде|сравнить годы нельзя", r"cannot be compared|not all years can be compared|do not compare"),
+    ("максимум", r"\bмаксимум за|максимум [\d−]|выше всего|выше всех", r"\b(?:highest|maximum|high of|peak)\b"),
     ("минимум", r"\bминимум за|минимум [\d−]|ниже всех", r"\b(?:lowest|minimum)\b"),
     ("наибольший рост", r"наибольший рост", r"largest growth"),
     ("наибольшее снижение", r"наибольшее снижение", r"largest decline"),
@@ -103,6 +103,9 @@ def check(item: dict, forms: dict) -> list[tuple[str, int, str | None]]:
             c = Columns(item["columns"]) if item.get("columns") else None
             if item["id"] in OWN:
                 OWN[item["id"]](r, t, c, p, {k: {f: flat(v) for f, v in x.items()} for k, x in forms.items()}, me)
+                blind(r, item)
+                cut(r, item)
+                halted(r)
             else:
                 table(r, t, me)
             r.opt(" ")
@@ -130,6 +133,20 @@ def notes(item: dict) -> list[tuple[str, int, str | None]]:
     return out
 
 
+# Показатели, которым пропуск не мешает: торговля с одним только Китаем и связи, где годы без отчётов не считаются обрывом
+CLEAR = {"index", "survival"}
+WARNED = r"неизвестна торговля|не отчитал|не сообщил|Сравнивать не с чем"
+
+
+def silent(item: dict) -> list[tuple[str, int, str | None]]:
+    """Беларусь после 2021 года: показатель обязан сказать о пропуске в тексте, отказаться считать или остановиться на 2021 годе"""
+    if not item["key"].startswith("пропуск:") or "," in item["key"] or item["id"] in CLEAR:
+        return []
+    text = flat(item.get("error") or " ".join(item.get("say") or []))
+    fine = re.search(WARNED, text) or ("2021" in text and not re.search(r"202[2-9]", text))
+    return [(text, 1, None if fine else "о торговле Беларуси с Россией нет данных, а текст об этом молчит")]
+
+
 def run(ru: dict, en: dict) -> list[dict]:
     rows: dict[str, dict] = {}
 
@@ -143,6 +160,12 @@ def run(ru: dict, en: dict) -> list[dict]:
 
     for item in ru["items"]:
         what = f"Фразы: {item['id'] if item['id'] not in ('model', 'p') else item['key']}"
+        quiet = silent(item)
+        if quiet:
+            add("Пропуски в данных: предупреждение в каждом показателе", item["key"], quiet)
+        # Отказ считать за годы без отчётов это правильный ответ, а не ошибка
+        if quiet and item.get("error"):
+            continue
         add(what, item["key"], check(item, ru["forms"]))
         add(what, item["key"], notes(item))
     need(len(ru["items"]) == len(en["items"]), "наборы фраз на двух языках разной длины")

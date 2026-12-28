@@ -40,6 +40,12 @@ for (const [id, ind] of INDICATOR) {
   for (const c of ind.controls as any[]) if (c.k === 'variant') for (const o of c.options) if (o.id !== ind.defaults.variant) add(`${id}:${o.id}`, id, { variant: o.id });
 }
 for (const s of [...read('indicators.json'), ...read('words.json')]) add(s.key, s.id, s.p);
+// Беларусь: с 2022 года о её торговле с Россией не сообщает никто. Каждый показатель обязан сказать об этом или отказаться считать
+for (const [id, ind] of INDICATOR) {
+  if (!ind.sources.includes('baci') || !(ind.controls as any[]).some((c) => c.k === 'countries')) continue;
+  const d = defaults(id);
+  add(`пропуск:${id}`, id, { countries: [['introversion', 'regional-share'].includes(id) ? 'u:eaeu' : 'BLR'], years: d.years[0] === d.years[1] ? [2024, 2024] : [2019, 2024], ...(d.partner === 'BLR' ? { partner: 'RUS' } : {}) });
+}
 for (const x of PRESETS as any[]) list.push({ key: `готовый:${x.id}`, recipe: x.recipe });
 for (const x of EXAMPLES as any[]) list.push({ key: `пример:${x.id}`, recipe: x.recipe });
 for (const [k, model] of Object.entries(read('models.json'))) list.push({ key: `модель:${k}`, recipe: { mode: 'model', model } });

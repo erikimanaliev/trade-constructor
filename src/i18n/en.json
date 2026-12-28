@@ -5297,5 +5297,9 @@
  "Насибулин Р.Р.": "Nasibulin R.R.",
  "Оценка инерционной и структурных составляющих индекса стоимости продукции и услуг видов экономической деятельности": "Estimating the inertial and structural components of the value index of goods and services by type of economic activity",
  "Вестник Самарского государственного экономического университета": "Vestnik of Samara State University of Economics",
- "В статье 2009 года сложность считали повторным усреднением, это метод отражений. Здесь взят собственный вектор, как в пакете ecomplexity Лаборатории роста Гарварда.": "The 2009 paper computed complexity by repeated averaging, the method of reflections. Here the eigenvector is used, as in the ecomplexity package of the Harvard Growth Lab."
+ "В статье 2009 года сложность считали повторным усреднением, это метод отражений. Здесь взят собственный вектор, как в пакете ecomplexity Лаборатории роста Гарварда.": "The 2009 paper computed complexity by repeated averaging, the method of reflections. Here the eigenvector is used, as in the ecomplexity package of the Harvard Growth Lab.",
+ "{0} (в {1} году {2} экспорта)": "{0} (in {1}, {2} of exports)",
+ "Рынки, о которых за один из двух лет не отчитался никто, убраны из обоих лет. {0} {1}.": "Markets for which nobody reported in one of the two years are removed from both years. {0} {1}.",
+ "Сильнее всего это затронуло": "This affected most",
+ "{0}: данные неполные, неизвестна торговля {1} за {2} год. В {3} году это было {4} {5}": "{0}: the data are incomplete, trade {1} is unknown for {2}. In {3} it was {4} of {5}"
 }

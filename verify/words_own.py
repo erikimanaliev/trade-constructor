@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from words_core import CODE, NAN, REF, Columns, Reader, Table, by_down, capital, flat, need, reported, table, unknown
+from words_core import CODE, NAN, REF, REPORTING, Columns, Reader, Table, by_down, capital, flat, need, reported, table, unknown
 
 NAME = {flat(c["n"]): c["i"] for c in REF["countries"]}
 G = {c["i"]: flat(c["g"]) for c in REF["countries"]}
@@ -37,6 +37,47 @@ def halted(r: Reader) -> set[str]:
         r.lit(" странам из выбранных.", " стране из выбранных.")
         need(n > 0 and named == 3, "сколько стран не названо")
     return out
+
+
+def blind(r: Reader, item: dict) -> None:
+    """«Беларусь: данные неполные, неизвестна торговля с Россией за 2024 год. В 2021 году это было 45,1 % экспорта.» в конце текста"""
+    one = len((item.get("p") or {}).get("countries") or []) == 1
+    # Доля в замечании посчитана по всем таким партнёрам сразу, в тексте названы не больше двух: меньше или столько же
+    most = [float(m[1].replace(",", ".")) for n in item.get("notes") or [] if (m := re.search(r"на (?:них|неё|него) приходилось ([\d,]+) %", flat(n["text"])))]
+    named = 0
+    while m := re.match(r" ?([^:.]+): данные неполные, ", r.rest):
+        need(m[1] in NAME, f"нет такой страны: {m[1]}")
+        r.at += m.end()
+        named += 1
+        start = r.rest
+        unknown(r, NAME[m[1]])
+        year = int(re.match(r".*? за (\d{4}) год", start)[1])
+        need(year in item["p"]["years"], f"{year} год не из этого расчёта")
+        r.lit(". В ")
+        seen, _ = r.raw()
+        need(str(int(seen)) in REPORTING["years"] and seen != year, f"год сравнения {seen:.0f}")
+        r.lit(" году это было ")
+        part, _ = r.raw()
+        need(0 < part <= 100 and (named > 1 or not one or not most or part <= max(most) + 0.05), f"доля {part} % больше, чем в замечании")
+        r.lit(" % экспорта.", " % импорта.", " % товарооборота.")
+    if named == 3 and r.opt(" То же относится ещё к "):
+        need(r.raw()[0] > 0, "сколько стран не названо")
+        r.lit(" странам из выбранных.", " стране из выбранных.")
+
+
+def cut(r: Reader, item: dict) -> None:
+    """Постоянная доля рынка: какие рынки убраны из обоих лет. Те же рынки и доли стоят в замечании"""
+    if not r.opt(" Рынки, о которых за один из двух лет не отчитался никто, убраны из обоих лет. "):
+        return
+    r.lit("Это ", "Сильнее всего это затронуло ")
+    note = " ".join(flat(n["text"]) for n in item.get("notes") or [])
+    found = re.findall(r"в (\d{4}) году ([\d,]+) % экспорта", r.rest)
+    need(found, "не названа доля убранных рынков")
+    for year, part in found:
+        need(f"в {year} году {part} % экспорта" in note, f"доли {part} % нет в замечании")
+        need(float(part.replace(",", ".")) >= 10, "мелкий пропуск в тексте не нужен")
+        r.numbers += 1
+    r.at = len(r.text)
 
 
 def skipped(r: Reader, rows: list, a, b) -> list[bool]:

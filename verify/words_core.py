@@ -287,7 +287,7 @@ def by_down(ids, key) -> list[int]:
 def table(r: Reader, t: Table, me: str | None) -> None:
     kind, last = t.axis["kind"], max((k[-1] for k in map(t.known, range(len(t.rows))) if k), default=-1)
     if last < 0:
-        r.lit("Данных для расчёта нет." if kind == "none" else f"За выбранные {'годы' if kind == 'year' else 'месяцы'} данных нет.")
+        r.lit("Данных для расчёта нет." if kind == "none" else f"За выбранные {'годы' if kind == 'year' else 'месяцы'} данных нет.", *(["Сравнивать не с чем: для такого расчёта нужен и более ранний год. Начните ряд раньше."] if kind == "year" else []))
     elif len(t.rows) == 1:
         one(r, t, me)
     elif len(t.rows) <= 3 and t.dim == "country" and kind != "none":

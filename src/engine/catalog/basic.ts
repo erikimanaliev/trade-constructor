@@ -3,6 +3,7 @@ import { frac, id, num, op, paren, sub, sup } from '../formula';
 import type { Params } from '../recipe';
 import { countryLabel } from '../refs';
 import { timesOf } from '../say';
+import { doubtFor } from '../unseen';
 import { about, ALL, BY, byWord, calc, COUNTRIES, FLOWS, flowOf, goods, LEVEL, macro, mates, minus, ONE_SHEET, PARTNERS, plus, PRODUCTS, r, span, times, total, trade, v, who, whose, YEARS } from './build';
 import { pct } from './complex/common';
 import { several } from './several';
@@ -294,7 +295,7 @@ export const BASIC_INDICATORS: Indicator[] = [
     chart: 'line',
     sources: ['baci', 'wb'],
     title: (p) => `Взаимная зависимость: ${countryLabel(p.countries[0])} и ${countryLabel(other(p))}${p.variant === 'gdp' ? ', к ВВП' : ''}`,
-    compute: (store, p) => {
+    compute: async (store, p) => {
       const line = (a: string, b: string) => ({
         id: a,
         label: p.variant === 'gdp' ? `Для ${countryLabel(a, 'g')}: торговля ${countryLabel(b, 'w')} к ВВП` : `Для ${countryLabel(a, 'g')}: доля ${countryLabel(b, 'g')}`,
@@ -306,7 +307,13 @@ export const BASIC_INDICATORS: Indicator[] = [
           unit: { k: 'share' as const },
         },
       });
-      return several(store, [line(p.countries[0], other(p)), line(other(p), p.countries[0])]);
+      const s = await several(store, [line(p.countries[0], other(p)), line(other(p), p.countries[0])]);
+      // Пропуск портит знаменатель, всю торговлю страны. Смотрим только годы, о которых говорит текст
+      const t = s.table!;
+      const w = t.axis.labels.length;
+      const known = t.axis.labels.filter((_, n) => t.y[n] > 0 && t.y[w + n] > 0).map(Number);
+      const blind = p.variant === 'gdp' || !known.length ? [] : await doubtFor(store, [p.countries[0], other(p)], [known[0], known[known.length - 1]], { flow: 'turnover' });
+      return { ...s, blind };
     },
     say({ table: t }, p) {
       if (!t) return [];

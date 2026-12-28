@@ -8,6 +8,7 @@ import { makeProductFilter, type ProductFilter } from '../../products';
 import type { Params } from '../../recipe';
 import { BROADS, BY_CODE, country, countryLabel, expandCountries, productLabel } from '../../refs';
 import { value } from '../../say';
+import { BIG } from '../../unseen';
 import { USD } from '../../unit';
 import type { Indicator } from '../types';
 import { cell, columnsOf, inFocus, info, listed, mirrored, pct, preliminary, SHARE, span, warn } from './common';
@@ -203,7 +204,14 @@ export const cms: Indicator = {
       return `${several ? `${name(x.iso)}: без ${x.gone.codes.length > 1 ? 'рынков' : 'рынка'} ` : ''}${who} (в ${p.years[when]} году ${pct(x.gone.part[when], x.gone.part[when] < 0.1 ? 1 : 0)} экспорта)`;
     });
     const one = all[0];
+    // Без крупного рынка прирост в тексте это не весь прирост экспорта
+    const blind = all.filter((x) => Math.max(...x.gone.part) >= BIG).sort((a, b) => Math.max(...b.gone.part) - Math.max(...a.gone.part)).map((x) => {
+      const when = x.gone.part[0] ? 0 : 1;
+      const names = several ? name(x.iso) : listed(x.gone.codes.map((k) => (BY_CODE.has(k) ? name(BY_CODE.get(k)!.i) : String(k))), 3);
+      return `${names} (в ${p.years[when]} году ${pct(x.gone.part[when])} экспорта)`;
+    });
     const common = {
+      blind: blind.length ? [`Рынки, о которых за один из двух лет не отчитался никто, убраны из обоих лет. ${several ? 'Сильнее всего это затронуло' : 'Это'} ${listed(blind, 3)}.`] : [],
       notes: [
         ...(cut.length ? [warn('Часть рынков убрана', `О торговле с ними в ${from} или ${to} году не сообщила ни одна сторона, поэтому сравнить годы нельзя. ${several ? cut.join('. ') : `Это ${cut[0]}`}.`)] : []),
         ...(goods.broad ? [info('Товары взяты укрупнённо', 'Для стран вне СНГ и Китая торговля по партнёрам есть только по десяти укрупнённым группам. Чтобы страны можно было сравнить, они взяты для всех.')] : []),

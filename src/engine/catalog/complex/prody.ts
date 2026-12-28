@@ -9,7 +9,7 @@ import { frac, id, op, paren, row, sub, sum } from '../../formula';
 import { BY_CODE, countryLabel, expandCountries, productLabel } from '../../refs';
 import { notSameFor, sameFor } from '../../say';
 import { USD } from '../../unit';
-import { unevenYears } from '../../unseen';
+import { blindFor, unevenYears } from '../../unseen';
 import type { Indicator } from '../types';
 import { cell, columnsOf, COUNT, during, fourDigits, info, listed, mirrored, pct, PPP, preliminary, SHARE, span } from './common';
 
@@ -119,6 +119,7 @@ export const expy: Indicator = {
         'expy',
         { scatter: { x: 'income', y: 'expy', size: 'x' } },
       ),
+      blind: await blindFor(store, list.map((c) => c.iso), year),
       notes: [
         ...(await preliminary(store, year)),
         ...(await mirrored(store, list.map((c) => c.iso), [year, year])),

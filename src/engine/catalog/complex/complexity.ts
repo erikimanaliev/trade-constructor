@@ -10,7 +10,7 @@ import type { Note } from '../../outcome';
 import { BY_CODE, countryLabel, expandCountries, productLabel } from '../../refs';
 import { notSameFor, sameFor } from '../../say';
 import { USD } from '../../unit';
-import { unevenYears } from '../../unseen';
+import { blindFor, unevenYears } from '../../unseen';
 import type { Indicator } from '../types';
 import { cell, columnsOf, COUNT, during, fourDigits, info, listed, mirrored, num as digits, pct, preliminary, SHARE, span, warn } from './common';
 
@@ -122,6 +122,7 @@ export const eci: Indicator = {
         'eci',
         { scatter: { x: 'div', y: 'eci', size: 'x' } },
       ),
+      blind: await blindFor(store, list.map((r) => r.iso), year),
       notes: [...(await preliminary(store, year)), ...(await mirrored(store, list.map((r) => r.iso), [year, year])), ...unsure(w), ...(want ? missing(w, chosen) : [])],
       records: w.records,
       steps: { ...steps(w), calc: { text: `Сравнили наборы товаров ${count(nc, 'страны', 'стран', 'стран')} и расставили их по сложности` } },
@@ -392,6 +393,7 @@ export const space: Indicator = {
         SPACE_SORT[p.variant ?? 'near'] ?? 'density',
         { scatter: { x: 'density', y: 'pci', size: 'w' } },
       ),
+      blind: await blindFor(store, [iso], year),
       notes: [
         warn('Плотность это не совет', 'Она говорит, что этот товар часто вывозят те же страны, что и уже имеющиеся у страны. Это связь, а не совет, что производить: спрос, издержки, логистику, пошлины и санкции метод не видит.'),
         ...(await preliminary(store, year)),

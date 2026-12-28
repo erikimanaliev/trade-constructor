@@ -69,6 +69,14 @@ class Words(unittest.TestCase):
             ("с Россией", "с Германией"), ("2022–2024", "2019–2024"), ("годы.", "год."),
         )  # fmt: skip
 
+    def test_silent_gap(self):
+        gap = lambda say, **x: words.silent({"key": "пропуск:eci", "id": "eci", "p": {}, "say": [say], **x})[0][2]
+        self.assertIsNone(gap("Беларусь: данные неполные, неизвестна торговля с Россией за 2024 год."))
+        self.assertIsNone(gap("Последние данные за 2021 год: 0,28."))
+        self.assertIsNone(gap("", error="Место этих стран узнать нельзя: не отчитались ни они сами, ни партнёры."))
+        self.assertIsNotNone(gap("Беларусь на 34-м месте (ECI 0,78)."))
+        self.assertIsNotNone(gap("В 2024 году 3 %. С 2021 года снижение на 2 п. п."))
+
     def test_own_text(self):
         self.spoiled(
             lambda s: table(s, [0.1, 0.1, 0.1, 0.1, 0.1, 0.42, 0.02, 0.02, 0.02, 0.02, 0.02, 0.042], ("RUS", "CHN"), {"k": "share"}, id="mutual", p={"countries": ["RUS"], "partner": "CHN"}),
