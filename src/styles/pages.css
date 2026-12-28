@@ -592,6 +592,11 @@
   line-height: 1.45;
   color: var(--ink-2);
 }
+.lit small {
+  display: block;
+  font-size: var(--t-13);
+  color: var(--ink-3);
+}
 .lit .icon,
 .src .icon,
 .data-set .icon {
