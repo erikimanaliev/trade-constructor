@@ -42,8 +42,14 @@ export type Part =
   | { k: 'chart' };
 
 const HOLE = 'н/д';
-/** Столько строк текста и периодов помещается на один альбомный лист, полная таблица лежит в книге Excel */
+/** Столько строк таблицы показываем, полная лежит в книге Excel */
 const ROWS = 25;
+/** Альбомный лист в пунктах: место под заголовком таблицы, строка текста шрифтом 10, отступы одной строки таблицы */
+const SHEET = 403;
+const TEXT = 11.5;
+const PAD = 1.5;
+/** Сколько знаков шрифтом 10 помещается по ширине альбомного листа */
+const SHEET_WIDTH = 145;
 /** Столько знаков названия помещается в одну строку первого столбца альбомной таблицы */
 const NAME = 32;
 const PERIODS = 14;
@@ -169,11 +175,17 @@ function tableGrid(title: string, t: TableResult, view: View): Grid {
 function columnsGrid(title: string, c: ColumnsResult): Grid {
   const w = c.cols.length;
   // Строки уже стоят в порядке показателя, тот же порядок на странице и в Excel. Пересортировка теряла бы, например, самые большие падения
-  const top = [...c.rows.keys()].slice(0, ROWS);
   const texts = c.texts ?? [];
+  const n = w + texts.length;
+  const what = c.cols.flatMap((x) => (x.what ? [`${x.label}: ${x.what}.`] : []));
+  // На альбомном листе место делят строки, шапка и примечания: иначе последняя строка уезжает на пустой лист
+  const lines = (s: string, share: number, more = 0) => Math.ceil((s.length + more) / (SHEET_WIDTH * share - 2));
+  const head = Math.max(...c.cols.map((x) => lines(x.label, 0.7 / n, x.unit.k === 'num' ? 0 : 8)));
+  let room = SHEET - PAD - TEXT * (head + 1 + Math.ceil(what.join(' ').length / SHEET_WIDTH));
+  const high = (i: number) => PAD + TEXT * Math.max(lines(c.rows[i].label, 0.3), ...texts.map((x) => lines(x.v[i] ?? '', 0.7 / n)));
+  const top = [...c.rows.keys()].slice(0, ROWS).filter((i) => n <= 5 || (room -= high(i)) >= 0);
   const cols = c.cols.map((x, j) => ({ ...writer(top.map((i) => c.y[i * w + j]), x.unit), name: x.label, j }));
   const rows = top.map((i) => [c.rows[i].label, ...cols.map((x) => x.cell(c.y[i * w + x.j])), ...texts.map((x) => x.v[i])]);
-  const n = w + texts.length;
   return {
     caption: title,
     head: [['Строка', ...cols.map((x) => [x.name, x.label].filter(Boolean).join(', ')), ...texts.map((x) => x.label)]],
@@ -182,7 +194,7 @@ function columnsGrid(title: string, c: ColumnsResult): Grid {
     widths: [0.3, ...Array.from({ length: n }, () => 0.7 / n)],
     wide: n > 5,
     notes: [
-      ...c.cols.flatMap((x) => (x.what ? [`${x.label}: ${x.what}.`] : [])),
+      ...what,
       ...holes(rows),
       ...new Set(cols.flatMap((x) => x.notes)),
       ...(top.length < c.rows.length ? [`В таблице ${count(top.length, 'строка', 'строки', 'строк')} из ${fmt(c.rows.length, 0)}, порядок тот же, что на сайте. Все числа есть в книге Excel.`] : []),

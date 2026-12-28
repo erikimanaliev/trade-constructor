@@ -111,10 +111,9 @@ export async function picture(recipe: Recipe, out: Outcome, meta: ExportMeta): P
     const parts: string[] = [];
     title.forEach((t) => (parts.push(`<text x="${PAD}" y="${y}" font-size="24" font-weight="600" fill="${BLUE}">${esc(t)}</text>`), (y += 31)));
     y += 2;
-    if (sub) {
-      parts.push(`<text x="${PAD}" y="${y}" font-size="16" font-weight="600" fill="${INK}">${esc(sub)}</text>`);
-      y += 26;
-    }
+    const under = wrap(sub, W - PAD * 2, 16, 600);
+    under.forEach((t) => (parts.push(`<text x="${PAD}" y="${y}" font-size="16" font-weight="600" fill="${INK}">${esc(t)}</text>`), (y += 22)));
+    if (under.length) y += 4;
     let x = PAD;
     for (const l of legend) {
       const w = textWidth(l.text, 14) + 42;

@@ -22,6 +22,8 @@ const NS = `xmlns:w="${OPEN}/wordprocessingml/2006/main" xmlns:r="${OPEN}/office
 /** Размеры в двадцатых долях пункта: ширина текста на книжном и альбомном листе */
 const WIDTH = 9354;
 const WIDE = 14570;
+/** Столько знаков формулы помещается между полем и её номером */
+const LINE = 54;
 /** Картинка: 16,5 см на 12 см, в единицах EMU */
 const [PIC_W, PIC_H] = [5940000, 4320000];
 
@@ -82,7 +84,7 @@ class Writer {
     const widths = [600, WIDTH - 1300, 700];
     this.out.push(
       `<w:tbl><w:tblPr><w:tblW w:w="${WIDTH}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr>${gridXml(widths)}` +
-        `<w:tr><w:trPr><w:cantSplit/></w:trPr>${cell(widths[0], para('Formula', ''))}${cell(widths[1], para('Formula', toOmml(f)))}${cell(widths[2], para('Formula', `${run('(')}${field('Формула', ++this.formulas)}${run(')')}`, '<w:jc w:val="right"/>'))}</w:tr></w:tbl>`,
+        `<w:tr><w:trPr><w:cantSplit/></w:trPr>${cell(widths[0], para('Formula', ''))}${cell(widths[1], para('Formula', toOmml(f, LINE)))}${cell(widths[2], para('Formula', `${run('(')}${field('Формула', ++this.formulas)}${run(')')}`, '<w:jc w:val="right"/>'))}</w:tr></w:tbl>`,
       para('Gap', ''),
     );
   }
@@ -97,7 +99,7 @@ class Writer {
     const line = (tag: string) => `<w:${tag} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`;
     const row = (cells: Span[], head: boolean, i: number) => {
       const edge = head ? (i === g.head.length - 1 ? line('bottom') : '') : g.rules?.includes(i) ? line('top') : '';
-      const props = `${keep && (head || i < last) ? '<w:keepNext/>' : ''}`;
+      const props = `${keep && (head || i < last) ? '<w:keepNext/>' : ''}${g.wide ? TIGHT : ''}`;
       return `<w:tr><w:trPr><w:cantSplit/>${head ? '<w:tblHeader/>' : ''}</w:trPr>${cells
         .map((c, j) => {
           const jc = { l: '', c: 'center', r: 'right' }[g.align[j]];
@@ -136,7 +138,12 @@ export function writeDocx(title: string, parts: Part[], date: string, chart?: Pi
   parts.forEach((p, i) => {
     // Заголовок уходит на альбомный лист вместе со своей таблицей
     const next = broad(p) || (p.k === 'head' && broad(parts[i + 1]));
-    if (next !== wide) w.out.push(`<w:p><w:pPr><w:pStyle w:val="Gap"/>${section(wide)}</w:pPr></w:p>`);
+    if (next !== wide) {
+      // Границу листа держит само примечание к таблице: отдельный абзац мог бы уйти на лишний пустой лист
+      const end = w.out.length - 1;
+      if (wide && w.out[end].includes('w:val="TableNote"')) w.out[end] = w.out[end].replace('</w:pPr>', `${section(wide)}</w:pPr>`);
+      else w.out.push(`<w:p><w:pPr><w:pStyle w:val="Gap"/>${section(wide)}</w:pPr></w:p>`);
+    }
     wide = next;
     w.part(p, title, chart);
   });
@@ -193,6 +200,8 @@ const style = (id: string, name: string, ppr: string, rpr = '', { base = 'Normal
 const letter = (id: string, name: string, rpr: string) => `<w:style w:type="character" w:styleId="${id}"><w:name w:val="${name}"/><w:qFormat/><w:rPr>${rpr}</w:rPr></w:style>`;
 const size = (n: number) => `<w:sz w:val="${n}"/><w:szCs w:val="${n}"/>`;
 const space = (before: number, after: number, line = 240) => `<w:spacing w:before="${before}" w:after="${after}" w:line="${line}" w:lineRule="auto"/>`;
+/** На альбомном листе строки таблицы стоят плотнее, чтобы она поместилась целиком */
+const TIGHT = space(15, 15);
 const FLAT = '<w:ind w:firstLine="0"/>';
 const ROMAN = '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"/>';
 

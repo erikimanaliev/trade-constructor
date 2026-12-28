@@ -29,8 +29,9 @@ describe('одна формула, четыре вывода', () => {
     expect(toLatex(f)).toBe("X_{ij} = \\beta_{1} \\ln \\mathrm{DIST}_{ij} + \\chi_{j} + \\min V''");
     // Две буквы индекса это два индекса, а не слово
     expect(toMathML(sub(id('X'), id('ij')))).toContain('<msub><mi>X</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub>');
-    const run = (t: string) => new RegExp(`<m:r>(<m:rPr><m:sty m:val="p"/></m:rPr>)?<w:rPr>[^/]*/></w:rPr><m:t xml:space="preserve">${t}</m:t>`).exec(toOmml(f));
-    expect(run('ij')![1]).toBeUndefined();
+    const run = (t: string) => new RegExp(`<m:r>(<m:rPr>(?:<m:sty m:val="p"/>|<m:nor/>)</m:rPr>)?<w:rPr>[^/]*/></w:rPr><m:t xml:space="preserve">${t}</m:t>`).exec(toOmml(f));
+    expect(run('i')![1]).toBeUndefined();
+    expect(run('j')![1]).toBeUndefined();
     expect(run('DIST')![1]).toBeDefined();
     expect(run('min')![1]).toBeDefined();
   });
@@ -39,6 +40,26 @@ describe('одна формула, четыре вывода', () => {
     expect(o).toContain('>+</m:t>');
     expect(o).toContain('>=</m:t>');
     expect(o).toContain('>\u2009ln\u2009</m:t>');
+  });
+  test('в Word слова это обычный текст, модуль это скобка, одиночная черта остаётся знаком', () => {
+    expect(toOmml(text('если есть торговля'))).toContain('<m:rPr><m:nor/></m:rPr>');
+    const abs = toOmml(row(op('|'), frac(id('a'), id('b')), op('−'), id('c'), op('|'), op('·'), id('d')));
+    expect(abs).toContain('<m:dPr><m:begChr m:val="|"/><m:endChr m:val="|"/></m:dPr>');
+    expect(abs).not.toContain('>|</m:t>');
+    expect(toOmml(paren(id('p'), op('|'), id('q')))).toContain('>|</m:t>');
+  });
+  test('длинное уравнение в Word стоит в несколько строк, и ничего не теряется', () => {
+    const terms = Array.from({ length: 9 }, (_, k) => row(sub(id('β'), num(String(k))), sub(id('DIST'), id('ij')))).flatMap((x, i) => (i ? [op('+'), x] : [x]));
+    const letters = (x: string) => [...x.matchAll(/<m:t [^>]*>([^<]*)/g)].map((m) => m[1]).join('');
+    const top = eq(id('X'), row(...terms));
+    const inside = eq(id('X'), row(op('exp'), paren(...terms), op('·'), id('ε')));
+    for (const f of [top, inside]) {
+      expect(toOmml(f, 200)).not.toContain('eqArr');
+      expect(toOmml(f, 40)).toContain('<m:eqArr>');
+      expect(letters(toOmml(f, 40))).toBe(letters(toOmml(f)));
+    }
+    // Внутри скобок строки держат сами скобки
+    expect(toOmml(inside, 40)).toContain('<m:d><m:e><m:eqArr>');
   });
   test('спецсимволы не ломают разметку', () => {
     expect(toMathML(text('A & B < C'))).toContain('A &amp; B &lt; C');

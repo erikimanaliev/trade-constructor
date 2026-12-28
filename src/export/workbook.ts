@@ -613,7 +613,7 @@ function columnsChart(o: Outcome, c: ColumnsResult, recipe: Recipe, used: Set<st
   s.set(head, 2, { v: c.cols[k].label, s: HEAD_R });
   top.forEach((i, r) => {
     s.set(head + 1 + r, 1, { v: c.rows[i].label });
-    s.set(head + 1 + r, 2, { v: c.y[i * w + k], f: `${quoteSheet(ANSWER)}!${addr(HEAD_AT + 2 + i, 3 + k)}`, s: { num: numberFormat(c.cols[k].unit, c.y) } });
+    s.set(head + 1 + r, 2, { v: c.y[i * w + k], f: `${quoteSheet(ANSWER)}!${addr(HEAD_AT + 2 + i, 3 + k)}`, s: { num: numberFormat(c.cols[k].unit, top.map((x) => c.y[x * w + k])) } });
   });
   if (top.length) s.charts.push({ kind: 'bar', title: o.title, at: [4, 1, CHART_ROWS, 6], yTitle: name(k, d.label), yFormat: d.format, series: [{ name: s.text(addr(head, 2)), cats: s.text(`A${head + 1}:A${head + top.length}`), vals: s.numbers(`B${head + 1}:B${head + top.length}`), color: SERIES[0] }] });
   return s;
