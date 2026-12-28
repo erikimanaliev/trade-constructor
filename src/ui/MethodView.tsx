@@ -1,4 +1,5 @@
 import type { Method } from '@/engine/outcome';
+import { READ } from '@/engine/catalog/read';
 import { ref, refLink } from '@/engine/catalog/refs';
 import { Icon } from './icons';
 import { Formula, Sym } from './Math';
@@ -75,10 +76,26 @@ export function Literature({ ids }: { ids: string[] }) {
                 r.title
               )}
               {`. ${r.where}. ${r.year}.`}
+              <Checked id={id} link={link} />
             </li>
           );
         })}
       </ul>
     </>
   );
+}
+
+/** По какому тексту сверена формула. Если сам источник прочитать не удалось, так и пишем. */
+function Checked({ id, link }: { id: string; link?: string }) {
+  const r = READ[id];
+  if (!r) return <small>Полный текст открыть не удалось, формула по нему не сверена.</small>;
+  if (r.how === 'text' && r.url === link) return <small>Источник открыт, сверено по нему.</small>;
+  const a = (label: string) => (
+    <a href={r.url} target="_blank" rel="noreferrer">
+      {label}
+    </a>
+  );
+  if (r.how === 'text') return <small>Сверено по {a('открытому тексту')}.</small>;
+  if (r.how === 'code') return <small>Сам источник не прочитан, сверено по программе {a(r.by!)}.</small>;
+  return <small>Сам источник не прочитан, сверено по работе, где метод описан: {a(r.by!)}.</small>;
 }
