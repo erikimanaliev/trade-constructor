@@ -13,7 +13,7 @@ import { sheetCountries } from '../sheet';
 import { USD } from '../unit';
 import { background } from './background';
 import { about, ALL, BY, FLOWS, flowOf, goods, LEVEL, mates, minus, ONE_SHEET, PARTNERS, PRODUCTS, r, span, total, v, whose, who, YEARS } from './build';
-import { byGoodAndPartner, cell, columnsOf, COUNT, during, inFocus, itemName, labelsOf, levelOf, pct, SHARE, warn } from './complex/common';
+import { byGoodAndPartner, cell, columnsOf, COUNT, inFocus, itemName, labelsOf, levelOf, pct, SHARE, warn } from './complex/common';
 import type { Control, Indicator } from './types';
 
 const ONE = (label: string): Control => ({ k: 'countries', step: 'data', label, max: 1, unions: false });
@@ -186,13 +186,13 @@ export const LINK_INDICATORS: Indicator[] = [
       const names = (l: number[]) => and(l.slice(0, 3).map((i) => said(p.by, c.rows[i].item!)));
       const tell = (s: Star, lead: string) => {
         const l = of(s);
-        return l.length ? [`${lead}: ${count(l.length, 'строка', 'строки', 'строк')}, ${part(l)} экспорта${picked(p) ? ' выбранных товаров' : ''}. ${l.length > 3 ? 'Крупнейшие' : 'Это'} ${names(l)}.`] : [];
+        return l.length ? [`${lead}: ${fmt(l.length, 0)} из ${fmt(c.rows.length, 0)} в списке, ${part(l)} экспорта${picked(p) ? ' выбранных товаров' : ''}. ${l.length > 3 ? 'Крупнейшие' : 'Это'} ${names(l)}.`] : [];
       };
       const fair = sameFor(broken, '', ...p.years);
       return [
         ...tell('up', 'Растущие звёзды'),
         ...tell('miss', 'Упущенные возможности'),
-        ...(fair ? [] : [`Годы ${p.years[0]} и ${p.years[1]} сравнивать нельзя: ${broken!.get('')!.what}. Рост отдельных товаров из-за этого занижен.`]),
+        ...(fair ? [] : [`Годы ${p.years[0]} и ${p.years[1]} сравнивать нельзя: ${broken!.get('')!.what}. Группы у отдельных строк поэтому могут быть другими.`]),
       ];
     },
   },
@@ -454,7 +454,7 @@ export const LINK_INDICATORS: Indicator[] = [
       const half = c.rows.findIndex((_, i) => cell(c, i, 'alive') <= 0.5);
       return [
         `Из новых связей ${countryLabel(p.countries[0], 'g')} дольше года живут ${pct(at(1), 1)}${c.rows.length >= 3 ? `, дольше трёх лет ${pct(at(3), 1)}` : ''}${c.rows.length >= 5 ? `, дольше пяти ${pct(at(5), 1)}` : ''}.`,
-        half < 0 ? `Больше половины связей дожило до конца наблюдений ${during(p.years)}.` : `Половина связей или больше обрывается за ${count(half + 1, 'год', 'года', 'лет')} или раньше.`,
+        half < 0 ? `Больше половины связей живут дольше ${count(c.rows.length, 'года', 'лет', 'лет')}, а длиннее по этим данным не проверить.` : half ? `Половина связей или больше обрывается за ${count(half + 1, 'год', 'года', 'лет')}.` : 'Половина связей или больше обрывается в первый же год.',
       ];
     },
   },

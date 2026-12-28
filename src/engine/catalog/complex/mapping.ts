@@ -144,7 +144,8 @@ export const productMap: Indicator = {
     const of = (test: (i: number) => boolean) => c.rows.flatMap((_, i) => (test(i) ? [i] : []));
     const told = (g: Group) => {
       const list = of((i) => now[i] === g);
-      return `${goods(list.length, code)}, ${pct(list.reduce((s, i) => s + cell(c, i, 'part'), 0), 1)} экспорта`;
+      const part = pct(list.reduce((s, i) => s + cell(c, i, 'part'), 0), 1);
+      return p.products?.length ? `${goods(list.length, code)}, ${part} всего экспорта` : `${goods(list.length, code)}, ${part} экспорта`;
     };
     // Строки уже стоят по убыванию экспорта
     const top = (list: number[]) => {

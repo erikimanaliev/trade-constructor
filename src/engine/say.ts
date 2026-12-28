@@ -48,28 +48,33 @@ function gap(was: number, now: number, u: Unit): string {
   return signed(value(d, u));
 }
 
+/** Меняется меньше, чем видно в числах: о таком росте или снижении не говорим */
+const SAME = 'почти без изменений';
 /** Изменение словами: «рост на 40,7 п. п.», «снижение в 5 раз». null, если сравнивать нельзя. */
 export function change(was: number, now: number, u: Unit): string | null {
   if (!Number.isFinite(was) || !Number.isFinite(now)) return null;
   const word = en() ? (now > was ? 'up' : 'down') : now > was ? 'рост' : 'снижение';
   if (u.k === 'share' || u.k === 'percent' || u.k === 'pp') {
     const d = Math.abs(now - was) * (u.k === 'share' ? 100 : 1);
-    return d < 0.05 ? 'почти без изменений' : `${word} на ${show(d, { k: 'pp' })}`;
+    return d < 0.05 ? SAME : `${word} на ${show(d, { k: 'pp' })}`;
   }
   if (u.k === 'hhi' || u.k === 'count') {
     const d = Math.round(Math.abs(now - was));
-    if (!d) return 'почти без изменений';
+    if (!d) return SAME;
     return `${word} на ${fmt(d, 0)}${u.k === 'hhi' ? `${NBSP}${plural(d, 'пункт', 'пункта', 'пунктов')}` : ''}`;
   }
   if (!(was > 0) || !(now > 0)) return null;
   const r = now > was ? now / was : was / now;
   if (r > 100) return `${word} больше чем в 100${NBSP}раз`;
-  if (r >= 2) {
-    const x = r >= 10 ? Math.round(r) : Math.round(r * 10) / 10;
-    return `${word} в ${fmt(x, 1)}${NBSP}${Number.isInteger(x) ? plural(x, 'раз', 'раза', 'раз') : 'раза'}`;
-  }
+  if (r >= 2) return `${word} в ${timesOf(r)}`;
   const p = Math.abs(now / was - 1) * 100;
-  return p < 0.5 ? 'почти без изменений' : `${word} на ${fmt(p, p < 10 ? 1 : 0)}${NBSP}%`;
+  return p < 0.5 ? SAME : `${word} на ${fmt(p, p < 10 ? 1 : 0)}${NBSP}%`;
+}
+
+/** «1,3 раза», «5 раз»: во сколько раз одно больше другого */
+export function timesOf(r: number): string {
+  const x = r >= 10 ? Math.round(r) : Math.round(r * 10) / 10;
+  return `${fmt(x, 1)}${NBSP}${Number.isInteger(x) ? plural(x, 'раз', 'раза', 'раз') : 'раза'}`;
 }
 
 /** Годы, которые нельзя сравнивать, потому что за часть из них не видна крупная торговля. */
@@ -101,6 +106,8 @@ export interface Absent {
 
 interface Line {
   label: string;
+  /** Код товара */
+  code?: string;
   y: Float64Array;
   /** Можно ли сравнивать два периода */
   same(a: number, b: number): boolean;
@@ -109,12 +116,12 @@ interface Line {
 
 /** Почему нельзя говорить о росте или снижении */
 export const notSame = (u: Uneven) => end(`Годы нельзя сравнивать между собой: ${u.what}`);
-/** Те же слова для показателей со своим текстом: по предложению на страну */
-export function notSameFor(broken: Broken = new Map(), max = 3): string[] {
+/** Те же слова для показателей со своим текстом: по предложению на страну. used это страны, чьи крайние годы в тексте всё же сравнили: пропуск у них в другом году */
+export function notSameFor(broken: Broken = new Map(), used: string[] = [], max = 3): string[] {
   const list = [...broken];
   const rest = list.length - max;
   return [
-    ...list.slice(0, max).map(([iso, u]) => end(`${countryLabel(iso)}: годы нельзя сравнивать между собой, ${u.what}`)),
+    ...list.slice(0, max).map(([iso, u]) => end(used.includes(iso) ? `${countryLabel(iso)}: не все годы можно сравнивать между собой, ${u.what}` : `${countryLabel(iso)}: годы нельзя сравнивать между собой, ${u.what}`)),
     ...(rest > 0 ? [`То же относится ещё к ${rest}${NBSP}${plural(rest, 'стране', 'странам', 'странам')} из выбранных.`] : []),
   ];
 }
@@ -140,7 +147,7 @@ export function sayTable(t: TableResult, broken: Broken = new Map(), absent: Abs
   const w = t.axis.labels.length;
   const lines: Line[] = t.rows.map((r, i) => {
     const uneven = broken.get(r.id) ?? broken.get(r.country ?? '') ?? broken.get('');
-    return { label: r.label, y: t.y.subarray(i * w, (i + 1) * w), uneven, same: (a, b) => !uneven || uneven.same(t.axis.labels[a], t.axis.labels[b]) };
+    return { label: r.label, code: t.dim === 'product' ? r.item : undefined, y: t.y.subarray(i * w, (i + 1) * w), uneven, same: (a, b) => !uneven || uneven.same(t.axis.labels[a], t.axis.labels[b]) };
   });
   const lost = absent.map((x) => gone(x, t.dim === 'partner'));
   const last = Math.max(-1, ...lines.map((l) => lastOf(l.y)));
@@ -218,7 +225,15 @@ function leaders(lines: Line[], last: number, t: TableResult, partial: boolean):
   // Сумму берём, только если она что-то значит: части одного целого, без отрицательных чисел
   const whole = (t.dim === 'partner' || t.dim === 'product') && ADDS.has(t.unit.k) && !t.unit.apart && now.length > NAMED && now.every((l) => l.y[last] >= 0) && (t.unit.k !== 'share' || all < 1.001);
   const share = whole && all > 0 ? `, вместе ${t.unit.k === 'share' ? show(sum, t.unit) : `${show(sum / all, { k: 'share' })} суммы${partial ? ' по известным строкам' : ''}`}` : '';
-  const names = and(top.map((l) => `${short(l.label)} (${value(l.y[last], t.unit)})`));
+  const same = new Map<string, number>();
+  for (const l of lines) same.set(l.label, (same.get(l.label) ?? 0) + 1);
+  // Разные коды с одним названием, например три вида золота, отличаем по коду
+  const called = (l: Line) => {
+    if (!l.code || same.get(l.label)! < 2) return short(l.label);
+    const [who, what] = l.label.includes(' · ') ? l.label.split(' · ') : ['', l.label];
+    return short(`${who ? `${who} · ` : ''}${l.code} ${what}`);
+  };
+  const names = and(top.map((l) => `${called(l)} (${value(l.y[last], t.unit)})`));
   const out = [end(partial ? `${period}${period ? 'среди' : 'Среди'} известных больше всего: ${names}${share}` : `${period}${period ? 'больше' : 'Больше'} всего: ${names}${share}`)];
   if (t.axis.kind !== 'year') return [...out, ...warned(lines)];
 
@@ -226,8 +241,11 @@ function leaders(lines: Line[], last: number, t: TableResult, partial: boolean):
   const from = turn >= 0 && turn < last ? turn : 0;
   if (from >= last) return out;
   if (lines.length && lines.every((l) => !l.same(from, last))) return [...out, ...warned(lines)];
-  const moved = lines.filter((l) => l.same(from, last)).map((l) => ({ l, d: l.y[last] - l.y[from] })).filter((x) => Number.isFinite(x.d));
-  const text = (list: typeof moved) => and(list.map((x) => `${short(x.l.label)} (${gap(x.l.y[from], x.l.y[last], t.unit)})`));
+  // Сдвиг доли меньше 0,05 пункта в числах не виден. Для денег такого порога нет: у крупной страны и полпроцента это много
+  const inPoints = ['share', 'percent', 'pp'].includes(t.unit.k);
+  const seen = (l: Line) => /[1-9]/.test(gap(l.y[from], l.y[last], t.unit)) && !(inPoints && change(l.y[from], l.y[last], t.unit) === SAME);
+  const moved = lines.filter((l) => l.same(from, last)).map((l) => ({ l, d: l.y[last] - l.y[from] })).filter((x) => Number.isFinite(x.d) && seen(x.l));
+  const text = (list: typeof moved) => and(list.map((x) => `${called(x.l)} (${gap(x.l.y[from], x.l.y[last], t.unit)})`));
   const up = moved.filter((x) => x.d > 0).sort((a, b) => b.d - a.d).slice(0, 2);
   const down = moved.filter((x) => x.d < 0).sort((a, b) => a.d - b.d).slice(0, 2);
   const parts = [up.length ? `наибольший рост: ${text(up)}` : '', down.length ? `наибольшее снижение: ${text(down)}` : ''].filter(Boolean);
@@ -240,7 +258,7 @@ function warned(lines: Line[]): string[] {
   const bad = lines.filter((l) => l.uneven);
   const kinds = [...new Set(bad.map((l) => l.uneven!))];
   if (kinds.length === 1 && bad.length === lines.length) return [end(`Числа искажены пропуском: ${kinds[0].what}`)];
-  return kinds.length ? [end(`Искажены пропуском ${bad.length > NAMED ? `${bad.length} из ${lines.length} строк` : and(bad.map((l) => short(l.label)))}: ${and(kinds.slice(0, 2).map((k) => k.what))}`)] : [];
+  return kinds.length ? [end(`Числа искажены пропуском ${bad.length > NAMED ? `в ${bad.length} из ${lines.length} строк` : `в строках: ${and(bad.map((l) => `«${short(l.label)}»`))}`}, потому что ${and(kinds.slice(0, 2).map((k) => k.what))}`)] : [];
 }
 
 /** Длинные названия товаров в предложении обрезаются по слову. */

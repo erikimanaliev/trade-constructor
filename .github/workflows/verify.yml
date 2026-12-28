@@ -4,7 +4,7 @@ name: Проверка расчётов
 # Её ждёт публикация сайта (deploy.yml): если числа не сошлись, сайт остаётся на прошлой версии. Итог виден на странице запуска: одна строка, если всё сошлось, иначе список расхождений
 on:
   pull_request:
-    paths: ["src/engine/**", "src/presets/**", "data/**", "verify/**", "scripts/dump-code.ts", "scripts/node-store.ts", "pipeline/crosscheck/run_code.*", "tests/fixtures/**", "package-lock.json", ".github/workflows/verify.yml"]
+    paths: ["src/engine/**", "src/presets/**", "data/**", "verify/**", "src/i18n/**", "scripts/dump-code.ts", "scripts/node-store.ts", "scripts/en.mjs", "scripts/i18n-plugin.ts", "pipeline/crosscheck/run_code.*", "tests/fixtures/**", "package-lock.json", ".github/workflows/verify.yml"]
   workflow_call:
     inputs:
       ref:
@@ -43,7 +43,7 @@ jobs:
       # Отпечаток всего, от чего зависят числа. Дата последней проверки источников на числа не влияет, а включён ли источник, влияет
       - id: print
         run: |
-          print=$({ jq -c '.sources | map_values(.enabled)' data/sources.json; git ls-tree -r HEAD -- src/engine src/presets data verify scripts/dump-code.ts scripts/node-store.ts pipeline/crosscheck/run_code.py pipeline/crosscheck/run_code.R tests/fixtures package-lock.json .github/workflows/verify.yml | grep -v 'data/sources.json$'; } | sha256sum | cut -c1-40)
+          print=$({ jq -c '.sources | map_values(.enabled)' data/sources.json; git ls-tree -r HEAD -- src/engine src/presets src/i18n data verify scripts/dump-code.ts scripts/node-store.ts scripts/en.mjs scripts/i18n-plugin.ts pipeline/crosscheck/run_code.py pipeline/crosscheck/run_code.R tests/fixtures package-lock.json .github/workflows/verify.yml | grep -v 'data/sources.json$'; } | sha256sum | cut -c1-40)
           echo "print=$print" >> "$GITHUB_OUTPUT"
           jq -r '"raw=verify-\(.version)-\(.sha256)-${{ hashFiles('verify/prepare.py') }}"' data/baci.json >> "$GITHUB_OUTPUT"
       - id: mark

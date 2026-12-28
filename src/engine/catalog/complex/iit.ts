@@ -232,10 +232,11 @@ export const iit: Indicator = {
       return a < 0 ? [] : [{ iso, a: sameFor(broken, iso, t.axis.labels[a], t.axis.labels[b]) ? a : b, b, was: y[a], now: y[b] }];
     });
     if (!ends.length) return [];
+    const told = notSameFor(broken, ends.flatMap((e) => (e.a < e.b ? [e.iso] : [])));
     if (ends.length > 1) {
       ends.sort((x, y) => y.now - x.now);
       const tell = (e: (typeof ends)[0]) => `${countryLabel(e.iso, 'g')}: ${pct(e.now)} в ${t.axis.labels[e.b]} году${e.a < e.b ? `, было ${pct(e.was)} в ${t.axis.labels[e.a]}` : ''}`;
-      return [`Больше всего встречной торговли ${whom(p)} у ${tell(ends[0])}.`, `Меньше всего у ${tell(ends[ends.length - 1])}.`, ...notSameFor(broken)];
+      return [`Больше всего встречной торговли ${whom(p)} у ${tell(ends[0])}.`, `Меньше всего у ${tell(ends[ends.length - 1])}.`, ...told];
     }
     const [e] = ends;
     const out = [`В ${t.axis.labels[e.b]} году на встречную торговлю пришлось ${pct(e.now)} оборота ${countryLabel(e.iso, 'g')} ${whom(p)}: ${e.now > 0 ? 'обе стороны продавали товары одних и тех же кодов' : 'каждый товар шёл только в одну сторону'}.${e.a < e.b ? ` В ${t.axis.labels[e.a]} году ${pct(e.was)}.` : ''}`];
@@ -243,6 +244,6 @@ export const iit: Indicator = {
       const at = (part: string) => t.y[t.rows.findIndex((r) => r.item === part) * w + e.b];
       out.push(`Похожие цены у ${pct(at('same'))} всего оборота. ${countryLabel(e.iso)} вывозит дороже, чем ввозит, у ${pct(at('high'))}, дешевле у ${pct(at('low'))}.`);
     }
-    return [...out, ...notSameFor(broken)];
+    return [...out, ...told];
   },
 };

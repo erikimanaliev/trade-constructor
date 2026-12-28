@@ -155,7 +155,15 @@ export function levelOf(want: Level | undefined, deep: boolean): { level: 4 | 6;
 }
 
 /** «42 %» из доли от 0 до 1 */
-export const pct = (v: number, digits = 0) => `${fmt(v * 100, digits)}${en() ? '' : NBSP}%`;
+export const pct = (v: number, digits = 0) => `${fmt(v * 100, near(v * 100, digits))}${en() ? '' : NBSP}%`;
+
+/** Малая доля не должна стать нулём, а почти вся не должна стать целой: 0,3 % и 99,7 % показываем как есть */
+function near(x: number, digits: number): number {
+  let d = digits;
+  const lost = (n: number) => (x !== 0 && Number(x.toFixed(n)) === 0) || (Math.abs(x) < 100 && Math.abs(Number(x.toFixed(n))) === 100);
+  while (d < digits + 3 && lost(d)) d++;
+  return lost(d) ? digits : d;
+}
 
 /** «2019–2024» или «2024» */
 export const span = ([a, b]: [number, number]) => (a === b ? String(a) : `${a}–${b}`);

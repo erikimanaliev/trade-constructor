@@ -1,7 +1,8 @@
-import { fmt, NBSP } from '../format';
+import { NBSP } from '../format';
 import { frac, id, num, op, paren, sub, sup } from '../formula';
 import type { Params } from '../recipe';
 import { countryLabel } from '../refs';
+import { timesOf } from '../say';
 import { about, ALL, BY, byWord, calc, COUNTRIES, FLOWS, flowOf, goods, LEVEL, macro, mates, minus, ONE_SHEET, PARTNERS, plus, PRODUCTS, r, span, times, total, trade, v, who, whose, YEARS } from './build';
 import { pct } from './complex/common';
 import { several } from './several';
@@ -320,7 +321,7 @@ export const BASIC_INDICATORS: Indicator[] = [
       const ratio = Math.max(a[last], b[last]) / Math.min(a[last], b[last]);
       return [
         `Торговля друг с другом в ${t.axis.labels[last]}${NBSP}году это ${at(last)}.`,
-        `Для ${countryLabel(big, 'g')} она весит в ${fmt(ratio, 1)}${NBSP}раза больше, чем для ${countryLabel(small, 'g')}.`,
+        ratio < 1.05 ? 'Для обеих стран она весит почти одинаково.' : `Для ${countryLabel(big, 'g')} она весит в ${timesOf(ratio)} больше, чем для ${countryLabel(small, 'g')}.`,
         ...(first < last ? [`В ${t.axis.labels[first]}${NBSP}году было ${at(first)}.`] : []),
       ];
     },

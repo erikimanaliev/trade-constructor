@@ -2,7 +2,7 @@ import { capital, fmt, NBSP } from '../format';
 import { frac, id, num, op, sum } from '../formula';
 import type { Block, Params, ReportedBlock, Sheet } from '../recipe';
 import { countryLabel } from '../refs';
-import { forPeriod, inPeriod, value } from '../say';
+import { forPeriod, inPeriod, timesOf, value } from '../say';
 import { USD } from '../unit';
 import { about, ALL, BY, COUNTRIES, flowOf, FLOWS, minus, ONE_SHEET, PRODUCTS, r, series, times, trade, v, who, whose, YEARS } from './build';
 import { several } from './several';
@@ -52,7 +52,7 @@ export const MIRROR_INDICATORS: Indicator[] = [
       const ratio = Math.max(a, b) / Math.min(a, b);
       return [
         `За ${x!.axis.labels[t]} год ${countryLabel(seller(p))} сообщает о поставках на ${value(a, USD)}, ${countryLabel(p.countries[0] ?? 'KGZ')} видит ввоз на ${value(b, USD)}.`,
-        ratio < 1.15 ? 'Стороны почти сходятся.' : `Разница в ${fmt(ratio, 1)} раза: покупатель показывает ${a > b ? 'меньше' : 'больше'}.`,
+        ratio < 1.15 ? 'Стороны почти сходятся.' : `Разница в ${timesOf(ratio)}: покупатель показывает ${a > b ? 'меньше' : 'больше'}.`,
       ];
     },
   },
@@ -125,6 +125,7 @@ export const MIRROR_INDICATORS: Indicator[] = [
   },
 ];
 
+const yoy = (v: number) => (Number.isNaN(v) ? 'неизвестен' : Math.abs(v) < 0.05 ? 'почти не изменился' : `${v > 0 ? 'больше' : 'меньше'} на ${fmt(Math.abs(v), 1)}${NBSP}%`);
 const months = (code: string, years: [number, number], how?: string): Sheet => ({ countries: [], years, blocks: [series('A', code)], expr: how === 'yoy' ? 'РОСТ(A; 12)' : how === 'sum' ? 'СКОЛЬЗ(A; 12)*12' : 'A' });
 const HOW: Control = { k: 'variant', step: 'calc', label: 'Что показать', options: [{ id: 'sum', label: 'за 12 месяцев', what: 'Скользящая сумма: убирает сезонность' }, { id: 'level', label: 'за месяц', what: 'Как опубликовано' }, { id: 'yoy', label: 'к тому же месяцу год назад', what: 'Прирост в процентах' }] };
 export const RATE: Record<string, [string, string]> = {
@@ -166,7 +167,7 @@ export const MONEY_INDICATORS: Indicator[] = [
       const w = x!.axis.labels.length;
       const [ex, im, b] = [0, 1, 2].map((i) => x!.y[(i + 1) * w - 1]);
       const at = x!.axis.labels[w - 1];
-      if (p.variant === 'yoy') return [`${capital(inPeriod(at))} экспорт ${ex >= 0 ? 'больше' : 'меньше'}, чем год назад, на ${fmt(Math.abs(ex), 1)}${NBSP}%, импорт ${im >= 0 ? 'больше' : 'меньше'} на ${fmt(Math.abs(im), 1)}${NBSP}%.`];
+      if (p.variant === 'yoy') return [`${capital(inPeriod(at))} экспорт ${yoy(ex)}, импорт ${yoy(im)}. Это к тому же месяцу год назад.`];
       return [`${p.variant === 'level' ? capital(inPeriod(at)) : `За 12 месяцев по ${forPeriod(at).replace(/^(за|for) /, '')}`} экспорт ${value(ex, USD)}, импорт ${value(im, USD)}, сальдо ${value(b, USD)}.`];
     },
   },

@@ -106,15 +106,17 @@ function odd(list: Lost[], years: number[]): Part[] {
 /** «торговля с Россией», «торговля России с Беларусью» */
 const pairName = ([a, b]: Pair, alone: boolean, form: 'n' | 'g') => `${form === 'n' ? 'торговля' : 'торговли'} ${alone ? '' : `${countryLabel(a, 'g')} `}${countryLabel(b, 'w')}`;
 
-function describe(list: Lost[], years: number[], alone: boolean): (Pick<NonNullable<ReturnType<Broken['get']>>, 'same' | 'what' | 'without'> & { pairs: Pair[] }) | null {
+/** me это единственная страна расчёта: её торговлю называем без имени. Чужую торговлю, например партнёра в индексе схожести, называем полностью. */
+function describe(list: Lost[], years: number[], me?: string): (Pick<NonNullable<ReturnType<Broken['get']>>, 'same' | 'what' | 'without'> & { pairs: Pair[] }) | null {
   const parts = odd(list, years);
   if (!parts.length) return null;
+  const alone = parts.every((p) => p.pair[0] === me);
   const missing = years.filter((y) => list.some((l) => parts.some((p) => l.get(y)?.has(keyOf(p.pair)))));
   // У каждой пары могут быть свои годы пропуска
   const together = parts.every((p) => missing.every((y) => list.some((l) => l.get(y)?.has(keyOf(p.pair)))));
   const names = (form: 'n' | 'g') => {
     const shown = parts.slice(0, 2).map((p, i) => (i && alone ? countryLabel(p.pair[1], 'w') : i ? `${countryLabel(p.pair[0], 'g')} ${countryLabel(p.pair[1], 'w')}` : pairName(p.pair, alone, form)));
-    return `${parts.length > 2 ? shown.join(', ') : and(shown)}${parts.length > 2 ? ` и ещё ${alone ? count(parts.length - 2, 'страной', 'странами', 'странами') : count(parts.length - 2, 'пара', 'пары', 'пар')}` : ''}`;
+    return `${parts.length > 2 ? shown.join(', ') : and(shown)}${parts.length > 2 ? ` и ещё ${alone ? count(parts.length - 2, 'страной', 'странами', 'странами') : count(parts.length - 2, 'пары', 'пар', 'пар')}` : ''}`;
   };
   return {
     same: (a, b) => list.every((l) => apart(l, Number(a.slice(0, 4)), Number(b.slice(0, 4)), new Set()) < BIG),
@@ -131,7 +133,7 @@ export async function unevenYears(store: Store, countries: string[], [from, to]:
   await Promise.all(
     countries.map(async (iso) => {
       const l = await lostPairs(store, { who: 'this', flow: 'x', partners: [], exceptPartners: [], products: [], exceptProducts: [], ...flow }, iso, years, countries.length);
-      const d = l && describe([l], years, true);
+      const d = l && describe([l], years, iso);
       if (d) out.set(iso, d);
     }),
   );
@@ -168,24 +170,27 @@ export async function damageOf(store: Store, run: SheetRun, years: [number, numb
   // Строка партнёра от чужих пропусков не меняется, пока строки не складывают и не делят на общий итог
   const plain = table.dim === 'partner' && used.every((b) => b.by === 'partner') && calls.every((c) => ['time', 'math'].includes(GROUP.get(c.f)?.group ?? ''));
   const last = table.axis.labels.length - 1;
-  const add = (key: string, list: Lost[], alone: boolean) => {
-    const d = list.length ? describe(list, span, alone) : null;
+  const add = (key: string, list: Lost[], me?: string) => {
+    const d = list.length ? describe(list, span, me) : null;
     if (!d) return;
     out.broken.set(key, d);
     out.pairs.set(key, d.pairs);
+  };
+  const only = (id: string) => {
+    const list = expandCountries([id || used[0].who]);
+    return list.length === 1 ? list[0] : undefined;
   };
   await Promise.all(
     run.runs.map(async (r) => {
       if (plain) {
         for (const u of new Set(used.flatMap((b) => b.partners.filter((p) => p.startsWith('u:'))))) {
           const list = await Promise.all(used.filter((b) => b.partners.includes(u)).map((b) => lostPairs(store, { ...b, partners: [u] }, r.id, span, run.runs.length)));
-          add(one ? u : `${r.id}|${u}`, list.filter((l) => l !== null), true);
+          add(one ? u : `${r.id}|${u}`, list.filter((l) => l !== null), only(r.id));
         }
       } else {
         const list = await Promise.all(used.map((b) => lostPairs(store, b, r.id, span, run.runs.length)));
-        const alone = expandCountries([r.id || used[0].who]).length === 1;
         // Партнёр, которого из-за пропуска выбросили целиком, сравнению лет не мешает
-        if (!dropped(r, calls).size) add(one ? '' : r.id, list.filter((l) => l !== null), alone);
+        if (!dropped(r, calls).size) add(one ? '' : r.id, list.filter((l) => l !== null), only(r.id));
       }
     }),
   );
@@ -289,7 +294,7 @@ export async function evenOut(store: Store, sheet: Sheet, table: TableResult, { 
   const reasons = new Map<string, { who: string[]; part: boolean }>();
   for (const row of rows) {
     const { r, u } = row;
-    if (!several || [...said, ...out.flat()].some((s) => s.includes(u.what))) continue;
+    if (!several || [...said, ...out.flat()].some((s) => s.includes(u.what.trim()))) continue;
     const known = reasons.get(u.what);
     reasons.set(u.what, { who: [...(known?.who ?? []), r.label], part: near(row) && (known?.part ?? true) });
   }

@@ -1,12 +1,21 @@
-import { fmt, money, NBSP, plural } from '../format';
+import { fmt, money, NBSP, pickScale, plural } from '../format';
 import type { Method, Term } from '../recipe';
+import { withUnit } from '../unit';
 import { low, termLabel } from './terms';
-import type { DataKind } from './types';
+import type { DataKind, Variable } from './types';
 import { oneMonth, variable } from './vars';
 
 /** Коэффициенты словами. Каждая фраза собирается из вида переменных слева и справа. */
 
-export const pText = (p: number) => (Number.isNaN(p) ? 'p не определено' : p < 0.001 ? `p${NBSP}<${NBSP}${fmt(0.001, 3)}` : `p${NBSP}=${NBSP}${fmt(p, p < 0.01 ? 4 : p < 0.1 ? 3 : 2)}`);
+const LEVELS = [0.01, 0.05, 0.1, 1];
+/** Сколько знаков нужно p-value, чтобы округление не перенесло его через порог: 0,0996 это ещё не 0,1 */
+function pDigits(p: number): number {
+  let d = p < 0.01 ? 4 : p < 0.1 ? 3 : 2;
+  while (d < 8 && LEVELS.some((a) => p < a !== Number(p.toFixed(d)) < a)) d++;
+  return d;
+}
+
+export const pText = (p: number) => (Number.isNaN(p) ? 'p не определено' : p < 0.001 ? `p${NBSP}<${NBSP}${fmt(0.001, 3)}` : `p${NBSP}=${NBSP}${fmt(p, pDigits(p))}`);
 
 /** Число с нужным количеством знаков: 1,18; 0,035; 1 250 */
 export function sig(v: number, digits = 2): string {
@@ -51,7 +60,8 @@ const elastic = (b: number) => (Math.abs(b) < 5 ? b : (1.01 ** b - 1) * 100);
 export function inUnits(c: SayContext, v: number): string {
   const y = variable(c.data, c.y.v);
   const a = Math.abs(v);
-  if (y.unit === 'тыс. $') return money(a, 'usd');
+  // Меньше сотни долларов: в тысячах с двумя знаками осталось бы «на 0»
+  if (y.unit === 'тыс. $') return a < 0.1 ? withUnit(sig(a), pickScale([a], 'usd').label) : money(a, 'usd');
   if (y.unit === '$' && a >= 1e6) return money(a / 1e3, 'usd');
   if (y.unit?.startsWith('%')) return `${sig(a)}${NBSP}п.${NBSP}п.`;
   if (y.unit === 'доля') return `${sig(a * 100)}${NBSP}п.${NBSP}п.`;
@@ -67,6 +77,15 @@ function subject(c: SayContext, t: Term): string {
   const name = c.names?.[t.v] ?? known.as ?? known.label;
   return `${low(name)}${t.lag ? ` (${t.lag}${NBSP}${t.lag === 1 ? AGO[c.data][0] : AGO[c.data][1]} назад)` : ''}`;
 }
+
+/** «ВВП растёт», но «инвестиции растут» */
+const grows = (x: string) => (/^\S+(ы|и|ые)( |$)|^(высокие|прочие|условия) /.test(x) ? 'растут' : 'растёт');
+
+/** Шаг переменной словами: «на 1 процентный пункт», «на 1 (единица: $ за баррель)» */
+const stepOf = (v: Variable) => v.step ?? (v.unit ? `на 1 (единица: ${v.unit})` : 'на 1');
+
+/** Как назвать переменную в кавычках. Квадрат, произведение и прошлое значение это другие переменные, поэтому их имя полное */
+const named = (c: SayContext, t: Term) => (t.sq || t.by || t.lag || t.d ? low(termLabel(c.data, t, c.names)) : low(variable(c.data, t.v).label));
 
 export interface Estimate {
   beta: number;
@@ -88,7 +107,7 @@ function curve(up: boolean, [low, high]: [number, number] = [0, 0]): string {
 export function sayCoef(c: SayContext, t: Term, e: Estimate, squared?: { linear: boolean; turn?: string; ends?: [number, number] }): string {
   if (!Number.isFinite(e.beta) || !Number.isFinite(e.p)) return '';
   if (oneMonth(t.v)) return `${variable(c.data, t.v).label} учтён отдельно и на остальные коэффициенты не влияет.`;
-  if (e.p >= 0.1) return `Связь не доказана: коэффициент при «${low(variable(c.data, t.v).label)}» нельзя отличить от нуля (${pText(e.p)}).`;
+  if (e.p >= 0.1) return `Связь не доказана: коэффициент при «${named(c, t)}» нельзя отличить от нуля (${pText(e.p)}).`;
   const weak = e.p >= 0.05 ? ' Значимо только на уровне 10 %.' : '';
   if (squared?.linear) return `Читается вместе с квадратом этой же переменной.${weak}`;
   if (t.sq && !squared) {
@@ -106,7 +125,7 @@ export function sayCoef(c: SayContext, t: Term, e: Estimate, squared?: { linear:
     if (t.by.sq) return `Коэффициент при «${a.label}» меняется вместе с квадратом «${low(b.label)}»: чем он больше, тем коэффициент ${e.beta > 0 ? 'выше' : 'ниже'}.${weak}`;
     // У логарифма единица это рост в e раз, а у его изменения сто логарифмических пунктов за период
     const rate = t.by.d && t.by.ln;
-    const cond = b.dummy && !t.by.d ? `Когда выполняется «${b.label}»` : t.by.d ? `Когда ${subject(c, t.by)} ${during[c.data]} меняется ${rate ? `на 1${NBSP}лог.${NBSP}п.` : (b.step ?? 'на 1')} больше` : `Когда ${subject(c, t.by)} больше ${t.by.ln ? 'в 2,7 раза' : (b.step ?? 'на 1')}`;
+    const cond = b.dummy && !t.by.d ? `Когда выполняется «${b.label}»` : t.by.d ? `Когда ${subject(c, t.by)} ${during[c.data]} меняется ${rate ? `на 1${NBSP}лог.${NBSP}п.` : stepOf(b)} больше` : `Когда ${subject(c, t.by)} больше ${t.by.ln ? 'в 2,7 раза' : stepOf(b)}`;
     return `${cond}, коэффициент при «${a.label}» ${e.beta > 0 ? 'выше' : 'ниже'} на ${sig(Math.abs(e.beta * (rate ? 0.01 : t.by.ln || b.dummy ? 1 : (b.size ?? 1))), 3)}.${weak}`;
   }
   const v = variable(c.data, t.v);
@@ -127,11 +146,11 @@ export function sayCoef(c: SayContext, t: Term, e: Estimate, squared?: { linear:
     return `${lead} ${Y} ${mean} ${effect} при прочих равных.${ago}${weak}`;
   }
   const size = v.size ?? 1;
-  const step = v.step ?? 'на 1';
+  const step = stepOf(v);
   // изменения: «если нефть за месяц растёт на 1${NBSP}%, экспорт меняется на +0,35 %»
   if (t.d || y.d) {
     const signed = (n: string, up: boolean) => `${up ? '+' : '−'}${n}`;
-    const left = t.d ? `Если ${x} ${during[c.data]} растёт ${t.ln ? `на 1${NBSP}%` : step}` : `Если ${x} больше ${t.ln ? `на 1${NBSP}%` : step}`;
+    const left = t.d ? `Если ${x} ${during[c.data]} ${grows(x)} ${t.ln ? `на 1${NBSP}%` : step}` : `Если ${x} больше ${t.ln ? `на 1${NBSP}%` : step}`;
     const shift = relative ? (t.ln ? elastic(e.beta) : (Math.exp(e.beta * size) - 1) * 100) : t.ln ? e.beta * Math.log(1.01) : e.beta * size;
     const right = relative ? `${signed(sig(Math.abs(shift)), shift > 0)}${NBSP}%` : signed(inUnits(c, shift), shift > 0);
     return `${left}, ${Y} ${y.d ? `${during[c.data]} ` : ''}в среднем меняется на ${right.replace(/\.$/, '')}.${weak}`;

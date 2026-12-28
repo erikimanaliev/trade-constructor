@@ -295,7 +295,7 @@ export const dependence: Indicator = {
     const biggest = c.rows.slice(0, 3).map((r, n) => `${itemName(r.item!)} (${main(p) ? '' : `${who[n]}, `}${pct(cell(c, n, 'share'))}${cell(c, n, 'gone') > LOST ? ', но видны не все поставщики' : ''})`);
     return [
       `В ${p.years[1]}${NBSP}году ${pct(each[0].v, 1)} ${whole(p)} ${countryLabel(lands[0], 'g')} пришлось на товары, ${rule(p)}. Таких товаров ${fmt(c.rows.length, 0)}.`,
-      ...(by.length > 1 ? [`Больше всего их из ${countryLabel(iso(by[0].w), 'g')}: ${count(by[0].n, 'товар', 'товара', 'товаров')}, ${pct(by[0].v, 1)} ${narrow(p) ? whole(p) : 'всего ввоза'}.`] : []),
+      ...(by.length > 1 ? [`По стоимости больше всего приходится на товары из ${countryLabel(iso(by[0].w), 'g')}: ${count(by[0].n, 'товар', 'товара', 'товаров')}, ${pct(by[0].v, 1)} ${narrow(p) ? whole(p) : 'всего ввоза'}.`] : []),
       `Самые крупные по стоимости: ${biggest.join('; ')}.`,
       last,
     ];

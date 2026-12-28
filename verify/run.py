@@ -28,7 +28,7 @@ if os.name != "nt":
 NAMES = {
     "flows": "Показатели: потоки, доли, цены", "complex": "Сложные показатели", "simple-1": "Простые показатели, первая половина", "simple-2": "Простые показатели, вторая половина", "other": "Макроданные, пошлины, услуги, переводы, инвестиции",
     "formulas": "Своя формула", "laws": "Законы", "published": "Чужие публикации", "models-1": "Модели, первая половина", "models-2": "Модели, вторая половина", "tests-1": "Тесты к моделям, первая половина",
-    "tests-2": "Тесты к моделям, вторая половина", "series": "Временные ряды", "methods": "Методы по эталонам других программ", "code-py": "Код Python, который даёт сайт", "code-r": "Код R, который даёт сайт",
+    "tests-2": "Тесты к моделям, вторая половина", "series": "Временные ряды", "words": "Выводы словами", "methods": "Методы по эталонам других программ", "code-py": "Код Python, который даёт сайт", "code-r": "Код R, который даёт сайт",
 }  # fmt: skip
 # Эти методы сверяются с готовыми ответами R и Python, которые лежат в tests/fixtures
 METHODS = "gmm quantile synth sarima iv panel fit stats series.ardl series.breaks series.coint series.filters series.matrix series.misc series.unitroot series.var".split()
@@ -189,8 +189,9 @@ def main(only: list[str]) -> int:
         skipped = [NAMES[p] for p in NAMES if want(p) and p.startswith(("models", "tests", "series", "code-r"))]
         skipped = [f"нужен R (https://cran.r-project.org): {', '.join(skipped)}"] if skipped else []
 
-    print("Готовлю данные", flush=True)
-    must("prepare", PY, "verify/prepare.py")
+    if only != ["words"]:  # Фразам исходные архивы не нужны
+        print("Готовлю данные", flush=True)
+        must("prepare", PY, "verify/prepare.py")
 
     print("Спрашиваю ответы у сайта", flush=True)
     site = lambda name, *a: (must, name, npx, "tsx", "verify/site.ts", *a)
@@ -200,6 +201,8 @@ def main(only: list[str]) -> int:
     if r:
         ask += [site(f"site-models-{n}", "models", f"{n}/2") for n in "12" if want(f"models-{n}") or want(f"tests-{n}")]
         ask += [site("site-series", "series")] if want("series") else []
+    if want("words"):
+        ask += [(must, "words-ru", npx, "tsx", "verify/words.ts", "ru"), (must, "words-en", shutil.which("node"), "scripts/en.mjs", "verify/words.ts", "en")]
     if want("code-py") or (r and want("code-r")):
         ask.append((must, "site-code", npx, "tsx", "scripts/dump-code.ts", str(CODE)))
     at_once(ask)
@@ -210,6 +213,8 @@ def main(only: list[str]) -> int:
         jobs.append((part, "laws", npx, "tsx", "verify/laws.ts"))
     if want("published"):
         jobs.append((part, "published", npx, "tsx", "verify/published.ts"))
+    if want("words"):
+        jobs.append((part, "words", PY, "verify/words.py"))
     if want("formulas"):
         jobs.append((part, "formulas", PY, "verify/formulas.py"))
     if r:
