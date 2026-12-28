@@ -150,7 +150,7 @@ export function sayHinge(f: Frame, m: Fitted, h: Hinge): string {
   if (h.full.p < 0.1 && h.cut.p >= 0.1) return `Вывод держится на ${ONE[f.kind]}: ${h.without} связь не видна (${pText(h.cut.p)}).`;
   if (h.full.p >= 0.1) return `Вывод неустойчив: ${h.without} связь видна${h.cut.p >= 0.05 ? `, но только на уровне 10${NBSP}%` : ''} (коэффициент ${sig(h.cut.beta)}, ${pText(h.cut.p)}).`;
   const relative = m.col.method === 'ppml' || !!m.col.y.ln;
-  if (relative && variable(f.kind, t.v).dummy) return `${start} ${low(variable(f.kind, m.col.y.v).label)} была бы ${shiftText(h.cut.beta)}.`;
+  if (relative && variable(f.kind, t.v).dummy) return `${start} оценка другая: ${low(variable(f.kind, m.col.y.v).label)} ${shiftText(h.cut.beta)}, а не ${shiftText(h.full.beta)}.`;
   return `${start} коэффициент ${sig(h.cut.beta)} вместо ${sig(h.full.beta)}.`;
 }
 

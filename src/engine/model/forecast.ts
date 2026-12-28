@@ -8,6 +8,7 @@ import { ahead, dieboldMariano, fitSarima, Z80, Z95 } from '../stats/sarima';
 import { ljungBox } from '../stats/series';
 import { forecastCode } from './code-forecast';
 import type { Frame } from './frame';
+import { withUnit } from '../unit';
 import { scaled } from './scale';
 import { dot, sig } from './say';
 import type { Lines, TaskOut } from './tasks';
@@ -96,7 +97,7 @@ export function forecast(f: Frame, lines: Lines, spec: ModelSpec): TaskOut {
       : dot(`Не доказано, что модель точнее простого прогноза: на месяц вперёд ошибка ${errText(tests0[0].model)}, а если ${NAME[tests0[0].plain]}, ${errText(tests0[0][tests0[0].plain])}`),
     ...(better.length && unclear.length ? [dot(`На ${inMonths(unclear.map((r) => r.h))} вперёд преимущество не доказано${far.better ? '' : `: на год вперёд ошибка ${errText(far.model)} против ${errText(far[far.plain])}`}`)] : []),
     ...(worse.length ? [`На ${inMonths(worse.map((r) => r.h))} вперёд модель даже хуже простого прогноза.`] : []),
-    `На ${period(month(n + H - 1), true)}${NBSP}года, через 12 месяцев после последних данных (${period(month(n - 1), true)}${NBSP}года): ${say1(next.mean[H - 1])}${view.label ? ` ${view.label}` : ''}, а 95-процентный интервал от ${say1(next.mean[H - 1] - Z95 * next.se[H - 1])} до ${say1(next.mean[H - 1] + Z95 * next.se[H - 1])}.`,
+    `На ${period(month(n + H - 1), true)}${NBSP}года, через 12 месяцев после последних данных (${period(month(n - 1), true)}${NBSP}года): ${view.label ? withUnit(say1(next.mean[H - 1]), view.label) : say1(next.mean[H - 1])}, а 95-процентный интервал от ${say1(next.mean[H - 1] - Z95 * next.se[H - 1])} до ${say1(next.mean[H - 1] + Z95 * next.se[H - 1])}.`,
   ];
 
   // Доли валют в расчётах: за пределами от 0 до 100 % их не бывает

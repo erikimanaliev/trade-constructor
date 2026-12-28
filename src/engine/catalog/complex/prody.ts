@@ -9,7 +9,7 @@ import { frac, id, op, paren, row, sub, sum } from '../../formula';
 import { BY_CODE, countryLabel, expandCountries, productLabel } from '../../refs';
 import { notSameFor, sameFor } from '../../say';
 import { USD } from '../../unit';
-import { unevenYears } from '../../unseen';
+import { blindFor, unevenYears } from '../../unseen';
 import type { Indicator } from '../types';
 import { cell, columnsOf, COUNT, during, fourDigits, info, listed, mirrored, pct, PPP, preliminary, SHARE, span } from './common';
 
@@ -119,6 +119,7 @@ export const expy: Indicator = {
         'expy',
         { scatter: { x: 'income', y: 'expy', size: 'x' } },
       ),
+      blind: await blindFor(store, list.map((c) => c.iso), year),
       notes: [
         ...(await preliminary(store, year)),
         ...(await mirrored(store, list.map((c) => c.iso), [year, year])),
@@ -208,9 +209,12 @@ export const expyYears: Indicator = {
     const all = t.rows.map((r, n) => ({ r, a: t.y[n * w], b: t.y[(n + 1) * w - 1] })).filter((x) => x.a > 0 && x.b > 0);
     const d = all.filter((x) => sameFor(broken, x.r.id, ...p.years));
     if (!d.length) return [...(all.length === 1 ? [`EXPY ${countryLabel(all[0].r.id, 'g')} в ${p.years[1]} году ${fmt(all[0].b, 0)}${NBSP}$.`] : []), ...notSameFor(broken)];
+    const told = notSameFor(broken, d.map((x) => x.r.id));
     d.sort((x, z) => z.b / z.a - x.b / x.a);
     const tell = (x: (typeof d)[0]) => `${countryLabel(x.r.id, 'g')}: ${fmt(x.a, 0)}${NBSP}$ в ${p.years[0]} году и ${fmt(x.b, 0)}${NBSP}$ в ${p.years[1]}`;
-    return [...(d.length === 1 ? [`EXPY ${tell(d[0])}.`] : [`${d[0].b > d[0].a ? 'Сильнее всех корзина сдвинулась к «богатым» товарам' : 'Уровень корзины снизился у всех, меньше всего'} у ${tell(d[0])}.`, `На другом конце ${tell(d[d.length - 1])}.`]), ...notSameFor(broken)];
+    const same = (x: (typeof d)[0]) => fmt(x.a, 0) === fmt(x.b, 0);
+    if (d.length > 1 && same(d[0]) && same(d[d.length - 1])) return ['Уровень корзины у всех выбранных стран не изменился.', ...told];
+    return [...(d.length === 1 ? [`EXPY ${tell(d[0])}.`] : [`${d[0].b > d[0].a ? 'Сильнее всех корзина сдвинулась к «богатым» товарам' : 'Ни у кого корзина не сдвинулась к «богатым» товарам, меньше всего снизилась'} у ${tell(d[0])}.`, `На другом конце ${tell(d[d.length - 1])}.`]), ...told];
   },
 };
 

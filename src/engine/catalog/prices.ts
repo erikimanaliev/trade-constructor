@@ -132,10 +132,10 @@ export const PRICE_INDICATORS: Indicator[] = [
       const uneven = broken?.get('');
       if (uneven && !uneven.same(labels[0], labels[last])) return [`Сравнивать ${labels[last]} год с ${labels[0]} нельзя: ${uneven.what}. Стоимость и количество за эти годы неполные.`];
       const [value, price, volume] = [0, 1, 2].map((i) => at(i, last) - 100);
-      const word = (d: number, up: string, down: string) => `${d >= 0 ? up : down} на ${fmt(Math.abs(d), 0)}${NBSP}%`;
+      const word = (d: number, up: string, down: string, still: string) => (Math.abs(d) < 0.5 ? still : `${d > 0 ? up : down} на ${fmt(Math.abs(d), 0)}${NBSP}%`);
       const top = labels.reduce((best, _, k) => (at(1, k) > at(1, best) ? k : best), 0);
       return [
-        `С ${labels[0]} по ${labels[last]} год ${what} в долларах ${word(value, 'вырос', 'снизился')}. Цены ${word(price, 'выросли', 'снизились')}, количество ${word(volume, 'выросло', 'снизилось')}.`,
+        `С ${labels[0]} по ${labels[last]} год ${what} в долларах ${word(value, 'вырос', 'снизился', 'почти не изменился')}. Цены ${word(price, 'выросли', 'снизились', 'почти не изменились')}, количество ${word(volume, 'выросло', 'снизилось', 'почти не изменилось')}.`,
         `Выше всего цены были в ${labels[top]} году.`,
       ];
     },

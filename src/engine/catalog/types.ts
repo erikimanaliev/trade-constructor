@@ -31,6 +31,8 @@ export interface Special {
   records: number;
   /** Годы, в которых не виден крупный партнёр: текст не сравнивает их с остальными */
   broken?: Broken;
+  /** Предложения о пропуске за единственный год расчёта: идут после основного текста */
+  blind?: string[];
   steps?: Partial<Record<'data' | 'filter' | 'calc', StepInfo>>;
 }
 

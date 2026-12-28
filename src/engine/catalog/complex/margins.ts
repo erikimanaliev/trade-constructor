@@ -150,7 +150,7 @@ export const marginsIndicator: Indicator = {
       const fine = [...c.rows.keys()].filter((i) => !Number.isNaN(cell(c, i, 'share')) && sameFor(broken, c.rows[i].id, ...p.years));
       const n = fine.length - 1;
       const tell = (i: number) => `${c.rows[i].label}: вес на рынке ${moved(i, 'share')}, ширина ${moved(i, 'dext')}, глубина ${moved(i, 'dint')}.`;
-      return [...(n < 0 ? [] : n ? [tell(fine[0]), tell(fine[n])] : [tell(fine[0])]), ...notSameFor(broken)];
+      return [...(n < 0 ? [] : n ? [tell(fine[0]), tell(fine[n])] : [tell(fine[0])]), ...notSameFor(broken, fine.map((i) => c.rows[i].id))];
     }
     if (!t) return [];
     const wide = p.variant !== 'int';
@@ -171,9 +171,11 @@ export const marginsIndicator: Indicator = {
     ];
     const by = rows.filter((x) => x.same && x.a > 0).sort((a, b) => b.b / b.a - a.b / a.a)[0];
     if (rows.length > 1 && by) {
-      out.push(`Сильнее всех ${wide ? 'ширина' : 'глубина'} изменилась вверх у ${countryLabel(by.r.id, 'g')}: с ${fmt(by.a * 100, digit)} до ${pct(by.b, digit)}.`);
+      const what = wide ? 'ширина' : 'глубина';
+      const [was, now] = [pct(by.a, digit), pct(by.b, digit)];
+      out.push(was === now ? `Ни у кого ${what} заметно не выросла.` : `${by.b > by.a ? `Сильнее всех ${what} выросла` : `Ни у кого ${what} не выросла, меньше всего снизилась`} у ${countryLabel(by.r.id, 'g')}: с ${was} до ${now}.`);
     }
-    return [...out, ...notSameFor(broken)];
+    return [...out, ...notSameFor(broken, rows.flatMap((x) => (x.same ? [x.r.id] : [])))];
   },
 };
 
@@ -286,10 +288,12 @@ export const theilParts: Indicator = {
       return [`Индекс Тейла экспорта ${countryLabel(p.countries[0], 'g')} в ${t.axis.labels[b]} году ${fmt(total(b), 2)}: ширина ${fmt(ext[b], 2)}, глубина ${fmt(int[b], 2)}.`, ...notSameFor(broken)];
     const d = total(b) - total(a);
     const [de, di] = [ext[b] - ext[a], int[b] - int[a]];
+    const [was, now] = [fmt(total(a), 2), fmt(total(b), 2)];
+    if (was === now) return [`Индекс Тейла экспорта ${countryLabel(p.countries[0], 'g')} почти не изменился: ${was} в ${t.axis.labels[a]} и ${now} в ${t.axis.labels[b]}.`, `Ширина ${de > 0 ? '+' : ''}${fmt(de, 2)}, глубина ${di > 0 ? '+' : ''}${fmt(di, 2)}.`];
     const main = Math.abs(de) > Math.abs(di) ? 'из-за числа товаров' : 'из-за перекоса между уже вывозимыми товарами';
     return [
-      `Индекс Тейла экспорта ${countryLabel(p.countries[0], 'g')} ${d > 0 ? 'вырос' : 'снизился'} с ${fmt(total(a), 2)} в ${t.axis.labels[a]} до ${fmt(total(b), 2)} в ${t.axis.labels[b]}: экспорт стал ${d > 0 ? 'сосредоточеннее' : 'разнообразнее'}.`,
-      `Изменение в основном ${main}: ширина ${de > 0 ? '+' : ''}${fmt(de, 2)}, глубина ${di > 0 ? '+' : ''}${fmt(di, 2)}.`,
+      `Индекс Тейла экспорта ${countryLabel(p.countries[0], 'g')} ${d > 0 ? 'вырос' : 'снизился'} с ${was} в ${t.axis.labels[a]} до ${now} в ${t.axis.labels[b]}: экспорт стал ${d > 0 ? 'сосредоточеннее' : 'разнообразнее'}.`,
+      `${de * di < 0 ? 'Ширина и глубина менялись в разные стороны' : `Изменение в основном ${main}`}: ширина ${de > 0 ? '+' : ''}${fmt(de, 2)}, глубина ${di > 0 ? '+' : ''}${fmt(di, 2)}.`,
     ];
   },
 };

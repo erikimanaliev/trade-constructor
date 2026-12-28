@@ -8,6 +8,7 @@ import { makeProductFilter, type ProductFilter } from '../../products';
 import type { Params } from '../../recipe';
 import { BROADS, BY_CODE, country, countryLabel, expandCountries, productLabel } from '../../refs';
 import { value } from '../../say';
+import { BIG } from '../../unseen';
 import { USD } from '../../unit';
 import type { Indicator } from '../types';
 import { cell, columnsOf, inFocus, info, listed, mirrored, pct, preliminary, SHARE, span, warn } from './common';
@@ -130,6 +131,12 @@ function sumBy(x: Result, by: 'i' | 'k') {
 
 const V = (s: string, i: string) => sub(row(id('V'), op(s)), id(i));
 
+/** Экспорт против своих рынков: d это его изменение, m изменение, если бы он держал свою долю на каждом рынке */
+function against(d: number, m: number): string {
+  if (d > m) return `${d < 0 ? 'экспорт снизился меньше, чем его рынки' : m > 0 ? 'экспорт рос быстрее своих рынков' : 'экспорт вырос, хотя его рынки не росли'}`;
+  return `${d > 0 ? 'экспорт рос медленнее своих рынков' : m < 0 ? 'экспорт снизился сильнее, чем его рынки' : 'экспорт снизился, хотя его рынки не сокращались'}`;
+}
+
 export const cms: Indicator = {
   id: 'cms',
   group: 'structure',
@@ -197,7 +204,14 @@ export const cms: Indicator = {
       return `${several ? `${name(x.iso)}: без ${x.gone.codes.length > 1 ? 'рынков' : 'рынка'} ` : ''}${who} (в ${p.years[when]} году ${pct(x.gone.part[when], x.gone.part[when] < 0.1 ? 1 : 0)} экспорта)`;
     });
     const one = all[0];
+    // Без крупного рынка прирост в тексте это не весь прирост экспорта
+    const blind = all.filter((x) => Math.max(...x.gone.part) >= BIG).sort((a, b) => Math.max(...b.gone.part) - Math.max(...a.gone.part)).map((x) => {
+      const when = x.gone.part[0] ? 0 : 1;
+      const names = several ? name(x.iso) : listed(x.gone.codes.map((k) => (BY_CODE.has(k) ? name(BY_CODE.get(k)!.i) : String(k))), 3);
+      return `${names} (в ${p.years[when]} году ${pct(x.gone.part[when])} экспорта)`;
+    });
     const common = {
+      blind: blind.length ? [`Рынки, о которых за один из двух лет не отчитался никто, убраны из обоих лет. ${several ? 'Сильнее всего это затронуло' : 'Это'} ${listed(blind, 3)}.`] : [],
       notes: [
         ...(cut.length ? [warn('Часть рынков убрана', `О торговле с ними в ${from} или ${to} году не сообщила ни одна сторона, поэтому сравнить годы нельзя. ${several ? cut.join('. ') : `Это ${cut[0]}`}.`)] : []),
         ...(goods.broad ? [info('Товары взяты укрупнённо', 'Для стран вне СНГ и Китая торговля по партнёрам есть только по десяти укрупнённым группам. Чтобы страны можно было сравнить, они взяты для всех.')] : []),
@@ -284,7 +298,7 @@ export const cms: Indicator = {
       const known = c.rows.flatMap((_, i) => (Number.isNaN(cell(c, i, 'rest')) ? [] : [i]));
       if (!known.length) return [];
       if (known.length === 1) return [`Остаток ${tell(known[0])}.`];
-      return [`Самый большой остаток у ${tell(known[0])}.`, `Самый маленький у ${tell(known.at(-1)!)}.`, 'Плюс значит, что экспорт рос быстрее своих рынков, минус, что медленнее.'];
+      return [`Самый большой остаток у ${tell(known[0])}.`, `Самый маленький у ${tell(known.at(-1)!)}.`, 'Плюс значит, что экспорт стал больше, чем если бы он менялся вместе со своими рынками, минус, что меньше.'];
     }
     const d = at('total', 'usd');
     const share = at('total', 'pct');
@@ -295,8 +309,8 @@ export const cms: Indicator = {
     if (!start) return [`В ${p.years[0]} году такого экспорта ${who} не было, к ${p.years[1]} году он составил ${usd(d)}. Весь прирост попал в остаток: рост от нуля на части не делится.`];
     return [
       `Экспорт ${who} за ${span(p.years)} годы ${d < 0 ? 'снизился' : 'вырос'} на ${pct(Math.abs(d / start))}: с ${usd(start)} до ${usd(start + d)}.`,
-      `Рост вместе с миром дал бы ${plus(at('world', 'usd'), usd)}. Набор товаров дал ${plus(at('goods', 'usd'), usd)}, набор рынков ${plus(at('markets', 'usd'), usd)}.`,
-      rest === 0 ? 'Остаток нулевой: экспорт менялся так же, как его рынки.' : `Остаток ${plus(rest, usd)}: экспорт рос ${rest < 0 ? 'медленнее своих рынков, часть продаж ушла другим' : 'быстрее своих рынков, страна потеснила других продавцов'}.`,
+      `Вместе с мировым экспортом он изменился бы на ${plus(at('world', 'usd'), usd)}. Набор товаров дал ${plus(at('goods', 'usd'), usd)}, набор рынков ${plus(at('markets', 'usd'), usd)}.`,
+      rest === 0 ? 'Остаток нулевой: экспорт менялся так же, как его рынки.' : `Остаток ${plus(rest, usd)}: ${against(d, d - rest)}.`,
     ];
   },
 };

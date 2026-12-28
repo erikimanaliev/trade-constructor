@@ -10,7 +10,7 @@ import type { Note } from '../../outcome';
 import { BY_CODE, countryLabel, expandCountries, productLabel } from '../../refs';
 import { notSameFor, sameFor } from '../../say';
 import { USD } from '../../unit';
-import { unevenYears } from '../../unseen';
+import { blindFor, unevenYears } from '../../unseen';
 import type { Indicator } from '../types';
 import { cell, columnsOf, COUNT, during, fourDigits, info, listed, mirrored, num as digits, pct, preliminary, SHARE, span, warn } from './common';
 
@@ -122,6 +122,7 @@ export const eci: Indicator = {
         'eci',
         { scatter: { x: 'div', y: 'eci', size: 'x' } },
       ),
+      blind: await blindFor(store, list.map((r) => r.iso), year),
       notes: [...(await preliminary(store, year)), ...(await mirrored(store, list.map((r) => r.iso), [year, year])), ...unsure(w), ...(want ? missing(w, chosen) : [])],
       records: w.records,
       steps: { ...steps(w), calc: { text: `Сравнили наборы товаров ${count(nc, 'страны', 'стран', 'стран')} и расставили их по сложности` } },
@@ -205,10 +206,14 @@ export const eciYears: Indicator = {
     const change = all.filter((x) => sameFor(broken, x.r.id, t.axis.labels[x.a], t.axis.labels[x.b]));
     const lone = all.length === 1 && !change.length ? [`Индекс ${countryLabel(all[0].r.id, 'g')} в ${t.axis.labels[all[0].b]} году ${fmt(all[0].end, 2)}.`] : [];
     if (!change.length) return [...lone, ...notSameFor(broken)];
+    const told = notSameFor(broken, change.map((x) => x.r.id));
     change.sort((x, z) => z.d - x.d);
     const tell = (c: (typeof change)[0]) => `${countryLabel(c.r.id, 'g')}: с ${fmt(c.start, 2)} в ${t.axis.labels[c.a]} до ${fmt(c.end, 2)} в ${t.axis.labels[c.b]}`;
     const [best, worst] = [change[0], change[change.length - 1]];
-    return [...(change.length === 1 ? [`Индекс ${tell(best)}.`] : [`${best.d > 0 ? 'Сильнее всех индекс вырос' : best.d < 0 ? 'Меньше всех индекс снизился' : 'Индекс не изменился'} у ${tell(best)}.`, `${worst.d < 0 ? 'Сильнее всех снизился' : 'Меньше всех вырос'} у ${tell(worst)}.`]), ...notSameFor(broken)];
+    // Сравниваем то, что видно: разница в третьем знаке это не рост и не снижение
+    const way = (c: (typeof change)[0]) => (fmt(c.start, 2) === fmt(c.end, 2) ? 0 : Math.sign(c.d));
+    if (change.length > 1 && !way(best) && !way(worst)) return ['Индекс у всех выбранных стран почти не изменился.', ...told];
+    return [...(change.length === 1 ? [`Индекс ${tell(best)}.`] : [`${way(best) > 0 ? 'Сильнее всех индекс вырос' : way(best) < 0 ? 'Меньше всех индекс снизился' : 'Индекс почти не изменился'} у ${tell(best)}.`, `${way(worst) < 0 ? 'Сильнее всех снизился' : way(worst) > 0 ? 'Меньше всех вырос' : 'Почти не изменился'} у ${tell(worst)}.`]), ...told];
   },
 };
 
@@ -388,6 +393,7 @@ export const space: Indicator = {
         SPACE_SORT[p.variant ?? 'near'] ?? 'density',
         { scatter: { x: 'density', y: 'pci', size: 'w' } },
       ),
+      blind: await blindFor(store, [iso], year),
       notes: [
         warn('Плотность это не совет', 'Она говорит, что этот товар часто вывозят те же страны, что и уже имеющиеся у страны. Это связь, а не совет, что производить: спрос, издержки, логистику, пошлины и санкции метод не видит.'),
         ...(await preliminary(store, year)),

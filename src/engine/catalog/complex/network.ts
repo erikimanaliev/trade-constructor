@@ -188,12 +188,13 @@ export const network: Indicator = {
     };
     const tell = (i: number) => `${c.rows[i].label}: ${nth(at(i, 'place'))}${moved(i)}`;
     const [first] = known;
+    if (first === undefined) return notSameFor(broken);
     const widest = known.reduce((a, b) => (at(b, 'links') > at(a, 'links') ? b : a), first);
     return [
       `Место по весу ${r.whose} среди ${all} стран в ${p.years[1]}${NBSP}году. ${known.slice(0, 5).map(tell).join('; ')}.`,
       `${c.rows[first].label}: вес ${pct(at(first, 'pr'), 2)}, доля в ${r.of} ${pct(at(first, 'part'), 2)}.`,
       ...(known.length > 1 ? [`${r.links} больше всего у ${countryLabel(c.rows[widest].id, 'g')}: ${fmt(at(widest, 'links'), 0)}.`] : []),
-      ...notSameFor(broken),
+      ...notSameFor(broken, c.rows.flatMap((x) => (sameFor(broken, x.id, ...p.years) ? [x.id] : []))),
     ];
   },
 };
