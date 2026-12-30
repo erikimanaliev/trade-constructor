@@ -119,7 +119,7 @@ def today() -> str:
     return dt.datetime.now(dt.timezone.utc).date().isoformat()
 
 
-PASSPORT = ("version", "released", "archives", "checked", "next", "period", "records", "enabled")
+PASSPORT = ("version", "released", "archives", "checked", "next", "period", "years", "records", "enabled")
 
 
 def update_passport(source: str, **fields) -> None:

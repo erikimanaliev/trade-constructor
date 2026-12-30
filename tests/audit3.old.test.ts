@@ -9,6 +9,7 @@ import type { ModelSpec, Recipe } from '@/engine/recipe';
 import { explainPoint, runRecipe } from '@/engine/run';
 import { makeFile, type FileKind } from '@/export/index';
 import { vif } from '@/engine/stats/panel';
+import { loadPassports, seriesCodes, sourceLines } from '@/export/sources';
 import { PRESET } from '@/presets';
 
 /**
@@ -148,6 +149,15 @@ describe('подписи и файлы', () => {
     // Пока считается другая формула, на экране прежний ответ, и название у него прежнее
     const other = { ...formula('KAZ', [2022, 2024], [trade('A')], 'A*2'), title: 'Другое' } as Recipe;
     expect(recipes.asShown(done, other)).toMatchObject({ title: 'Старое', sheet: { expr: 'A' } });
+  });
+  test('TC-259: у годовых отчётов ООН в источнике стоят их годы, а не начало месячного ряда', async () => {
+    const passports = await loadPassports(store);
+    const line = (r: Recipe) => sourceLines(['comtrade'], passports, seriesCodes(r))[0].period;
+    const at = (freq: string) => formula('KAZ', [2012, 2020], [reported('A', { freq })], 'A');
+    const { axis } = await store.json<{ axis: string[] }>('comtrade/annual.json');
+    expect(line(at('year'))).toBe(`${axis[0]}–${axis[axis.length - 1]}`);
+    expect(line(at('month'))).toMatch(/^янв 2021–/);
+    expect(line(indicator('corridor', {}))).toMatch(/^по годам 2012–2025, по месяцам янв 2021–/);
   });
   test('TC-307: период CAGR в CSV это годы из формулы', async () => {
     const csv = await file('csv', formula('KAZ', [2018, 2024], [series('A', 'brent')], 'CAGR(A;2020;2021)'));

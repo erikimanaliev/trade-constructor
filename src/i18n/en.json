@@ -5491,5 +5491,6 @@
  "Ставка для всех членов ВТО (РНБ) без весов. 2019 год убран у всех, кроме Гонконга и Макао, где пошлин не берут: в источнике ошибка.": "Rate for all WTO members (MFN), unweighted. 2019 is removed for everyone except Hong Kong and Macao, which charge no duties: the source has an error.",
  "Партнёра ещё не считали отдельно": "The partner was not yet recorded separately",
  "Отдельной статистики по этой территории за эти годы нет: {0}{1}. Это пропуск, а не ноль: торговля записана на соседнюю страну или в BACI её нет.": "There are no separate statistics for this territory in these years: {0}{1}. This is a gap, not a zero: the trade is recorded under a neighbouring country or is absent from BACI.",
- "средняя фактическая пошлина, веса тоже по импорту, но набор товаров у двух средних может отличаться": "average applied tariff, also weighted by imports, though the two averages may cover different sets of products"
+ "средняя фактическая пошлина, веса тоже по импорту, но набор товаров у двух средних может отличаться": "average applied tariff, also weighted by imports, though the two averages may cover different sets of products",
+ "по годам {0}, по месяцам {1}": "annual {0}, monthly {1}"
 }

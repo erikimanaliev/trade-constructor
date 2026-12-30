@@ -319,7 +319,7 @@ def update() -> bool:
     state["from"] = axis[0]
     state["monthly"] = {iso: {ym: d for ym, d in known.items() if ym >= axis[0]} for iso, known in state["monthly"].items()}
     write_json(DIR / "state.json", state)
-    update_passport("comtrade", released=max(rel1, rel2), period=[axis[0], axis[-1]], records=records)
+    update_passport("comtrade", released=max(rel1, rel2), period=[axis[0], axis[-1]], years=[yearly[0].axis[0], yearly[0].axis[-1]], records=records)
     print(f"Comtrade: {money(records)} записей из разрешённых 100 000, месяцы {axis[0]}…{axis[-1]}, последнее обновление {max(rel1, rel2)}")
     return any(changed)
 
