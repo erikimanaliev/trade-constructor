@@ -176,14 +176,24 @@ function weightOf(x: Input, partner: string): number {
 }
 
 function holes(x: Input): Note[] {
-  const list = x.run.gaps.filter((g) => !g.hidden);
-  if (!list.length) return [];
+  const all = x.run.gaps.filter((g) => !g.hidden);
+  // Территорию в этом году ещё не считали отдельно: молчание сторон тут ни при чём, отчёт мог быть у обеих
+  const apart = (g: Gap, y: number) => !!x.reporting.within?.(g.partner, y);
+  const early = new Map<string, Set<number>>();
+  for (const g of all) for (const y of g.years) if (apart(g, y)) early.set(g.partner, (early.get(g.partner) ?? new Set()).add(y));
+  const list = all.map((g) => ({ ...g, years: g.years.filter((y) => !apart(g, y)) })).filter((g) => g.years.length);
+  // О партнёре, названном в расчёте, говорит своё предупреждение: там написано, чья это была статистика
+  const before = [...early].filter(([p]) => !named(x).includes(p)).map(([p, y]) => ({ p, y: [...y] }));
+  const old = before.length
+    ? [warn('Партнёра ещё не считали отдельно', `Отдельной статистики по этой территории за эти годы нет: ${before.slice(0, 4).map((g) => `${countryLabel(g.p)} (${spans(g.y)})`).join(', ')}${more(before.length - 4, 'партнёр', 'партнёра', 'партнёров')}. Это пропуск, а не ноль: торговля записана на соседнюю страну или в BACI её нет.`, better(x.sheet.years, before.flatMap((g) => g.y)))]
+    : [];
+  if (!list.length) return old;
   const byPartner = new Map<string, Set<number>>();
   for (const g of list) for (const y of g.years) byPartner.set(g.partner, (byPartner.get(g.partner) ?? new Set()).add(y));
   const sorted = [...byPartner].map(([p, y]) => ({ p, y: [...y], w: weightOf(x, p) })).sort((a, b) => b.w - a.w);
   const names = sorted.slice(0, 4).map((g) => `${countryLabel(g.p)} (${spans(g.y)})`);
   const rest = more(sorted.length - 4, 'партнёр', 'партнёра', 'партнёров');
-  return [warn('Пропуски вместо чисел', `Ни одна сторона не отчиталась: ${rest ? names.join(', ') : and(names)}${rest}. Это не нули: о торговле просто ничего не известно, и в суммы и доли она не вошла.`, better(x.sheet.years, sorted.filter((g) => g.w >= sorted[0].w / 10).flatMap((g) => g.y)))];
+  return [...old, warn('Пропуски вместо чисел', `Ни одна сторона не отчиталась: ${rest ? names.join(', ') : and(names)}${rest}. Это не нули: о торговле просто ничего не известно, и в суммы и доли она не вошла.`, better(x.sheet.years, sorted.filter((g) => g.w >= sorted[0].w / 10).flatMap((g) => g.y)))];
 }
 
 /** Сумма по всем партнёрам, в которую не попала торговля молчащих соседей. */

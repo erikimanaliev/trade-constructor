@@ -121,7 +121,18 @@ export const bare = (u: Unit) => plain(u) || u.k === 'ratio' || u.k === 'share' 
  */
 export function align(op: string, a: Unit, b: Unit): [number, number] {
   if (op === '*' || op === '^') return [1, 1];
-  return [a.k === 'share' && inPercent(b) ? 100 : 1, b.k === 'share' && inPercent(a) ? 100 : 1];
+  // Прирост, делённый на отношение, остаётся приростом: переводить здесь можно только долю
+  if (op === '/') return [a.k === 'share' && inPercent(b) ? 100 : 1, b.k === 'share' && inPercent(a) ? 100 : 1];
+  return level(a, b) as [number, number];
+}
+
+/**
+ * Множители для величин, которые складывают, сравнивают или подставляют одну вместо другой. Если среди них есть проценты,
+ * доли и отношения (A / B, 1,11 значит 111 %) переводятся в проценты.
+ */
+export function level(...u: Unit[]): number[] {
+  const percents = u.some(inPercent);
+  return u.map((x) => (percents && (x.k === 'share' || x.k === 'ratio') ? 100 : 1));
 }
 
 /** Разница двух долей: на экране те же сотые, но это процентные пункты, а не проценты */
@@ -136,7 +147,8 @@ export function combine(op: string, a: Unit, b: Unit, cb?: number, ca?: number):
     if (op === '-' && a.k === 'percent' && b.k === 'percent') return { k: 'pp' };
     // Доллары 2015 года и текущие доллары это разные величины
     if (same(a, b)) return a.base === b.base ? a : MIXED;
-    if ((inPercent(a) || a.k === 'share') && (inPercent(b) || b.k === 'share')) return { k: 'percent' };
+    // Ряд из процентов, в котором пропуски заполнены процентами, это те же проценты, а не разница двух приростов
+    if ([a, b].some(inPercent) && [a, b].every((u) => inPercent(u) || u.k === 'share' || u.k === 'ratio')) return { k: 'percent' };
     return plain(b) ? a : plain(a) ? b : lost;
   }
   if (op === '/') {

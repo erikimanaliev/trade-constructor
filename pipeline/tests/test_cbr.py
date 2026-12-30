@@ -90,9 +90,27 @@ class Rates(unittest.TestCase):
         self.points["USD"] = [p for p in self.points["USD"] if p[0] <= "2014-03-18"]
         with self.assertRaisesRegex(CheckError, "курс USD: ряд обрезан, последнее значение за 2014-03-18"):
             cbr.fx_doc(self.points, "2014-03", self.old)
-        # Длинные выходные в конце месяца это не обрыв
-        self.points["USD"] = workdays("1996-12-02", "2014-03-27", lambda d: 30 + d.month / 10)
+        # Длинные выходные в конце месяца это не обрыв: в эти дни нет ни одного курса
+        self.points["USD"] = workdays("1996-12-02", "2014-03-31", lambda d: 30 + d.month / 10)
+        self.points = {code: [p for p in pts if p[0] <= "2014-03-27"] for code, pts in self.points.items()}
         cbr.fx_doc(self.points, "2014-03", self.old)
+
+    def test_days_lost(self):
+        """Старый TC362: пропали дни внутри месяца или конец месяца сразу у всех валют. Пауза короткая, и прежняя проверка её не видела."""
+        good = copy.deepcopy(self.points)
+        some = lambda keep: {code: [p for p in pts if keep(p[0])] for code, pts in good.items()}
+        # Осталась неделя декабря: по три дня подряд, паузы короче допустимых
+        with self.assertRaisesRegex(CheckError, "за 2013-12 только 7 значений на 22 будних дней"):
+            cbr.fx_doc(some(lambda d: not d.startswith("2013-12") or d[-2:] in ("02", "06", "12", "18", "20", "26", "31")), "2014-03", self.old)
+        # Четыре последних рабочих дня месяца
+        with self.assertRaisesRegex(CheckError, "последнее значение за 2014-02-24, до конца месяца ещё 4 будних дня"):
+            cbr.fx_doc(some(lambda d: d <= "2014-02-24"), "2014-02", None)
+        # Один день у одной валюты
+        self.points["KZT"] = [p for p in good["KZT"] if p[0] != "2014-02-11"]
+        with self.assertRaisesRegex(CheckError, "курс KZT: нет значений за дни, когда другие курсы есть: 2014-02-11"):
+            cbr.fx_doc(self.points, "2014-03", self.old)
+        # Январские каникулы это не пропажа
+        cbr.fx_doc(some(lambda d: not "2014-01-01" <= d <= "2014-01-09"), "2014-03", None)
 
     def test_last_month_corrected(self):
         """Сомнительный последний месяц прошлого выпуска полный ряд исправляет, а более старые месяцы закрыты."""
@@ -248,6 +266,14 @@ class Trade(unittest.TestCase):
         # Экспорт и импорт поменялись местами: суммы за год те же, а сальдо нет
         self.month[-2] = [*self.month[-2][:2], 25_000.0, *[""] * 5, 40_000.0, *[""] * 5, 15_000.0]
         self.stops("за 1998-12 сальдо не равно")
+
+    def test_no_balance(self):
+        """Старый TC357: сальдо в файле ещё нет, стоит «…». Верные столбцы проходят, переставленные нет."""
+        row = self.month[-2]
+        self.month[-2] = [*row[:14], "…"]
+        self.assertEqual(self.read(self.old)[0]["x"][-1], 40_000.0)
+        self.month[-2] = [*row[:2], 25_000.0, *[""] * 5, 40_000.0, *[""] * 5, "…"]
+        self.stops("за 1998-12 нет сальдо, а экспорт и импорт похожи на переставленные")
 
     def test_month_twice(self):
         """Две строки за один месяц. Одинаковые ничего не меняют, а разные значат, что верной мы не знаем."""

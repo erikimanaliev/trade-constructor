@@ -304,7 +304,10 @@ function priceBlock(pen: Pen, r: CountryRun, ctx: ExcelContext, x: Node, a: stri
     const money = (y: number, f: string): Cell => ({ v: y, f, ...(holes ? { array: true } : {}), s: big });
     const cell = (y: number, f: string, s: Cell['s']): Cell => ({ v: Number.isFinite(y) ? y : HOLE, f: `IFERROR(${f},"${HOLE}")`, s });
     if (!t) {
-      rows.forEach(([name, , list]) => list.push(name.startsWith('Индекс,') ? { v: Number.isNaN(index) ? HOLE : index, s: look('#,##0.0').live } : { v: null }));
+      // Сто процентов стоят, только если в первом периоде есть хоть один товар с ценой: сотрут его, индексу начинаться не с чего
+      const has = (p: typeof pv) => `IF(ISNUMBER(${range(p, l)}),${range(p, l)},0)`;
+      const base: Cell = { v: Number.isNaN(index) ? HOLE : index, f: `IF(SUM((${has(pv)}>0)*(${has(pq)}>0))>0,100,"${HOLE}")`, array: true, s: look('#,##0.0').live };
+      rows.forEach(([name, , list]) => list.push(name.startsWith('Индекс,') ? base : { v: null }));
       return;
     }
     const y = known[t];

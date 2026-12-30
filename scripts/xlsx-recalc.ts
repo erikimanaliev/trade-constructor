@@ -33,6 +33,8 @@ const WAS: Record<string, [Val['dim'], Table, Unit, number]> = {
   Z: ['partner', { CHN: [20, 30, 60, 70], DEU: [4, 5, 6, 7], KAZ: [1, 0, 3, 4] }, USD, 0],
   S: ['partner', { CHN: [3, 4, 5, 6] }, USD, 0],
   G: ['partner', { CHN: [5, 0, -4, 3], DEU: [O, 2, 6, O], KAZ: [-3, 1, O, 8] }, USD, 0],
+  C: ['partner', { CHN: [10, 24, 30, 44], DEU: [5, 6, 9, 9] }, USD, 0],
+  D: ['partner', { CHN: [1, 2, 3, 4], DEU: [1, 1, 2, 2] }, { k: 'tons' }, 0],
   K: ['total', { total: [1, 1, 2, 1] }, { k: 'num' }, 0],
   U: ['total', { total: [40, 50, 60, 70] }, { k: 'percent' }, 0],
   H: ['total', { total: [0.5, 0.6, 0.7, 0.8] }, { k: 'share' }, 0],
@@ -45,6 +47,8 @@ const NOW: Record<string, Table> = {
   Z: { CHN: [20, 30, 0, 70], DEU: [4, 0, 6, 0], KAZ: [1, 2, 3, 0] },
   S: { CHN: [3, 4, 5, 6], DEU: [1, 1, 9, 2] },
   G: { CHN: [5, 0, 0, 3], DEU: [O, 2, O, 4], KAZ: [-3, 0, 7, 8] },
+  C: { CHN: [0, 24, 30, 44], DEU: [0, 6, 9, 9] },
+  D: { CHN: [1, 2, 3, 4], DEU: [1, 1, 2, 5] },
   K: { total: [2, 1, 1, 3] },
   U: { total: [40, 50, 30, 70] },
   H: { total: [0.5, 0.6, 0.7, 0.2] },
@@ -115,6 +119,8 @@ CAGR(R;2021;2023)
 ФИШЕР(A;B)
 ФИШЕР(A;B;1,5)
 ЛАСПЕЙРЕС(A;B;100)
+ФИШЕР(C;D)
+ПААШЕ(C;D)
 СОПОСТ(A;B)
 ФИЗОБЪЁМ(A;B;100)
 (1+5%)*P

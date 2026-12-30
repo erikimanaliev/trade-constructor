@@ -190,10 +190,12 @@ function columnSum(v: Val, label: string): number {
   return y.length ? y.reduce((s, k) => s + k, 0) : col.length ? NaN : 0 * v.rest[c];
 }
 
+/** Эти функции сворачивают месяцы в годы или весь ряд в одно число: дальше по месяцам ничего не идёт */
+const FOLDED = /^ПОГОДАМ$|^CAGR$|^КОРРЕЛ$|_ЗА$/;
 /** Считается ли часть формулы по месяцам. */
 const monthly = (n: Node, env: Env): boolean => {
   if (n.t === 'ref') return env[n.id]?.axis.kind === 'month';
-  if (n.t === 'call') return n.f !== 'ПОГОДАМ' && n.args.some((x) => monthly(x, env));
+  if (n.t === 'call') return !FOLDED.test(n.f) && n.args.some((x) => monthly(x, env));
   return n.t === 'bin' ? monthly(n.a, env) || monthly(n.b, env) : (n.t === 'neg' || n.t === 'pct') && monthly(n.a, env);
 };
 /** Год пишется слитно: 2021, а не 2 021 */

@@ -211,3 +211,15 @@ interface Common {
 }
 
 export type Recipe = Common & ({ mode: 'indicator'; id: string; p: Params } | { mode: 'formula'; sheet: Sheet } | { mode: 'model'; model: ModelSpec });
+
+/** Что нужно пересчитать: внешний вид и название на числа не влияют. */
+export const runKey = (r: Recipe) => JSON.stringify(r.mode === 'indicator' ? [r.id, r.p] : r.mode === 'formula' ? r.sheet : r.model);
+
+/**
+ * Рецепт для файла: числа от расчёта, который сейчас на экране, а вид и название такие, как видит человек.
+ * Название можно поменять без пересчёта, и тогда в рецепте расчёта ещё прежнее.
+ */
+export function asShown(done: Recipe, now: Recipe): Recipe {
+  const same = runKey(done) === runKey(now);
+  return { ...done, view: now.view, title: same ? now.title : done.title } as Recipe;
+}

@@ -96,10 +96,12 @@ export async function loadReported(store: Store, b: ReportedBlock, ctx: Ctx): Pr
     const w = any.y.length;
     const y = new Float64Array(w * lines.length);
     grids.forEach((g, i) => y.set(g.y, i * w));
-    return { axis: any.axis, dim: b.by, items, y, unit: USD, rest: b.by === 'total' ? y : zeros(y, w), gaps: [], rows: y.length };
+    // Группы нет во всём отчёте: отчёт при этом есть, и сумма пустого списка это ноль, а не пропуск
+    return { axis: any.axis, dim: b.by, items, y, unit: USD, rest: b.by === 'total' ? y : zeros(lines.length ? y : any.y, w), gaps: [], rows: y.length };
   }
   const at = new Map(axis.map((l, t) => [Number(l), t]));
   const w = to - from + 1;
   const y = Float64Array.from({ length: lines.length * w }, (_, n) => lines[Math.floor(n / w)][at.get(from + (n % w)) ?? -1] ?? NaN);
-  return { axis: yearAxis(from, to), dim: b.by, items, y, unit: USD, rest: b.by === 'total' ? y : zeros(y, w), gaps: [], rows: y.length };
+  const known = Float64Array.from({ length: w }, (_, t) => (told[at.get(from + t) ?? -1] ? 0 : NaN));
+  return { axis: yearAxis(from, to), dim: b.by, items, y, unit: USD, rest: b.by === 'total' ? y : known, gaps: [], rows: y.length };
 }

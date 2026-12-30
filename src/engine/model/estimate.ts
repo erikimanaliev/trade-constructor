@@ -149,7 +149,7 @@ export function vifOf(f: Frame, m: Fitted): { label: string; v: number }[] {
   const X = (m.panel?.X ?? m.d.x.map((c) => ({ name: c.name, v: Float64Array.from(m.out.used, (r) => c.v[r]) }))).filter((c) => m.out.names.includes(c.name));
   if (X.filter((c) => plain(c.name)).length < 2) return [];
   const fe = m.panel ? (m.panel.fe ?? []) : m.fe.map((k) => ((id) => Int32Array.from(m.out.used, (r) => id[r]))(groupIds(f, m.d, k)));
-  return vif(X, fe).filter((x) => plain(x.name)).map((x) => ({ label: m.d.labels.get(x.name)!, v: x.v }));
+  return vif(X, fe, m.panel?.level).filter((x) => plain(x.name)).map((x) => ({ label: m.d.labels.get(x.name)!, v: x.v }));
 }
 
 /** Стоит ли та же переменная ещё и в произведении с другой */

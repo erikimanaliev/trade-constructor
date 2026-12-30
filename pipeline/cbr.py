@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+import math
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -38,6 +39,8 @@ RU_MONTHS = {m: i + 1 for i, m in enumerate(
 PAUSE = 16
 # В конце месяца перерыв короче: выходные и майские или ноябрьские праздники. Дольше значит, что ряд обрезан
 TAIL = 5
+# Какая часть будних дней месяца должна прийти с курсом
+FULL = 0.6
 # До 2010 года большинство курсов СНГ, а до мая 2006 года и юань, Банк России устанавливал раз в месяц
 MONTHLY_UNTIL, MONTHLY_PAUSE = "2010-01-01", 33
 # Месяцы с 1997 года: раньше этого торговля у Банка России идёт только по кварталам
@@ -136,6 +139,31 @@ def monthly(points: Points, months: list[str], digits: int) -> list[float | None
     return [sig(average(points, dt.date.fromisoformat(f"{m}-01"), last_day(m)), digits) for m in months]
 
 
+def weekdays(start: dt.date, end: dt.date) -> int:
+    """Сколько будних дней с start по end включительно."""
+    return sum((start + dt.timedelta(days=n)).weekday() < 5 for n in range((end - start).days + 1))
+
+
+def full(points: dict[str, Points], end: dt.date) -> None:
+    """Последние двенадцать месяцев пришли целиком. Среднее за месяц заполняет пропуск прежним курсом, и потерянные дни в нём не видны."""
+    first = dt.date(end.year - 1, end.month, 1)
+    first = max(first, dt.date.fromisoformat(MONTHLY_UNTIL))
+    if first > end:
+        return
+    have = {code: {d for d, _ in pts if first.isoformat() <= d <= end.isoformat()} for code, pts in points.items()}
+    # Все курсы выходят одной таблицей: дата, которая есть у одной валюты, должна быть у каждой
+    every = set().union(*have.values())
+    for code, dates in have.items():
+        lost = sorted(every - dates)
+        ensure(not lost, f"курс {code}: нет значений за дни, когда другие курсы есть: {', '.join(lost[:5])}")
+        for ym in month_range(f"{first:%Y-%m}", f"{end:%Y-%m}"):
+            days, n = weekdays(dt.date.fromisoformat(f"{ym}-01"), last_day(ym)), sum(d.startswith(ym) for d in dates)
+            # Самый короткий месяц январь: из-за каникул в нём остаётся около двух третей будних дней
+            ensure(n >= days * FULL, f"курс {code}: за {ym} только {n} значений на {days} будних дней")
+        after = weekdays(dt.date.fromisoformat(max(dates)) + dt.timedelta(days=1), end)
+        ensure(after <= 2, f"курс {code}: ряд обрезан, последнее значение за {max(dates)}, до конца месяца ещё {after} будних дня")
+
+
 def fx_doc(points: dict[str, Points], last: str, old: dict | None) -> dict:
     """Средние курсы по месяцам и годам. last: последний полный месяц."""
     months, end = month_range(FIRST, last), last_day(last)
@@ -158,6 +186,7 @@ def fx_doc(points: dict[str, Points], last: str, old: dict | None) -> dict:
                 print(f"Внимание: курс {code} за {old['to']} исправлен, раньше последний месяц был посчитан иначе")
                 bad.remove(old["to"])
             ensure(not bad, f"курс {code} пересмотрен задним числом: {', '.join(bad[:5])}")
+    full(points, end)
     if old:
         ensure(set(old["cur"]) <= set(cur) and last >= old["to"], "курсы: пропали валюты или месяцы")
     return {"from": months[0], "to": last, "unit": "рублей за единицу валюты", "cur": cur}
@@ -272,12 +301,22 @@ def settlement() -> bool:
 # Экспорт и импорт товаров
 
 
+def swapped(x: dict[str, float], m: dict[str, float], label: str) -> bool:
+    """Похоже ли, что экспорт и импорт этого месяца поменялись местами: переставленные числа ближе к трём прежним месяцам."""
+    past = [ym for ym in x if ym < label][-3:]
+    if not past:
+        return True
+    ex, im = (sum(s[ym] for ym in past) / len(past) for s in (x, m))
+    off = lambda a, b: abs(math.log(a / ex)) + abs(math.log(b / im))
+    return off(x[label], m[label]) > off(m[label], x[label])
+
+
 def trade_doc(book, old: dict | None) -> tuple[dict, str]:
     month = book.sheet_by_name("Ежемесячные")
     year = book.sheet_by_name("Годовые")
     top = " ".join(str(c) for r in range(4, 7) for c in month.row_values(r))
     ensure("Экспорт товаров" in top and "Импорт товаров" in top and any("Сальдо" in str(month.row_values(r)[14:15]) for r in range(4, 7)), "trade.xls: изменилась шапка таблицы")
-    x, m, released = {}, {}, ""
+    x, m, released, blind = {}, {}, "", []
     for r in range(7, month.nrows):
         row = month.row_values(r)
         if isinstance(row[0], float) and str(row[1]).strip()[:3].lower() in MONTHS:
@@ -288,10 +327,15 @@ def trade_doc(book, old: dict | None) -> tuple[dict, str]:
                 # Сальдо Банк России считает сам: по нему видно, что столбцы не поменялись местами
                 known = all(isinstance(row[c], float) for c in (2, 8, 14))
                 ensure(not known or abs(row[2] - row[8] - row[14]) <= 2, f"trade.xls: за {label} сальдо не равно экспорт минус импорт")
+                if not known:
+                    blind.append(label)
         elif "обновлени" in str(row[0]):
             released = ru_date(str(row[0]))
     ensure(bool(x) and list(x) == month_range(FIRST, max(x)), "trade.xls: месяцы идут с пропуском")
     ensure(all(isinstance(v, float) and v > 0 for v in [*x.values(), *m.values()]), "trade.xls: в таблице есть пустые или отрицательные месяцы")
+    # Сальдо в файле может ещё не стоять. Тогда столбцы сверяем с соседними месяцами
+    for label in blind:
+        ensure(not swapped(x, m, label), f"trade.xls: за {label} нет сальдо, а экспорт и импорт похожи на переставленные местами")
     years = {}
     for r in range(7, year.nrows):
         row = year.row_values(r)

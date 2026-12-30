@@ -151,6 +151,29 @@ class Annual(unittest.TestCase):
         self.assertEqual(set(self.run_annual(known, again)), {"2024"})
         self.assertIn("KAZ:2025-10-09T00:13:59", known["2024"])
 
+    def reported(self, first, second):
+        """Год пришёл дважды: сначала first, потом страна перевыложила отчёт и ответ стал second."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for stamp, cells in (("2025-10-09", first), ("2025-10-10", second)):
+                def query(freq, reporters, period, cmd, flows, partners):
+                    return [{"reporterCode": r, "partnerCode": p, "flowCode": f, "cmdCode": "TOTAL", "primaryValue": v} for (r, f, p), v in cells.items()] if cmd == "TOTAL" else []
+
+                with mock.patch.multiple(comtrade, ALL={"KAZ": 398, "ARM": 51}, DIR=Path(tmp), FIRST_YEAR=2024, SIDES_FROM=2030, query=query, availability=lambda freq, code: {"2024": stamp}):
+                    (totals, _), _ = comtrade.annual({})
+                    totals.save()
+        return totals
+
+    def test_partner_lost(self):
+        """Ответ ООН пришёл без торговли Казахстана с Арменией, а итоги с миром на месте. Старый TC162."""
+        full = {(398, "M", 0): 60_000_000_000, (398, "X", 0): 80_000_000_000, (51, "M", 0): 13_000_000_000, (51, "X", 0): 8_000_000_000,
+                (398, "M", 51): 16_690_251.68, (51, "X", 398): 78_808_000, (51, "M", 398): 40_000}
+        self.assertEqual(self.reported(full, full).get("2024", "KAZ", "m", "ARM"), 16_690.252)
+        for key, name in (((398, "M", 51), "KAZ/m/ARM"), ((51, "X", 398), "ARM/x/KAZ"), ((51, "X", 0), "ARM/x/W")):
+            with self.assertRaisesRegex(CheckError, f"пропали итоги, которые уже были: {name}"):
+                self.reported(full, {k: v for k, v in full.items() if k != key})
+        # Поставка на сорок тысяч долларов может уйти из отчёта при уточнении
+        self.reported(full, {k: v for k, v in full.items() if k != (51, "M", 398)})
+
     def test_report_gone(self):
         known = {"2024": "KAZ:2025-10-09T00:13:57|ARM:2025-06-01T10:00:00"}
         with self.assertRaisesRegex(SourceError, "которые уже были: ARM"):

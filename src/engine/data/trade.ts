@@ -1,6 +1,6 @@
 import { makeProductFilter, parentsOf, type Level, type ProductFilter } from '../products';
 import type { TradeBlock } from '../recipe';
-import { BROADS, BY_CODE, BY_ISO, country, countryLabel, expandCountries, FOCUS, productLabel } from '../refs';
+import { BROADS, BY_CODE, BY_ISO, country, countryLabel, expandCountries, FOCUS, isProduct, productLabel } from '../refs';
 import { USD } from '../unit';
 import { width, yearAxis, type Dimension, type Gap, type Grid } from './grid';
 import { heard, type Reporting } from './reporting';
@@ -362,6 +362,10 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
   const kin = (me: string) => neighbours(me, q).flatMap((i) => (silent(me, i).length ? [{ partner: i, years: silent(me, i) }] : []));
   // Партнёр, которого назвали или о котором нет отчётности, остаётся в таблице, даже если торговли с ним не было
   if (q.by === 'partner') for (const i of picked.length ? picked : kin(q.reporter).map((g) => g.partner)) if (!cells.has(i)) cells.set(i, new Float64Array(size));
+  // Товар, который назвали тем же числом знаков, что и разбивка, тоже остаётся: ноль торговли это ответ, а не пропажа строки
+  const asked = q.by === 'product' && level < 6 && !(q.exceptProducts ?? []).length ? [...new Set(q.products ?? [])].filter((k) => k.length === level && isProduct(k)) : [];
+  for (const k of asked) if (!cells.has(k)) cells.set(k, new Float64Array(size));
+  const named = q.by === 'partner' ? picked.length > 0 : asked.length > 0 && asked.length === new Set(q.products).size;
   if (q.by === 'total' && !cells.size) cells.set('total', new Float64Array(size));
   // Товар привезли, а веса нет ни у одной поставки: это неизвестный вес, а не ноль тонн
   for (const [id, m] of worth ?? []) m.forEach((v, t) => v > 0 && !heavy.get(id)![t] && (cells.get(id)![t] = NaN));
@@ -392,7 +396,7 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
   const rest = q.by === 'total' ? y : Float64Array.from({ length: size }, (_, t) => (outside(t) || mute(t) ? NaN : 0));
   const label = (id: string) => (q.by === 'partner' ? (BY_ISO.get(id)?.n ?? id) : q.by === 'product' ? productLabel(id) : 'Всего');
   const unit = q.weight ? { k: 'tons' as const } : USD;
-  return { axis: yearAxis(from, to), dim: q.by, items: ids.map((id) => ({ id, label: label(id) })), y, unit, rest, ...(on && q.by !== 'total' ? { on } : {}), gaps, rows, counted, ...(q.by === 'partner' && picked.length ? { named: true } : {}), ...(cover ? { cover } : {}) };
+  return { axis: yearAxis(from, to), dim: q.by, items: ids.map((id) => ({ id, label: label(id) })), y, unit, rest, ...(on && q.by !== 'total' ? { on } : {}), gaps, rows, counted, ...(named ? { named: true } : {}), ...(cover ? { cover } : {}) };
 }
 
 /** Мировая торговля за вычетом потоков между странами названных пар. */

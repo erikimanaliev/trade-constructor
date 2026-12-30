@@ -80,6 +80,13 @@ export const PAIR_INDICATORS: Indicator[] = [
     refs: ['brown1949', 'kojima1964', 'drysdale1982', 'wits'],
     formula: r(v('I', 'ij'), op('='), frac(frac(v('X', 'ij'), v('X', 'i')), frac(v('M', 'j'), r(v('M', 'w'), minus, v('M', 'i'))))),
     where: [['X_ij', 'экспорт страны i в страну j'], ['X_i', 'весь экспорт страны i. У союза с поправкой «без самой страны» только вывоз за его пределы, в X_ij тоже'], ['M_j', 'весь импорт страны j. Если это союз, куда входит и страна i, то без её импорта'], ['M_w − M_i', 'мировой импорт без импорта самой страны i: себе она продать не может']],
+    formulaFor: (p) =>
+      p.variant === 'wits'
+        ? {
+            formula: r(v('I', 'ij'), op('='), frac(frac(v('X', 'ij'), v('X', 'i')), frac(v('M', 'j'), v('M', 'w')))),
+            where: [['X_ij', 'экспорт страны i в страну j'], ['X_i', 'весь экспорт страны i'], ['M_j', 'весь импорт страны j'], ['M_w', 'мировой импорт, вместе с импортом самой страны i']],
+          }
+        : undefined,
     controls: [COUNTRIES('Кто продаёт', 12), { k: 'partner', step: 'data', label: 'Кто покупает', unions: true }, YEARS, { k: 'variant', step: 'calc', label: 'Как считать мировой рынок', options: [{ id: 'own', label: 'без самой страны', what: 'Поправка Коджимы: страна не продаёт сама себе' }, { id: 'wits', label: 'весь мир', what: 'Как в WITS Всемирного банка' }] }],
     defaults: { countries: ['KAZ', 'KGZ', 'ARM', 'UZB', 'BLR', 'CHN'], years: ALL, partner: 'RUS', variant: 'own' },
     bands: [{ from: 0, to: 1, label: 'слабее обычного' }, { from: 1, to: 1e9, label: 'сильнее обычного' }],

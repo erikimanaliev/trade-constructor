@@ -5,7 +5,9 @@ import { countryLabel, expandCountries, HEADINGS, LONG_HEADINGS } from './refs';
 import { NotAvailable, type Store } from './data/store';
 import { absent, absentNote, type Reporting } from './data/reporting';
 import { makeProductFilter } from './products';
+import { value } from './say';
 import { better, betterFor } from './swap';
+import { USD } from './unit';
 
 /**
  * Два ряда BACI. Основной в кодах ГС 2012, с 2012 года. Длинный в кодах ГС 1992, с 1995 года.
@@ -42,7 +44,7 @@ const INSIDE: Record<string, [string, number]> = {
   BES: ['CUW', 2010],
 };
 /** Чья торговля записана на эту страну вместе с её собственной, пока соседей не считали отдельно */
-const HOSTS: Record<string, { to: number; what: string }> = {
+export const HOSTS: Record<string, { to: number; what: string }> = {
   BEL: { to: 1998, what: 'Бельгия вместе с Люксембургом' },
   ZAF: { to: 1999, what: 'Южноафриканский таможенный союз: ещё Ботсвана, Намибия, Лесото и Эсватини' },
   SRB: { to: 2005, what: 'Сербия и Черногория' },
@@ -121,6 +123,12 @@ function whoIn(r: Recipe): string[] {
   return expandCountries(list.filter((c) => !['this', 'world', 'all'].includes(c)));
 }
 
+/** Партнёры, названные в расчёте. Их торговля тоже могла считаться вместе с соседями */
+function matesIn(r: Recipe): string[] {
+  const list = r.mode === 'indicator' ? [r.p.partner ?? '', ...(r.p.partners ?? [])] : r.mode === 'formula' ? r.sheet.blocks.flatMap((b) => (b.kind === 'trade' ? b.partners : [])) : [];
+  return expandCountries(list.filter((c) => c && !['this', 'world', 'all'].includes(c)));
+}
+
 /** Только экспорт, только импорт или то и другое */
 function flowsIn(r: Recipe): ('x' | 'm')[] {
   const list = r.mode === 'indicator' ? [r.p.flow] : r.mode === 'formula' ? r.sheet.blocks.flatMap((b) => (b.kind === 'trade' ? [b.flow] : [])) : [];
@@ -168,6 +176,40 @@ async function emptied(store: Store, r: Recipe): Promise<Note[]> {
   ];
 }
 
+/** Мировая торговля по позициям из четырёх знаков с 2012 года, в тысячах долларов */
+async function byHeading(store: Store): Promise<Map<string, number>> {
+  const [{ baseYear }, c] = await Promise.all([store.json<{ baseYear: number }>('baci/meta.json'), store.parquet('baci/w/products.parquet')]);
+  const out = new Map<string, number>();
+  for (let n = 0; n < c.v.length; n++) {
+    if (c.t[n] + baseYear < MAIN_FROM) continue;
+    const g = String(c.k[n]).padStart(6, '0').slice(0, 4);
+    out.set(g, (out.get(g) ?? 0) + c.v[n]);
+  }
+  return out;
+}
+
+/**
+ * Позиция с тем же номером в 1992 году могла быть другой: мобильные телефоны шли не в 8517, а в 8525. Названия у нас из справочника
+ * 2012 года. Признак: за одни и те же годы мировая торговля под этим номером в двух рядах отличается больше чем на пятую часть.
+ */
+async function regrouped(long: Store, main: Store, r: Recipe): Promise<Note[]> {
+  const goods = goodsIn(r).filter((g) => g.length === 4);
+  if (!goods.length) return [];
+  const [was, now] = await Promise.all([byHeading(long), byHeading(main)]);
+  const moved = goods.flatMap((g) => {
+    const [a, b] = [was.get(g) ?? 0, now.get(g) ?? 0];
+    return a > 0 && b > 0 && Math.max(a / b, b / a) > 1.2 ? [{ g, a, b }] : [];
+  });
+  if (!moved.length) return [];
+  return [
+    {
+      level: 'warn',
+      title: 'Позиция в кодах 1992 года другая',
+      text: `Название взято из справочника 2012 года, а расчёт идёт в кодах 1992 года, где под этим номером другой набор товаров. Мировая торговля с ${MAIN_FROM} года в старых и новых кодах: ${moved.slice(0, 4).map((x) => `${x.g} ${value(x.a, USD)} и ${value(x.b, USD)}`).join('; ')}.${moved.some((x) => ['8517', '8525'].includes(x.g)) ? ' Мобильные телефоны в кодах 1992 года идут в позиции 8525, а не 8517.' : ''}`,
+    },
+  ];
+}
+
 /** Показатели, которые следят, какие товары появились и какие пропали. Опустевший код они принимают за пропавший товар */
 const TRACKS = (r: Recipe): boolean => r.mode === 'indicator' && (r.id === 'survival' || (['newgoods', 'count'].includes(r.id) && r.p.by === 'product') || r.id === 'margins');
 
@@ -197,7 +239,7 @@ async function retired(store: Store, r: Recipe): Promise<Note[]> {
 }
 
 /** Что нужно знать о расчёте по длинному ряду. store здесь уже длинный, sources: чьи данные взял расчёт. */
-export async function longNotes(store: Store, r: Recipe, sources: SourceId[]): Promise<Note[]> {
+export async function longNotes(store: Store, r: Recipe, sources: SourceId[], main?: Store): Promise<Note[]> {
   const out: Note[] = [];
   const years = yearsIn(r);
   const list = whoIn(r);
@@ -219,7 +261,8 @@ export async function longNotes(store: Store, r: Recipe, sources: SourceId[]): P
   }
   out.push(...(await emptied(store, r)), ...(await retired(store, r)));
   const span = Array.from({ length: years[1] - years[0] + 1 }, (_, n) => years[0] + n);
-  const part = list.filter((iso) => inside(iso, years[0]));
+  const named = [...new Set([...list, ...matesIn(r)])];
+  const part = named.filter((iso) => inside(iso, years[0]));
   if (part.length)
     out.push({
       level: 'info',
@@ -227,14 +270,16 @@ export async function longNotes(store: Store, r: Recipe, sources: SourceId[]): P
       text: `${and(part.map((i) => `${countryLabel(i)} (по ${INSIDE[i][1]} год внутри ${countryLabel(INSIDE[i][0], 'g')})`))}. Отдельных данных за эти годы нет.`,
       swap: better(years, part.flatMap((i) => span.filter((y) => inside(i, y)))),
     });
-  out.push(...absentNote(list, years));
+  out.push(...absentNote(named, years));
+  const hosts = Object.entries(HOSTS).filter(([iso, h]) => named.includes(iso) && years[0] <= h.to);
   // Торговля в эти годы общая, а ВВП и население Всемирный банк даёт по одной стране
-  const hosts = Object.entries(HOSTS).filter(([iso, h]) => list.includes(iso) && years[0] <= h.to);
+  const macro = sources.includes('wb') && hosts.some(([iso]) => list.includes(iso));
+  const across = hosts.filter(([, h]) => years[1] > h.to);
   if (hosts.length)
     out.push({
-      level: sources.includes('wb') ? 'warn' : 'info',
+      level: macro || across.length ? 'warn' : 'info',
       title: 'Торговля этих стран раньше считалась вместе с соседями',
-      text: `${hosts.map(([iso, h]) => `${countryLabel(iso)} по ${h.to} год это ${h.what}`).join('; ')}. ВВП, население и другие числа Всемирного банка относятся только к самой стране, поэтому отношение торговли к ним за эти годы завышено.`,
+      text: `${hosts.map(([iso, h]) => `${countryLabel(iso)} по ${h.to} год это ${h.what}`).join('; ')}.${across.length ? ' Более поздние годы относятся к одной стране, поэтому рост или спад на этом стыке не говорит о торговле.' : ''}${macro ? ' ВВП, население и другие числа Всемирного банка относятся только к самой стране, поэтому отношение торговли к ним за эти годы завышено.' : ''}`,
       swap: better(years, hosts.flatMap(([, h]) => span.filter((y) => y <= h.to))),
     });
   const wide = goodsIn(r).filter((g) => WIDER().has(g));
@@ -244,6 +289,7 @@ export async function longNotes(store: Store, r: Recipe, sources: SourceId[]): P
       title: 'У этих кодов в 1992 году был другой состав',
       text: `${and(wide.slice(0, 4))}: в новых редакциях справочника позицию разделили иначе. В длинном ряду под старым кодом идут и товары, которые теперь считаются отдельно: например, литий-ионные аккумуляторы входят в 850780. Название товара из шести знаков в списке относится к кодам 2012 года.`,
     });
+  if (main) out.push(...(await regrouped(store, main, r)));
   out.push({
     level: 'info',
     title: 'Расчёт идёт по длинному ряду',

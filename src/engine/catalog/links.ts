@@ -1,4 +1,5 @@
 import { kaplanMeier, spells } from '../calc/survival';
+import { EDGE } from '../lang/functions';
 import { width, yearAxis, type Grid } from '../data/grid';
 import { NotAvailable, type Store } from '../data/store';
 import { CHAPTERS, loadGrid, readMeta, readReporting, silentPair, type OneFlow } from '../data/trade';
@@ -314,15 +315,17 @@ export const LINK_INDICATORS: Indicator[] = [
           sold.set(k, m.set(f.p[n], (m.get(f.p[n]) ?? 0) + f.v[n]));
           rows++;
         }
+      // В файлах семь верных знаков: сумма ровно на пороге могла записаться чуть меньше него
+      const reaches = (x: number) => x * EDGE >= c;
       const buyers = new Map<number, number>();
-      for (let n = 0; n < world.k.length; n++) if (world.m[n] >= c && world.c[n] !== mine) buyers.set(world.k[n], (buyers.get(world.k[n]) ?? 0) + 1);
+      for (let n = 0; n < world.k.length; n++) if (reaches(world.m[n]) && world.c[n] !== mine) buyers.set(world.k[n], (buyers.get(world.k[n]) ?? 0) + 1);
       const list = [...sold].flatMap(([k, m]) => {
-        const n = [...m.values()].filter((x) => x >= c).length;
+        const n = [...m.values()].filter(reaches).length;
         const N = buyers.get(k) ?? 0;
         // Товар страна вывозит, но ни на один рынок не поставила на сумму порога: охват нулевой, а рынки в мире есть
         return N ? [{ id: String(k).padStart(4, '0'), n, N, x: [...m.values()].reduce((s, x) => s + x, 0) }] : [];
       });
-      if (!list.some((x) => x.n)) throw new NotAvailable(`Таких поставок у ${countryLabel(me, 'g')} за ${year} год нет.`, 'Выберите другие товары, другой год или снизьте порог.');
+      if (!list.length) throw new NotAvailable(`Таких поставок у ${countryLabel(me, 'g')} за ${year} год нет.`, 'Выберите другие товары, другой год или снизьте порог.');
       const [n, N] = [list.reduce((s, x) => s + x.n, 0), list.reduce((s, x) => s + x.N, 0)];
       const name = await labelsOf(store, list.map((x) => x.id));
       return {
@@ -358,7 +361,7 @@ export const LINK_INDICATORS: Indicator[] = [
       return [
         `По товарам, которые ${countryLabel(p.countries[0])} вывозит, охвачено ${pct(add('n') / add('N'), 1)} возможных рынков.`,
         `Рынков у самых крупных товаров: ${big.join(', ')}.`,
-        ...(best === undefined ? [] : [`Среди товаров, которые покупают хотя бы 20 стран, шире всего расходится ${itemName(c.rows[best].item!)}: ${pct(at(best, 'p'))} стран-покупателей.`]),
+        ...(best === undefined || !at(best, 'n') ? [] : [`Среди товаров, которые покупают хотя бы 20 стран, шире всего расходится ${itemName(c.rows[best].item!)}: ${pct(at(best, 'p'))} стран-покупателей.`]),
       ];
     },
   },

@@ -51,9 +51,9 @@ export function heard(r: Reporting): Reporting {
   return { years: Object.fromEntries(years), old: r.old, within: absent };
 }
 
-/** За какие из этих лет страна не передала в ООН ничего. Отчёты в старых кодах сюда не относятся: о них говорит oldCodes. */
-export const silentYears = ({ years, old }: Reporting, iso: string, span: number[]): number[] =>
-  span.filter((y) => years[y] && !years[y].includes(country(iso).c) && !old?.[y]?.includes(country(iso).c));
+/** За какие из этих лет страна не передала в ООН ничего. Территории, которую ещё не считали отдельно, передавать было нечего. Отчёты в старых кодах сюда не относятся: о них говорит oldCodes. */
+export const silentYears = ({ years, old, within }: Reporting, iso: string, span: number[]): number[] =>
+  span.filter((y) => !within?.(iso, y) && years[y] && !years[y].includes(country(iso).c) && !old?.[y]?.includes(country(iso).c));
 
 /** Страны, чьи отчёты за часть лет есть в ООН, но в BACI с кодами 2012 года не вошли. dropped: эти годы в расчёт не взяты. */
 export function oldCodes({ old }: Reporting, who: string[], [from, to]: [number, number], dropped = false): Note[] {

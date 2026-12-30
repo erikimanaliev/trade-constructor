@@ -1,7 +1,7 @@
 import { width, type Gap, type Grid, type Item, type Val } from './data/grid';
 import { loadMacro } from './data/macro';
 import { loadReported } from './data/reported';
-import { loadSeries, SERIES_BY_ID } from './data/series';
+import { blankSeries, loadSeries, SERIES_BY_ID } from './data/series';
 import { NotAvailable, type Store } from './data/store';
 import { loadTrade, SelfTrade, type Ctx, type Pair } from './data/trade';
 import { evaluate, FormulaError, normalizeId, parse, refs, type Env, type Node } from './lang';
@@ -89,6 +89,26 @@ export function planSheet(sheet: Sheet): Plan {
   return { root, calc, order, data: [...data.values()] };
 }
 
+/** Блоки, которые стоят только первой частью ЕСЛИПУСТО: если данных в них нет, ответ даёт вторая часть */
+function spared(plan: Plan): Set<string> {
+  const needed = new Set<string>();
+  const seen = new Set<string>();
+  const visit = (n: Node, soft: boolean): void => {
+    if (n.t === 'ref') {
+      const calc = plan.calc[n.id];
+      const key = `${n.id}|${soft}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (calc) visit(calc, soft);
+      else if (!soft) needed.add(n.id);
+    } else if (n.t === 'call') n.args.forEach((x, i) => visit(x, soft || (n.f === 'ЕСЛИПУСТО' && !i)));
+    else if (n.t === 'bin') (visit(n.a, soft), visit(n.b, soft));
+    else if (n.t === 'neg' || n.t === 'pct') visit(n.a, soft);
+  };
+  visit(plan.root, false);
+  return new Set(plan.data.map((b) => b.id).filter((id) => !needed.has(id)));
+}
+
 /** Где в тексте стоит ссылка на блок. */
 function place(n: Node, id: string): { at: number; len: number } {
   if (n.t === 'ref') return n.id === id ? n : { at: 0, len: 0 };
@@ -121,10 +141,19 @@ export async function runSheet(store: Store, sheet: Sheet, progress?: (text: str
   const wanted = perCountry ? sheetCountries(sheet.countries) : [''];
   if (!wanted.length) throw new NotAvailable('Не выбрана ни одна страна.', 'Добавьте страну в первом шаге.');
 
+  const soft = spared(plan);
+  // Ряд начинается позже выбранных лет: в ЕСЛИПУСТО это просто пропуск, а не отказ считать
+  const orBlank = (b: DataBlock, g: Promise<Grid>) =>
+    b.kind === 'series' && soft.has(b.id)
+      ? g.catch((e) => {
+          if (e instanceof NotAvailable) return blankSeries(b.code, sheet.years);
+          throw e;
+        })
+      : g;
   const shared = new Map<DataBlock, Promise<Grid>>();
   const fetch = (b: DataBlock, me: string) => {
     if (usesThis(b)) return load(store, b, { me, years: sheet.years, many: wanted.length, without });
-    if (!shared.has(b)) shared.set(b, load(store, b, { me, years: sheet.years, without }));
+    if (!shared.has(b)) shared.set(b, orBlank(b, load(store, b, { me, years: sheet.years, without })));
     return shared.get(b)!;
   };
 

@@ -1,7 +1,7 @@
 import { alive, width, type Val } from '../data/grid';
 import type { Env } from './evaluate';
 import { lagSize, pick } from './explain';
-import { align } from '../unit';
+import { align, level } from '../unit';
 import { EDGE, findFunction, yearHow, type PriceSums } from './functions';
 import { refs, type Node } from './parse';
 
@@ -193,7 +193,8 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
   function call(x: Extract<Node, { t: 'call' }>, at: string): S {
     const [a, b] = x.args;
     const v = c.memo.get(a)!;
-    const each = (f: string) => atom(`${f}(${x.args.map((y) => known(cell(y, at)).s).join(',')})`);
+    const k = even(x.f === 'ЕСЛИ' ? x.args.slice(1) : x.args);
+    const each = (f: string) => atom(`${f}(${x.args.map((y, i) => known(times(cell(y, at), k[i])).s).join(',')})`);
     if (SIMPLE[x.f]) return atom(`${SIMPLE[x.f]}(${cell(a, at).s})`);
     /** Число позиций меньше числа строк это ошибка в данных: ответа нет */
     const sized = (s: S): S => (b ? atom(`IF(${cell(b, at).s}>=${counted(a, at).s},${s.s},NA())`) : s);
@@ -259,6 +260,8 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
         return atom(`IF(SUMPRODUCT(ISNUMBER(${p})*ISNUMBER(${q}))<3,NA(),CORREL(${p},${q}))`);
       }
       case 'ПОГОДАМ':
+        // Год без всех двенадцати месяцев сайт не считает: неизвестный месяц не ноль
+        if (v.axis.kind === 'month' && v.axis.labels.filter((l) => l.startsWith(`${at}-`)).length < 12) return atom('NA()');
         return v.axis.kind === 'month' ? many(b?.t === 'str' && yearHow(b.v) === 'mean' ? 'AVERAGE' : 'SUM', a, v.axis.labels.filter((l) => l.startsWith(`${at}-`))) : cell(a, at);
 
       case 'HHI':
@@ -300,16 +303,18 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
       }
 
       case 'ЕСЛИ':
-        return atom(`IF(${test(a, (y) => known(cell(y, at))).s},${cell(b, at).s},${cell(x.args[2], at).s})`);
+        return atom(`IF(${test(a, (y) => known(cell(y, at))).s},${times(cell(b, at), k[0]).s},${times(cell(x.args[2], at), k[1]).s})`);
       case 'ОКРУГЛ': {
         return atom(`ROUND(${known(cell(a, at)).s},${b ? (b.t === 'num' ? b.v : no()) : 0})`);
       }
-      case 'ЕСЛИПУСТО':
-        if (a.t === 'ref' && has(a)) return atom(`IF(ISNUMBER(${cell(a, at).s}),${cell(a, at).s},${cell(b, at).s})`);
+      case 'ЕСЛИПУСТО': {
+        const or = () => times(cell(b, at), k[1]);
+        if (a.t === 'ref' && has(a)) return atom(`IF(ISNUMBER(${cell(a, at).s}),${times(cell(a, at), k[0]).s},${or().s})`);
         // Периода нет в первой части совсем: остаётся вторая
-        if (slot(v, at) < 0) return cell(b, at);
+        if (slot(v, at) < 0) return or();
         if (folds(a) && Number.isNaN(pick(v, item, at) ?? NaN)) return no();
-        return atom(`IFERROR(${known(cell(a, at)).s},${cell(b, at).s})`);
+        return atom(`IFERROR(${known(times(cell(a, at), k[0])).s},${or().s})`);
+      }
       default:
         return no();
     }
@@ -324,6 +329,11 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
     if (!all.length) return no();
     const k = cell(b, at).s;
     return atom(`CHOOSE(IF(${k}=INT(${k}),${k},0),${all.map((l) => known(cell(a, l)).s).join(',')})`);
+  }
+
+  /** Множители частей, которые складывают или подставляют одну вместо другой: доля рядом с процентами переводится в проценты */
+  function even(args: Node[]): number[] {
+    return level(...args.map((y) => c.memo.get(y)?.unit ?? { k: 'num' as const }));
   }
 
   /** Множители двух частей ДОЛЯ: проценты и доля от 0 до 1 приводятся к одному масштабу */
@@ -570,8 +580,9 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
       case 'МИН':
       case 'МАКС': {
         if (x.args.length !== 2) return no();
-        const q = range(b, at);
-        return plain({ s: `(${r.s}+${q.s}${x.f === 'МИН' ? '-' : '+'}ABS(${bin(r, '-', q).s}))/2`, p: 2 }, r.ok, q.ok);
+        const other = range(b, at);
+        const [m, q] = [times(r, even(x.args)[0]), times(other, even(x.args)[1])];
+        return plain({ s: `(${m.s}+${q.s}${x.f === 'МИН' ? '-' : '+'}ABS(${bin(m, '-', q).s}))/2`, p: 2 }, r.ok, other.ok);
       }
       case 'ЕСЛИ': {
         const p = test(a, (y) => range(y, at));
@@ -581,7 +592,8 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
         // Строка входит, если известна выбранная ветвь
         const live = (y: R) => (y.ok.length ? y.ok.reduceRight((s, w) => `IF(${w},${s},FALSE)`, 'TRUE') : 'TRUE');
         const both = yes.ok.length || not.ok.length ? [`IF(${p.s},${live(yes)},${live(not)})`] : [];
-        return plain(atom(`IF(${p.s},${yes.s},${not.s})`), ok, both);
+        const [ky, kn] = even(x.args.slice(1));
+        return plain(atom(`IF(${p.s},${times(yes, ky).s},${times(not, kn).s})`), ok, both);
       }
       default:
         return no();

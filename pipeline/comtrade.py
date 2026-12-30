@@ -147,6 +147,10 @@ def kept(what: str, was: set[tuple], now: set[tuple]) -> None:
     ensure(not lost, f"Comtrade: {what}: в новом ответе пропали итоги, которые уже были: {', '.join(lost[:5])}")
 
 
+# Тысячи долларов: с такой суммы пропажа торговли двух стран в новом отчёте останавливает обновление
+VISIBLE = 100
+
+
 def steady(what: str, old: dict | None, cells: dict[tuple, dict[str, int]], settled: list[str]) -> None:
     """Итог торговли страны с миром за давно закрытые периоды не должен заметно меняться."""
     if not old:
@@ -216,13 +220,15 @@ def annual(known: dict[str, str]) -> tuple[list[Table], str]:
         rows = []
         for k in range(0, len(here), 4):
             rows += query("A", [ALL[i] for i in here[k : k + 4]], y, "TOTAL", "M,X", [0] + codes)
-        was = totals.totals(y)
+        # Совсем мелкие поставки страна может и убрать из отчёта, а поток от ста тысяч долларов сам не пропадает
+        was = {k for k, v in totals.cells.items() if y in v and (k[-1] == "W" or v[y] >= VISIBLE)}
         totals.drop(y)
         for r in rows:
             totals.put(y, r.get("primaryValue"), NAME[r["reporterCode"]], r["flowCode"].lower(), NAME[r["partnerCode"]])
         for i in here:
             ensure(totals.get(y, i, "m", "W") is not None, f"Comtrade: {i} отчиталась за {y} год, а итога импорта в ответе нет")
-        kept(f"{y} год", {k for k in was if k[-1] == "W"}, totals.totals(y))
+        # Торговля между странами списка нужна не меньше итога с миром: по ней сравнивают, что говорят обе стороны
+        kept(f"{y} год", was, {k for k, v in totals.cells.items() if y in v})
         if int(y) >= SIDES_FROM:
             others, got = [c for c in codes if c != 156], []
             if "CHN" in here:  # Китай об экспорте в страну
