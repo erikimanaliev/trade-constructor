@@ -146,6 +146,8 @@ export interface Covariance {
   clusters?: number[];
   /** HC3: как наблюдения с h = 1 входят в каждый коэффициент. Где вклад есть, ошибка не определена */
   solo?: number[][];
+  /** Дрисколл-Край: коэффициенты, у которых вклад каждого периода точно ноль. Их ошибка не определена, у остальных всё в порядке */
+  still?: number[];
 }
 
 /** Лаги по умолчанию, правило Ньюи и Веста: 4(T/100)^(2/9) */
@@ -172,6 +174,11 @@ function collect(S: Vec[], by: Groups): Vec[] {
   });
 }
 
+/** Коэффициенты, у которых сумма вкладов каждого периода это ноль с точностью до округления */
+function silent(score: Vec[], time: Groups): number[] {
+  return collect(score, time).flatMap((s, a) => (Math.max(...s.map(Math.abs)) <= 1e-9 * score[a].reduce((q, v) => q + Math.abs(v), 0) ? [a] : []));
+}
+
 /** Разброс суммы вкладов без поправок на малую выборку: середина «сэндвича» и веса обобщённого метода моментов. */
 export function spreadOf(score: Vec[], cov: Exclude<Cov, { kind: 'classic' | 'hc3' }>, rows?: Int32Array): Matrix {
   if (cov.kind === 'hc1') return cross(score, score);
@@ -180,8 +187,9 @@ export function spreadOf(score: Vec[], cov: Exclude<Cov, { kind: 'classic' | 'hc
     const time = periods(cov.time, rows);
     if (time.size < 2) throw new Error('Ошибкам Дрисколла-Края нужны хотя бы два года, а здесь он один. Выберите другие стандартные ошибки');
     const S = collect(score, time);
-    // Два года и эффекты стран: вклады стран в каждом году взаимно гасятся, и вместо разброса остаётся шум округления
-    if (S.some((s, a) => Math.max(...s.map(Math.abs)) <= 1e-9 * score[a].reduce((q, v) => q + Math.abs(v), 0)))
+    // Два года и эффекты стран: вклады стран в каждом году взаимно гасятся, и вместо разброса остаётся шум округления.
+    // Если так только у части переменных (у переменных года это всегда), остальные считаются как обычно
+    if (score.length && silent(score, time).length === score.length)
       throw new Error('Ошибки Дрисколла-Края здесь не определены: сумма вкладов каждого года в точности равна нулю. Так бывает, когда лет всего два и в модели есть эффекты стран. Возьмите больше лет или другие стандартные ошибки');
     return bartlett(S, cov.lags ?? defaultLags(time.size));
   }
@@ -232,7 +240,7 @@ export function covariance(s: Scores, cov: Cov, normal: boolean, raw = false): C
     const S = score.map((c) => c.map((v, r) => (solo(r) ? 0 : v / (1 - h[r]))));
     return { vcov: sandwich(cross(S, S), 1), df, solo: [...alone].map((r) => apply(bread, X.map((x) => x[r]))) };
   }
-  if (cov.kind !== 'cluster') return { vcov: sandwich(spreadOf(score, cov, s.rows), n / (n - k)), df };
+  if (cov.kind !== 'cluster') return { vcov: sandwich(spreadOf(score, cov, s.rows), n / (n - k)), df, ...(cov.kind === 'dk' ? { still: silent(score, periods(cov.time, s.rows)) } : {}) };
   const { by, G, f } = clusterFactor(cov, s.fe, n, k, s.rows);
   const V = sandwich(spreadOf(score, cov, s.rows), f);
   return { vcov: by.length > 1 && !raw ? positive(V) : V, df: normal ? Infinity : G - 1, clusters: by.map((g) => g.size) };
@@ -338,8 +346,8 @@ export function jointZero(beta: number[], vcov: Matrix, at: number[], df: number
 }
 
 /** Таблица оценок: статистика, p-value и 95% интервал. */
-export function table(names: string[], beta: number[], { vcov, df }: Covariance) {
-  const se = beta.map((_, a) => Math.sqrt(vcov[a][a]));
+export function table(names: string[], beta: number[], { vcov, df, still }: Covariance) {
+  const se = beta.map((_, a) => (still?.includes(a) ? NaN : Math.sqrt(vcov[a][a])));
   const stat = beta.map((b, a) => b / se[a]);
   const q = Number.isFinite(df) ? tQuantile(0.975, df) : 1.959963984540054;
   return {

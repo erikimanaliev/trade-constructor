@@ -447,7 +447,7 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
         <Title recipe={recipe} change={change} />
       </ChartStep>
       <Trail out={live.error ? null : live.out} />
-      {!check && !twin && <p className="setup-more">Каждый столбец таблицы это отдельная модель на тех же данных. Меняйте в них по одному условию и смотрите, держится ли вывод.</p>}
+      {!check && !twin && <p className="setup-more">Каждый столбец таблицы это отдельная модель по тем же странам и годам. Меняйте в них по одному условию и смотрите, держится ли вывод. Если у переменных свои пропуски, наблюдения в столбцах будут разными.</p>}
     </>
   );
 }

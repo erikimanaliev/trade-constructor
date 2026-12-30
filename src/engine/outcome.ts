@@ -87,6 +87,8 @@ export interface Coef {
   ci: [number, number];
   /** Что значит этот коэффициент словами */
   say?: string;
+  /** Отдельно не читается: рядом в модели квадрат, логарифм или произведение той же переменной */
+  joint?: boolean;
 }
 
 export interface FitColumn {
@@ -121,11 +123,11 @@ export interface ModelResult {
   cols: FitColumn[];
   tests: TestResult[];
   /** Факт против модели: не больше нескольких тысяч точек */
-  fit?: { x: number[]; y: number[]; label: string[]; xLabel: string; yLabel: string; log: boolean };
+  fit?: { x: number[]; y: number[]; label: string[]; xLabel: string; yLabel: string; log: boolean; /** Сколько наблюдений с нулём не попало на логарифмическую шкалу */ hidden?: number; };
   /** Самые большие расхождения с моделью */
   gaps?: ColumnsResult;
   /** Отклики во времени: импульсные функции или событие по годам, с доверительной полосой */
-  paths?: { title: string; x: string[]; y: number[]; lo: number[]; hi: number[]; mark?: string; /** Что по оси, если это не время */ over?: string; /** Как называется линия и полоса, если это не оценка с интервалом */ name?: string; band?: string; /** Вторые линии для сравнения */ also?: { label: string; y: number[] }[] }[];
+  paths?: { title: string; x: string[]; y: number[]; lo: number[]; hi: number[]; mark?: string; /** Место каждой точки на оси, если шаг между ними разный: год или квантиль */ at?: number[]; /** Место отметки, даже если точки за этот год нет */ markAt?: number; /** Что по оси, если это не время */ over?: string; /** Как называется линия и полоса, если это не оценка с интервалом */ name?: string; band?: string; /** Вторые линии для сравнения */ also?: { label: string; y: number[] }[] }[];
   /** Таблицы метода, каждая на своей вкладке */
   tables?: { tab: string; title: string; t: ColumnsResult }[];
   /** Код, который повторяет расчёт */

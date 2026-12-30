@@ -66,7 +66,7 @@ def named(t: dict, names: dict) -> str:
 def coef(r: Reader, x: dict, y: dict, how: str, data: str, names: dict, tau: float | None) -> None:
     """Одна фраза о коэффициенте"""
     b, p, t = x["beta"], x["p"], x.get("term")
-    if how == "fd" and t and not y.get("d"):  # метод сам берёт изменения
+    if how == "fd" and t and not y.get("d") and not t.get("by"):  # метод сам берёт изменения, а коэффициент произведения тот же, что в уровнях
         t, y = {**t, "d": True}, {**y, "d": True}
     weak = lambda: r.lit(WEAK) if 0.05 <= p < 0.1 else None
     text = r.text
@@ -86,7 +86,7 @@ def coef(r: Reader, x: dict, y: dict, how: str, data: str, names: dict, tau: flo
     if text.startswith("Читается вместе с"):
         if "с квадратом" in text:
             r.lit("Читается вместе с квадратом этой же переменной.")
-            return void(weak())
+            return void(weak())  # при p выше 0,1 так сказано, только если форму подтверждают наклоны у краёв
         need(p < 0.1, "связь не доказана, а фраза об этом молчит")
         r.at = len(text)
         return
@@ -101,6 +101,16 @@ def coef(r: Reader, x: dict, y: dict, how: str, data: str, names: dict, tau: flo
         r.lit("Квантиль ")
         r.num(tau, 2)
         r.lit(": ")
+    if tau is not None and "читается вместе" in text:
+        r.lit("коэффициент ")
+        r.sig(b)
+        r.lit(" читается вместе с квадратом, логарифмом или произведением этой же переменной, а не сам по себе.")
+        return void(weak())
+    if p >= 0.1 and "Сам коэффициент при квадрате отдельно незначим" in text:
+        need(t and t.get("sq") and "только на уровне 10 %" in text or "Кривая" in text, "форма без наклонов")
+        r.till("отдельно незначим (")
+        r.p(p)
+        return void(r.lit("), но форму проверяют по наклонам у обоих краёв данных."))
     if p >= 0.1:
         r.lit("связь не доказана, коэффициент" if tau is not None else "Связь с прошлым годом не доказана: коэффициент" if how == "gmm" and "прошлым годом" in text else "Связь не доказана: коэффициент при «")
         if text[: r.at].endswith("«"):
@@ -142,11 +152,15 @@ def coef(r: Reader, x: dict, y: dict, how: str, data: str, names: dict, tau: flo
     relative = bool(y.get("ln")) or how == "ppml"
     during = "за месяц" if data == "series" else "за год"
     up = b > 0
-    if t.get("sq"):
+    if t.get("sq") and not t.get("by"):
         return square(r, b, p, weak, t, Y)
     if by := t.get("by"):
+        first = flat(x["label"]).split(" × ")[0] if any(t.get(k) for k in ("sq", "d", "lag")) else flat(t["label"])
+        if by.get("sq") and any(by.get(k) for k in ("ln", "d", "lag")):
+            r.lit(f"Коэффициент при «{first}» меняется вместе с «{flat(x['label']).split(' × ')[1]}»: чем это значение больше, тем коэффициент {'выше' if up else 'ниже'}.")
+            return void(weak())
         if by.get("sq"):
-            r.lit(f"Коэффициент при «{t['label']}» меняется вместе с квадратом «{low(by['label'])}»: чем он больше, тем коэффициент {'выше' if up else 'ниже'}.")
+            r.lit(f"Коэффициент при «{first}» меняется вместе с квадратом «{low(by['label'])}»: чем он больше, тем коэффициент {'выше' if up else 'ниже'}.")
             return void(weak())
         rate = by.get("d") and by.get("ln")
         if by.get("dummy") and not by.get("d"):
@@ -155,7 +169,7 @@ def coef(r: Reader, x: dict, y: dict, how: str, data: str, names: dict, tau: flo
             who = named(by, names) + (f" ({ago(by, data)})" if by.get("lag") else "")
             r.lit(f"Когда {who} ")
             r.lit(f"{during} меняется {'на 1 лог. п.' if rate else step(by)} больше" if by.get("d") else f"больше {'в 2,7 раза' if by.get('ln') else step(by)}")
-        r.lit(f", коэффициент при «{t['label']}» {'выше' if up else 'ниже'} на ")
+        r.lit(f", коэффициент при «{first}» {'выше' if up else 'ниже'} на ")
         r.sig(abs(b * (0.01 if rate else 1 if by.get("ln") or by.get("dummy") else (by.get("size") or 1))), 3)
         r.lit(".")
         return void(weak())
@@ -223,6 +237,12 @@ def coef(r: Reader, x: dict, y: dict, how: str, data: str, names: dict, tau: flo
 
 def square(r: Reader, b: float, p: float, weak, t: dict, Y: str) -> None:
     text = r.text
+    if any(t.get(k) for k in ("ln", "d", "lag")) and text.startswith("Здесь стоит только"):
+        r.till("чем это значение больше, тем ")
+        r.lit("выше " if b > 0 else "ниже ")
+        r.lit(Y)
+        r.till("Обычно вместе с квадратом ставят и саму переменную.")
+        return void(weak())
     if text.startswith("Здесь стоит только квадрат"):
         r.till(f"чем больше «{low(t['label'])}» по модулю, тем ")
         r.lit("выше " if b > 0 else "ниже ")
@@ -286,6 +306,7 @@ def past(r: Reader, x: dict) -> None:
 SAID = [
     (r"Связаны с обратным знаком", lambda p, s: p < 0.05 and s < 0),
     (r"Связь не обнаружена", lambda p, s: p >= 0.05),
+    (r"Связь не видна, хотя обычно она должна быть", lambda p, s: p >= 0.05),
     (r"Отвергается", lambda p, s: p < 0.05),
     (r"Не отвергается", lambda p, s: p >= 0.05),
     (r"Блуждание отвергается", lambda p, s: p < 0.05),
@@ -301,6 +322,7 @@ SAID = [
     (r"Расхождения были ещё до события|Показатель менялся ещё до события", lambda p, s: p < 0.05),
     (r"За годы до события необычного разрыва нет", lambda p, s: p >= 0.1),
     (r"Необычный разрыв есть и без события", lambda p, s: p < 0.1),
+    (r"Проверка ничего не говорит: до \d{4} года двойник страну не повторяет\.$", lambda p, s: True),
     (r"Модель точнее|Простой прогноз точнее", lambda p, s: p < 0.05),
     (r"Вывод ненадёжен: с отдельной переменной для .+ p = (?:0,0[5-9]|0,[1-9])\d*, связь не видна\.$", lambda p, s: p < 0.05),
     (r"Система возвращается к равновесию", lambda p, s: abs(s) < 1),
@@ -406,6 +428,12 @@ def lead(text: str, item: dict, forms: dict) -> int:
         last = m["cols"][-1]
         need(g[1].startswith(flat(last["method"])), f"метод последнего столбца {last['method']}")
         need(not g[2] or g[2].lower() == flat(last["y"]).lower(), f"зависимая переменная последнего столбца {last['y']}")
+        return 1
+    if g := re.match(r"«(.+)»: читается вместе с", text):
+        need(any(flat(x["label"]) == g[1] and flat(x.get("say") or "").lower().startswith("читается вместе") for x in coefs), "у коэффициента другая фраза")
+        return 1
+    if g := re.match(r"Без .+? сдвиг темпа показателя «.+» \S+.*?, а не ([+−]\S+) лог\. п\.$", text):
+        need(any(reads(lambda q: q.sig(x["beta"] * 100, plus=True), g[1]) for x in coefs if x["p"] < 0.1), f"в столбцах нет сдвига {g[1]}")
         return 1
     if g := re.match(r"Без .+? оценка другая: .+? (больше|меньше) (на|в) .+?, а не ((?:больше|меньше) .+)\.$", text):
         need(any(reads(lambda q: shift(q, x["beta"]), g[3]) for x in coefs if x["p"] < 0.1), f"в столбцах нет оценки «{g[3]}»")

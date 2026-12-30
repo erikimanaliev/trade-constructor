@@ -2,11 +2,10 @@ import { fmt } from '../format';
 import { NotAvailable, type Store } from '../data/store';
 import { oldCodes } from '../data/reporting';
 import { readMeta, readReporting } from '../data/trade';
-import type { FeKey, ModelSpec } from '../recipe';
+import type { FeKey, ModelSpec, Term } from '../recipe';
 import { COUNTRIES } from '../refs';
 import type { Frame, Lost } from './frame';
 import { isoSet } from './pairs';
-import { parts } from './terms';
 import { variable } from './vars';
 
 interface Wb {
@@ -33,17 +32,20 @@ export async function loadPanel(store: Store, spec: ModelSpec, need: Set<string>
   ]);
 
   // Годы, за которые есть все переменные столбца. Столбцы друг другу выборку не укорачивают: общие границы это самые широкие из них
-  const bounds = (vars: Iterable<string>): [number, number] => {
+  const bounds = (terms: Term[]): [number, number] => {
     let [a, b] = s.years;
-    for (const v of [...vars, ...(s.minPop ? [POP] : [])]) {
-      if (SPECIAL.has(v)) continue;
+    const look = (v: string, lag: number) => {
+      if (SPECIAL.has(v)) return;
       const w = macro.get(v);
       a = Math.max(a, w ? w.from : meta.years[0]);
-      b = Math.min(b, w ? w.to : meta.years[1]);
-    }
+      // Прошлое значение известно ещё lag лет после того, как сам ряд кончился
+      b = Math.min(b, (w ? w.to : meta.years[1]) + lag);
+    };
+    for (const t of terms) for (let u: Term | undefined = t; u; u = u.by) look(u.v, u.lag ?? 0);
+    if (s.minPop) look(POP, 0);
     return [a, b];
   };
-  const own = new Map(spec.cols.map((c) => [c, bounds([c.y, ...(spec.task === 'synth' ? [] : [...c.x, ...(c.instruments ?? [])])].flatMap(parts))] as const));
+  const own = new Map(spec.cols.map((c) => [c, bounds([c.y, ...(spec.task === 'synth' ? [] : [...c.x, ...(c.instruments ?? [])])])] as const));
   const full = [...own.values()].filter(([a, b]) => a <= b);
   const first = Math.min(...full.map(([a]) => a));
   const last = Math.max(...full.map(([, b]) => b));

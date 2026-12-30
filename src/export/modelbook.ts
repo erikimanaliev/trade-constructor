@@ -138,7 +138,7 @@ function pathsSheet(paths: NonNullable<ModelResult['paths']>, used: Set<string>)
 function fitSheet(title: string, f: NonNullable<ModelResult['fit']>, used: Set<string>): Sheet {
   const s = newSheet('Факт и модель', used, { widths: [36, 24, 24, 4, 20, 16], freeze: [4, 0], head: 4 });
   s.set(1, 1, { v: title, s: TITLE });
-  s.set(2, 1, { v: f.log ? 'Обе оси логарифмические. На серой линии модель угадала точно.' : 'На серой линии модель угадала точно.', s: SUB });
+  s.set(2, 1, { v: `${f.log ? 'Обе оси логарифмические. На серой линии модель угадала точно.' : 'На серой линии модель угадала точно.'}${f.hidden ? ` Наблюдений с нулём, которых на такой шкале не видно, ${fmt(f.hidden, 0)}. В самом расчёте они есть.` : ''}`, s: SUB });
   [{ v: 'Наблюдение', s: HEAD_W }, { v: f.xLabel, s: HEAD_W }, { v: f.yLabel, s: HEAD_W }].forEach((c, i) => s.set(4, i + 1, c));
   f.x.forEach((x, i) => {
     s.set(5 + i, 1, { v: f.label[i] });

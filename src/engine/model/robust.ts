@@ -7,7 +7,8 @@ import { apply, cross, invert } from '../stats/regression';
 import { groupIds } from './design';
 import { covOf, type Fitted } from './estimate';
 import type { Frame } from './frame';
-import { pText, shiftText, sig } from './say';
+import { tTwoSided } from '../stats/dist';
+import { dot, inUnits, pText, shiftText, sig } from './say';
 import { low } from './terms';
 import { oneMonth, variable } from './vars';
 
@@ -24,6 +25,8 @@ export interface Hinge {
   cut: { beta: number; p: number };
   /** Пропала или появилась значимость, сменился знак или коэффициент изменился больше чем на треть */
   breaks: boolean;
+  /** Изменился сам вывод, значимость или знак, а не только величина */
+  flips: boolean;
   /** Пересчитали без каждого по очереди, поэтому «самый влиятельный» здесь точно */
   sure: boolean;
 }
@@ -39,7 +42,7 @@ export function main(f: Frame, m: Fitted, c: FitColumn): Coef[] {
     return f.kind === 'pairs' ? (k < 0 ? 50 : k) : t.v === 'event' ? 0 : 10;
   };
   return c.coefs
-    .filter((x) => x.say && !x.say.startsWith('Читается вместе') && !oneMonth(m.d.terms.get(x.name)?.v ?? ''))
+    .filter((x) => x.say && !x.joint && !oneMonth(m.d.terms.get(x.name)?.v ?? ''))
     .map((x, k) => ({ x, k }))
     .sort((a, b) => rank(a.x.name) - rank(b.x.name) || a.k - b.k)
     .slice(0, 2)
@@ -103,7 +106,7 @@ export function hinge(f: Frame, m: Fitted, x: Coef): Hinge | null {
 
   // считаем заново: в ряду месяц получает свою переменную, в остальных данных строки уходят
   // Мало стран: проще пересчитать без каждой, чем гадать по формуле
-  const sure = f.kind === 'series' || (f.kind === 'panel' && n * list.length <= 60_000);
+  const sure = f.kind !== 'pairs' && n * list.length <= (series ? 100_000 : 60_000);
   const without = ([id, g]: (typeof list)[number]): Hinge | null => {
     const gone = Uint8Array.from(d.rows, (r) => ((series ? r : f.unit[r]) === id ? 1 : 0));
     let again;
@@ -122,8 +125,11 @@ export function hinge(f: Frame, m: Fitted, x: Coef): Hinge | null {
     }
     const at = again.names.indexOf(x.name);
     if (at < 0 || !again.converged) return null;
-    const cut = { beta: again.beta[at], p: again.p[at] };
+    // Переменная для одного месяца даёт ту же оценку, что и удаление месяца, но в поправке n/(n − k) он всё ещё посчитан
+    const same = series && (col.se === 'hc1' || col.se === 'hac') && Number.isFinite(again.df) ? tTwoSided((again.beta[at] / again.se[at]) * Math.sqrt(again.n / (again.n - 1)), again.df) : again.p[at];
+    const cut = { beta: again.beta[at], p: same };
     const seen = full.p < 0.1;
+    const flips = seen !== cut.p < 0.1 || (seen && full.beta * cut.beta < 0);
     return {
       name: x.name,
       label: x.label,
@@ -131,14 +137,18 @@ export function hinge(f: Frame, m: Fitted, x: Coef): Hinge | null {
       full,
       cut,
       sure,
-      breaks: seen !== cut.p < 0.1 || (seen && (full.beta * cut.beta < 0 || Math.abs(cut.beta - full.beta) > Math.abs(full.beta) / 3)),
+      flips,
+      breaks: flips || (seen && Math.abs(cut.beta - full.beta) > Math.abs(full.beta) / 3),
     };
   };
   const moved = (h: Hinge) => Math.abs(h.cut.beta - h.full.beta);
-  return (sure && !series ? list : [...new Set([...best(shift, f.kind === 'pairs' ? 1 : 3), ...best((g) => g.s, 1, hit), ...(hit.length < list.length ? best(shift, 1, hit) : [])])])
+  // Сильнее всего коэффициент может сдвинуть одна страна, а значимость пропасть без другой: важнее та, без которой меняется вывод
+  // Если связи не видно и так, искать страну, без которой она появится, нельзя: среди многих попыток такая найдётся случайно
+  const worth = (h: Hinge) => (full.p >= 0.1 ? 0 : h.flips ? 2 : h.breaks ? 1 : 0);
+  return (sure ? list : [...new Set([...best(shift, f.kind === 'pairs' ? 1 : 3), ...best((g) => g.s, 1, hit), ...(hit.length < list.length ? best(shift, 1, hit) : [])])])
     .map(without)
     .filter((h) => h !== null)
-    .reduce<Hinge | null>((a, b) => (!a || moved(b) > moved(a) ? b : a), null);
+    .reduce<Hinge | null>((a, b) => (!a || worth(b) > worth(a) || (worth(b) === worth(a) && moved(b) > moved(a)) ? b : a), null);
 }
 
 const ONE = { series: 'одном месяце', panel: 'одной стране', pairs: 'одной паре стран' };
@@ -150,7 +160,13 @@ export function sayHinge(f: Frame, m: Fitted, h: Hinge): string {
   if (h.full.p < 0.1 && h.cut.p >= 0.1) return `Вывод держится на ${ONE[f.kind]}: ${h.without} связь не видна (${pText(h.cut.p)}).`;
   if (h.full.p >= 0.1) return `Вывод неустойчив: ${h.without} связь видна${h.cut.p >= 0.05 ? `, но только на уровне 10${NBSP}%` : ''} (коэффициент ${sig(h.cut.beta)}, ${pText(h.cut.p)}).`;
   const relative = m.col.method === 'ppml' || !!m.col.y.ln;
-  if (relative && variable(f.kind, t.v).dummy) return `${start} оценка другая: ${low(variable(f.kind, m.col.y.v).label)} ${shiftText(h.cut.beta)}, а не ${shiftText(h.full.beta)}.`;
+  const plain = !!variable(f.kind, t.v).dummy && !t.by && !t.d;
+  if (plain && m.col.y.d) {
+    // Слева изменение: сдвигается темп, и процентами уровня его называть нельзя
+    const pace = (b: number) => `${b > 0 ? '+' : '−'}${relative ? `${sig(Math.abs(b * 100))}${NBSP}лог.${NBSP}п.` : inUnits({ data: f.kind, method: m.col.method, y: m.col.y }, b)}`;
+    return dot(`${start} сдвиг темпа показателя «${low(variable(f.kind, m.col.y.v).label)}» ${pace(h.cut.beta)}, а не ${pace(h.full.beta)}`);
+  }
+  if (relative && plain) return `${start} оценка другая: ${low(variable(f.kind, m.col.y.v).label)} ${shiftText(h.cut.beta)}, а не ${shiftText(h.full.beta)}.`;
   return `${start} коэффициент ${sig(h.cut.beta)} вместо ${sig(h.full.beta)}.`;
 }
 
@@ -162,6 +178,6 @@ export function hingeNote(f: Frame, list: { col: number; m: Fitted; h: Hinge }[]
   return {
     level: 'warn',
     title: `Вывод держится на ${ONE[f.kind]}`,
-    text: `Посчитали ещё раз без ${bad.every((x) => x.h.sure) ? 'самого влиятельного наблюдения' : 'одного из самых влиятельных наблюдений'}, и коэффициент заметно изменился. ${bad.map(line).join('; ')}. Разберитесь, что там произошло, и приводите в работе обе оценки.`,
+    text: `Посчитали ещё раз без ${bad.every((x) => x.h.sure) ? 'каждого наблюдения по очереди' : 'самых влиятельных наблюдений по очереди'}, и ${bad.every((x) => x.h.flips) ? 'вывод изменился' : 'коэффициент заметно изменился'}. ${bad.map(line).join('; ')}. Разберитесь, что там произошло, и приводите в работе обе оценки.`,
   };
 }

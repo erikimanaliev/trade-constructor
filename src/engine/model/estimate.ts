@@ -10,7 +10,7 @@ import { design, groupIds, named, type Design } from './design';
 import { dynamic, gmmStats, sayPast, type Dynamic } from './dynamic';
 import { sayQuantile } from './quantiles';
 import { prev, values, type Frame } from './frame';
-import { pText, sayCoef, sig, type SayContext } from './say';
+import { pText, sayCoef, shaped, sig, type SayContext } from './say';
 import { low, sameTerm, termLabel } from './terms';
 import type { DataKind } from './types';
 import { variable } from './vars';
@@ -212,9 +212,12 @@ const olderLags = (m: Fitted, out: FitOut) =>
 export function toColumn(f: Frame, m: Fitted, names: Record<string, string>): FitColumn {
   const { d, out, col } = m;
   // Первые разности читаются как изменения, даже если переменные выбраны в уровнях
-  const step = (t: Term): Term => (col.method === 'fd' ? { ...t, d: true } : t);
+  // Произведение вычитается целиком, а его коэффициент тот же, что в уровнях: приписывать изменение одному множителю нельзя
+  const step = (t: Term): Term => (col.method === 'fd' && !t.by ? { ...t, d: true } : t);
   const ctx: SayContext = { data: f.kind, method: col.method, y: step(col.y), names };
-  const linear = new Set([...m.turns.values()].map((t) => t.linear));
+  const linear = new Map([...m.turns.values()].map((t) => [t.linear, t] as const));
+  /** Та же переменная стоит и сама, и в логарифме: изменить одну при неизменной другой нельзя */
+  const twin = (t: Term): Term | undefined => (t.by ? undefined : col.x.find((u) => !u.by && u.v === t.v && !!u.ln !== !!t.ln && !!u.d === !!t.d && (u.lag ?? 0) === (t.lag ?? 0)));
   /** Переменная стоит ещё и в произведении: её собственный коэффициент это влияние только при нуле у второй */
   const partner = (t: Term): Term | undefined => {
     const bare = (u: Term) => ({ ...u, by: undefined });
@@ -230,8 +233,11 @@ export function toColumn(f: Frame, m: Fitted, names: Record<string, string>): Fi
     const base = { name, beta: out.beta[k], se: out.se[k], stat: out.stat[k], p: out.p[k], ci: out.ci[k] };
     if (!t) return [{ ...base, label: 'Константа' }];
     const turn = m.turns.get(name);
-    const squared = turn ? { linear: false, turn: turnText(turn, out.p[k], f, t.v), ends: turn.ends } : linear.has(name) ? { linear: true } : undefined;
-    return [{ ...base, label: d.labels.get(name)!, say: (m.gmm?.past === name ? sayPast({ ...base, label: '' }, olderLags(m, out)) : m.quant ? sayQuantile(ctx, t, { beta: out.beta[k], p: out.p[k] }, m.quant.tau) : t.sq && !t.by && mixed(d, t) && out.p[k] < 0.1 ? 'Читается вместе с самой переменной и её произведением: точка поворота зависит от второй переменной, поэтому одной на все наблюдения нет.' : partner(t) && out.p[k] < 0.1 ? `Читается вместе с произведением: это влияние только при «${low(termLabel(f.kind, partner(t)!, names))}» = 0, а при других значениях оно другое.` : col.method === 'fd' && (t.d || col.y.d) ? `Коэффициент ${sig(out.beta[k])} (${pText(out.p[k])}) связывает изменения изменений: переменная уже взята как изменение, а метод вычитает прошлый год ещё раз.` : sayCoef(ctx, step(t), { beta: out.beta[k], p: out.p[k] }, squared)) || undefined }];
+    const squared = turn ? { linear: false, turn: turnText(turn, out.p[k], f, t.v), ends: turn.ends } : linear.has(name) ? { linear: true, ends: linear.get(name)!.ends } : undefined;
+    const other = twin(t);
+    const seen = out.p[k] < 0.1;
+    const joint = !m.quant && m.gmm?.past !== name && ((seen && (!!partner(t) || !!other || (!!t.sq && !t.by && mixed(d, t)))) || (!!squared?.linear && (seen || shaped(squared.ends))));
+    return [{ ...base, label: d.labels.get(name)!, ...(joint ? { joint } : {}), say: (m.gmm?.past === name ? sayPast({ ...base, label: '' }, olderLags(m, out)) : m.quant ? sayQuantile(ctx, t, { beta: out.beta[k], p: out.p[k] }, m.quant.tau, linear.has(name) || !!partner(t) || !!other) : t.sq && !t.by && mixed(d, t) && out.p[k] < 0.1 ? 'Читается вместе с самой переменной и её произведением: точка поворота зависит от второй переменной, поэтому одной на все наблюдения нет.' : partner(t) && out.p[k] < 0.1 ? `Читается вместе с произведением: это влияние только при «${low(termLabel(f.kind, partner(t)!, names))}» = 0, а при других значениях оно другое.` : other && seen ? `Читается вместе с «${low(termLabel(f.kind, other, names))}»: в модели одна и та же переменная стоит и сама, и в логарифме, поэтому изменить что-то одно «при прочих равных» нельзя.` : col.method === 'fd' && (t.d || col.y.d) ? `Коэффициент ${sig(out.beta[k])} (${pText(out.p[k])}) связывает изменения изменений: переменная уже взята как изменение, а метод вычитает прошлый год ещё раз.` : sayCoef(ctx, step(t), { beta: out.beta[k], p: out.p[k] }, squared)) || undefined }];
   });
   const stats: { label: string; value: string }[] = [{ label: 'Наблюдений', value: fmt(out.n, 0) }];
   const add = (label: string, value: string | undefined) => value !== undefined && stats.push({ label, value });
@@ -294,7 +300,7 @@ export function seText(f: Frame, m: Fitted): string {
 }
 
 function turnText(t: Turn, p: number, f: Frame, v: string): string {
-  if (p >= 0.1) return '';
+  if (p >= 0.1 && !shaped(t.ends)) return '';
   const unit = variable(f.kind, v).unit;
   const show = (x: number) => `${sig(x, 2)}${unit === '$' ? ' $' : unit?.startsWith('%') ? ' %' : ''}`;
   const out = t.below < 0.02 || t.below > 0.98 ? ' Это за пределами данных, поэтому на деле видна только одна ветвь.' : ` Ниже этой точки ${fmt(t.below * 100, 0)} % наблюдений.`;

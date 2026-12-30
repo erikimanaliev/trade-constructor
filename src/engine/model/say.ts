@@ -17,11 +17,16 @@ function pDigits(p: number): number {
 
 export const pText = (p: number) => (Number.isNaN(p) ? 'p не определено' : p < 0.001 ? `p${NBSP}<${NBSP}${fmt(0.001, 3)}` : `p${NBSP}=${NBSP}${fmt(p, pDigits(p))}`);
 
-/** Число с нужным количеством знаков: 1,18; 0,035; 1 250 */
+const UP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+/** Число с нужным количеством знаков: 1,18; 0,035; 1 250. Меньше десятимиллионной: 4,6·10⁻⁹, иначе вышел бы ноль */
 export function sig(v: number, digits = 2): string {
   const a = Math.abs(v);
   if (!a) return '0';
-  const need = a >= 100 ? 0 : a >= 1 ? digits : Math.min(8, digits - 1 - Math.floor(Math.log10(a)));
+  if (digits - 1 - Math.floor(Math.log10(a)) > 8) {
+    const [m, e] = v.toExponential(digits - 1).split('e-');
+    return `${fmt(Number(m), digits - 1)}·10⁻${[...e].map((d) => UP[Number(d)]).join('')}`;
+  }
+  const need = a >= 100 ? 0 : a >= 1 ? digits : digits - 1 - Math.floor(Math.log10(a));
   return fmt(v, need);
 }
 
@@ -97,6 +102,7 @@ function curve(up: boolean, [low, high]: [number, number] = [0, 0]): string {
   const U = up ? 'Кривая изогнута как U: сначала снижение, потом рост.' : 'Кривая изогнута как перевёрнутая U: сначала рост, потом снижение.';
   if (low < 0.1 && high < 0.1) {
     if (Math.max(low, high) < 0.05) return U;
+    if (Math.min(low, high) >= 0.05) return `${U} И снижение, и рост видны только на уровне 10${NBSP}%.`;
     return `${U} ${low > high === up ? `Снижение при этом видно только на уровне 10${NBSP}%.` : `Рост при этом виден только на уровне 10${NBSP}%.`}`;
   }
   if (low >= 0.1 && high >= 0.1) return 'Связь изогнута, но ни рост, ни снижение по отдельности не доказаны.';
@@ -104,13 +110,20 @@ function curve(up: boolean, [low, high]: [number, number] = [0, 0]): string {
   return low >= 0.1 ? `При больших значениях снижение видно, а рост при малых не доказан (${pText(low)}), поэтому перевёрнутая U под вопросом.` : `При малых значениях рост виден, а снижение при больших не доказано (${pText(high)}), поэтому перевёрнутая U под вопросом.`;
 }
 
+/** Форму кривой проверяют по наклонам у обоих краёв данных, а не по одному коэффициенту при квадрате */
+export const shaped = (ends?: [number, number]) => !!ends && Math.max(...ends) < 0.1;
+
 export function sayCoef(c: SayContext, t: Term, e: Estimate, squared?: { linear: boolean; turn?: string; ends?: [number, number] }): string {
   if (!Number.isFinite(e.beta) || !Number.isFinite(e.p)) return '';
   if (oneMonth(t.v)) return `${variable(c.data, t.v).label} учтён отдельно и на остальные коэффициенты не влияет.`;
+  const form = shaped(squared?.ends);
+  if (e.p >= 0.1 && form) return squared!.linear ? 'Читается вместе с квадратом этой же переменной.' : `${curve(e.beta > 0, squared!.ends)}${squared!.turn ? ` ${squared!.turn}` : ''} Сам коэффициент при квадрате отдельно незначим (${pText(e.p)}), но форму проверяют по наклонам у обоих краёв данных.`;
   if (e.p >= 0.1) return `Связь не доказана: коэффициент при «${named(c, t)}» нельзя отличить от нуля (${pText(e.p)}).`;
   const weak = e.p >= 0.05 ? ' Значимо только на уровне 10 %.' : '';
   if (squared?.linear) return `Читается вместе с квадратом этой же переменной.${weak}`;
-  if (t.sq && !squared) {
+  if (t.sq && !t.by && !squared && (t.ln || t.d || t.lag))
+    return `Здесь стоит только «${termLabel(c.data, t, c.names)}», без самой переменной: чем это значение больше, тем ${e.beta > 0 ? 'выше' : 'ниже'} ${low(c.names?.[c.y.v] ?? variable(c.data, c.y.v).label)}. О росте самой переменной это прямо не говорит: направление и сила зависят от её уровня. Обычно вместе с квадратом ставят и саму переменную.${weak}`;
+  if (t.sq && !t.by && !squared) {
     const v = variable(c.data, t.v);
     return `Здесь стоит только квадрат, без самой переменной: чем больше «${low(v.label)}» по модулю, тем ${e.beta > 0 ? 'выше' : 'ниже'} ${low(c.names?.[c.y.v] ?? variable(c.data, c.y.v).label)}, и каждый следующий шаг меняет ответ сильнее. Одним числом такой эффект не выразить. Обычно вместе с квадратом ставят и саму переменную.${weak}`;
   }
@@ -122,11 +135,14 @@ export function sayCoef(c: SayContext, t: Term, e: Estimate, squared?: { linear:
   if (t.by) {
     const a = variable(c.data, t.v);
     const b = variable(c.data, t.by.v);
-    if (t.by.sq) return `Коэффициент при «${a.label}» меняется вместе с квадратом «${low(b.label)}»: чем он больше, тем коэффициент ${e.beta > 0 ? 'выше' : 'ниже'}.${weak}`;
+    // Квадрат, изменение или прошлое значение это другая переменная, поэтому множитель называем полностью
+    const first = t.sq || t.d || t.lag ? termLabel(c.data, { ...t, by: undefined }, c.names) : a.label;
+    if (t.by.sq && (t.by.ln || t.by.d || t.by.lag)) return `Коэффициент при «${first}» меняется вместе с «${termLabel(c.data, t.by, c.names)}»: чем это значение больше, тем коэффициент ${e.beta > 0 ? 'выше' : 'ниже'}.${weak}`;
+    if (t.by.sq) return `Коэффициент при «${first}» меняется вместе с квадратом «${low(b.label)}»: чем он больше, тем коэффициент ${e.beta > 0 ? 'выше' : 'ниже'}.${weak}`;
     // У логарифма единица это рост в e раз, а у его изменения сто логарифмических пунктов за период
     const rate = t.by.d && t.by.ln;
     const cond = b.dummy && !t.by.d ? `Когда выполняется «${b.label}»` : t.by.d ? `Когда ${subject(c, t.by)} ${during[c.data]} меняется ${rate ? `на 1${NBSP}лог.${NBSP}п.` : stepOf(b)} больше` : `Когда ${subject(c, t.by)} больше ${t.by.ln ? 'в 2,7 раза' : stepOf(b)}`;
-    return `${cond}, коэффициент при «${a.label}» ${e.beta > 0 ? 'выше' : 'ниже'} на ${sig(Math.abs(e.beta * (rate ? 0.01 : t.by.ln || b.dummy ? 1 : (b.size ?? 1))), 3)}.${weak}`;
+    return `${cond}, коэффициент при «${first}» ${e.beta > 0 ? 'выше' : 'ниже'} на ${sig(Math.abs(e.beta * (rate ? 0.01 : t.by.ln || b.dummy ? 1 : (b.size ?? 1))), 3)}.${weak}`;
   }
   const v = variable(c.data, t.v);
   const x = subject(c, t);

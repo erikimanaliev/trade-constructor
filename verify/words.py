@@ -23,7 +23,7 @@ from words_own import OWN, blind, cut, halted
 # Слова, которые меняют смысл. Слева русские, справа английские: либо есть в обеих фразах, либо нет ни в одной
 SENSE = [
     ("не доказано", r"не доказан|доказать, что они разные, нельзя|под вопросом", r"not proven|No difference proven|cannot be proven|cannot prove|in doubt|in question"),
-    ("не видно", r"связь не видна|не подтверждается", r"no association is visible|association is not visible|not confirmed"),
+    ("не видно", r"связь не видна|не подтверждается", r"no (?:association|relation) is visible|association is not visible|not confirmed"),
     ("только на уровне 10 %", r"только на уровне 10", r"only at the 10"),
     ("нельзя сравнивать", r"не все годы можно сравнивать|нельзя сравнивать|сравнивать нельзя|сравнивать \d{4} год с \d{4} нельзя|не сравнить|не сравниваем|сравнить можно не везде|сравнить годы нельзя", r"cannot be compared|not all years can be compared|do not compare"),
     ("максимум", r"\bмаксимум за|максимум [\d−]|выше всего|выше всех", r"\b(?:highest|maximum|high of|peak)\b"),

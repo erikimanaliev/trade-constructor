@@ -41,7 +41,7 @@ export function equation(f: Frame, m: Fitted): F {
   const { method } = m.col;
   if (method === 'be' || method === 'fd') {
     // Уравнение для средних по стране или для изменений к прошлому году
-    const over = (x: F): F => (method === 'fd' ? row(id('Δ'), x) : row(text('сред'), paren(x)));
+    const over = (x: F): F => (method === 'fd' ? row(id('Δ'), x.t === 'row' && x.c.some((c) => c.t === 'op' && c.v === '·') ? paren(x) : x) : row(text('сред'), paren(x)));
     const parts = [
       ...(method === 'be' ? [sub(id('β'), num('0'))] : []),
       ...xs.map((t, k) => row(sub(id('β'), num(String(k + 1))), op('·'), over(symbol(f.kind, t, single)))),

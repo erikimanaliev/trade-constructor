@@ -1,4 +1,4 @@
-import { fmt } from '../format';
+import { and, fmt } from '../format';
 import type { ModelResult, TestResult } from '../outcome';
 import type { ModelSpec } from '../recipe';
 import type { Column, FitOut } from '../stats/api';
@@ -9,7 +9,7 @@ import { groupIds } from './design';
 import { covOf, type Fitted } from './estimate';
 import type { Frame } from './frame';
 import { pText } from './say';
-import { low, sameTerm } from './terms';
+import { low, sameTerm, termLabel } from './terms';
 import { variable } from './vars';
 
 export interface EventStudy {
@@ -64,6 +64,9 @@ export function eventStudy(f: Frame, spec: ModelSpec, m: Fitted, names: Record<s
   // С остальными сравнивают только эффекты года, и только если незатронутые в выборке есть
   const others = Array.from(m.out.used).some((q) => !treated[q]);
   const against = others && m.fe.some((k) => k === 't' || k === 'it' || k === 'jt');
+  // Если событие стоит ещё и в произведении, отклонения по годам относятся к нулю второй переменной
+  const at0 = m.col.x.flatMap((t) => (t.by && t.v === 'event' ? [t.by] : t.by?.v === 'event' ? [{ ...t, by: undefined }] : [])).map((t) => `«${low(termLabel(f.kind, t, names))}» = 0`);
+  const only = at0.length ? `, при ${and(at0)}` : '';
   const unit = relative ? ', %' : pace && m.col.y.ln ? ', лог. п.' : '';
   // С эффектами года это разность разностей: у выбранных показатель мог и упасть, если у остальных он упал сильнее
   const path = {
@@ -75,8 +78,10 @@ export function eventStudy(f: Frame, spec: ModelSpec, m: Fitted, names: Record<s
         : against
           ? `на сколько сдвиг показателя «${Y}» с ${base} года у выбранных отличается от сдвига у остальных`
           : `насколько ${Y} отличается от уровня ${base} года`
-    }${unit}`,
+    }${only}${unit}`,
     x: known.map(String),
+    at: known,
+    markAt: spec.event.year,
     y: known.map((y) => (y === base ? 0 : show(out.beta[at(y)]))),
     lo: known.map((y) => (y === base ? 0 : show(out.ci[at(y)][0]))),
     hi: known.map((y) => (y === base ? 0 : show(out.ci[at(y)][1]))),

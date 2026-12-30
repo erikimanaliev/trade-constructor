@@ -121,10 +121,12 @@ export function control(f: Frame, spec: ModelSpec, progress?: (s: string) => voi
   const early = back >= 2 ? pre - back : 0;
   const cut = (v: Float64Array) => v.subarray(0, pre);
   const before = early ? synth(cut(y), X.map(cut), early, shift) : null;
+  // Правило то же, что для самого события: если двойник не повторял страну и до мнимого события, отход от него ни о чём не говорит
+  const vague = !!before && before.before / spreadOf(y.subarray(0, early)) > LOOSE;
   const calm = before && before.before / spreadOf(y.subarray(0, early)) > EXACT && rank(before, placebos(X.map(cut), early, shift));
 
   // Тот же расчёт без каждого донора по очереди
-  const used = donors.flatMap((d, j) => (fit.w[j] > 5e-4 ? [{ ...d, j, w: fit.w[j] }] : [])).sort((a, b) => b.w - a.w);
+  const used = donors.flatMap((d, j) => (fit.w[j] > 0 ? [{ ...d, j, w: fit.w[j] }] : [])).sort((a, b) => b.w - a.w);
   const without = used.map((d) => synth(y, X.filter((_, k) => k !== d.j), pre, shift));
   const end = (s: SynthFit) => s.gap[s.gap.length - 1];
   const ends = without.map(end);
@@ -132,6 +134,7 @@ export function control(f: Frame, spec: ModelSpec, progress?: (s: string) => voi
 
   const other = synth(y, X, pre, !shift);
   const otherExact = !(other.before / spreadOf(y.subarray(0, pre)) >= EXACT);
+  const otherLoose = other.before / spreadOf(y.subarray(0, pre)) > LOOSE;
   const otherPlace = rank(other, placebos(X, pre, !shift));
 
   const ctx = { data: 'panel' as const, method: 'ols' as const, y: term };
@@ -149,7 +152,7 @@ export function control(f: Frame, spec: ModelSpec, progress?: (s: string) => voi
   const oneSide = afterGap.every((g) => g >= 0) || afterGap.every((g) => g <= 0);
   const range = post > 1 ? `${years[pre]}–${last}` : String(last);
   const good = loose <= LOOSE && !exact;
-  const quiet = !calm || calm.p >= 0.1;
+  const quiet = !calm || vague || calm.p >= 0.1;
   const worse = place.place - 1;
   const say = idle ? [`${who.n} и двойник совпадают во все годы: «${low(Y.label)}» у них одинаковый и до события, и после. Изучать здесь нечего.`] : [
     `«${Y.label}», ${who.n}, ${last} год: ${gapText(end(fit))}, ${end(fit) ? 'чем' : 'сколько'} у двойника, собранного из других стран.`,
@@ -167,11 +170,11 @@ export function control(f: Frame, spec: ModelSpec, progress?: (s: string) => voi
   const tests: TestResult[] = [
     { id: 'place', name: 'Плацебо по странам', h0: `после события ${who.n} не отличается от стран, у которых события не было`, stat: exact ? NaN : fit.ratio, statName: 'разрыв после события к ошибке до него', p: exact ? null : place.p, say: exact ? 'Подгонка точная, поэтому отношение не определено.' : `Место ${place.place} из ${place.of}, если событие приписать каждой стране по очереди.`, ok: exact ? false : place.p <= 0.1 && good ? true : null },
     ...(calm && before
-      ? [{ id: 'time', name: `Плацебо по времени: ${years[early]} год`, h0: 'до настоящего события страна не отходила от двойника', stat: before.ratio, statName: 'разрыв после события к ошибке до него', p: calm.p, say: quiet ? 'За годы до события необычного разрыва нет, как и должно быть.' : 'Необычный разрыв есть и без события: расчёт ненадёжен.', ok: quiet } satisfies TestResult]
+      ? [{ id: 'time', name: `Плацебо по времени: ${years[early]} год`, h0: 'до настоящего события страна не отходила от двойника', stat: before.ratio, statName: 'разрыв после события к ошибке до него', p: calm.p, say: vague ? `Проверка ничего не говорит: до ${years[early]} года двойник страну не повторяет.` : quiet ? 'За годы до события необычного разрыва нет, как и должно быть.' : 'Необычный разрыв есть и без события: расчёт ненадёжен.', ok: vague ? null : quiet } satisfies TestResult]
       : []),
     { id: 'match', name: 'Подгонка до события', h0: 'двойник повторяет страну', stat: loose, statName: 'ошибка к разбросу показателя', p: null, say: loose > LOOSE ? 'Двойник не повторяет страну: сравнивать не с чем.' : exact ? 'Совпадение полное, а это признак подгонки под случайные колебания.' : 'Двойник идёт рядом со страной.', ok: good },
     { id: 'loo', name: 'Без одной из стран двойника', h0: 'вывод держится на одной стране', stat: pct(Math.abs(lo) < Math.abs(hi) ? lo : hi), statName: relative ? `наименьший разрыв в ${last} году, %` : pace ? `наименьший разрыв в ${last} году, лог. п.` : `наименьший разрыв в ${last} году`, p: null, say: steady ? `Разрыв остаётся от ${short(lo)} до ${short(hi)}, какую страну ни убери.` : dot(`Без одной из стран разрыв меняет знак: от ${short(lo)} до ${short(hi)}`), ok: steady },
-    { id: 'other', name: shift ? 'Без сдвига уровня' : 'Со сдвигом уровня', h0: `после события ${who.n} не отличается от стран, у которых события не было`, stat: otherExact || !Number.isFinite(other.ratio) ? NaN : other.ratio, statName: 'разрыв после события к ошибке до него', p: otherExact ? null : otherPlace.p, say: dot(`Другой вариант метода: разрыв в ${last} году ${short(end(other))}${otherExact ? '' : `, место ${otherPlace.place} из ${otherPlace.of}`}`), ok: otherExact || exact ? null : (otherPlace.p <= 0.1) === (place.p <= 0.1) ? null : false },
+    { id: 'other', name: shift ? 'Без сдвига уровня' : 'Со сдвигом уровня', h0: `после события ${who.n} не отличается от стран, у которых события не было`, stat: otherExact || !Number.isFinite(other.ratio) ? NaN : other.ratio, statName: 'разрыв после события к ошибке до него', p: otherExact ? null : otherPlace.p, say: dot(`Другой вариант метода: разрыв в ${last} году ${short(end(other))}${otherExact ? '' : `, место ${otherPlace.place} из ${otherPlace.of}`}${otherLoose ? '. Но до события такой двойник страну не повторяет, поэтому сравнивать с ним нельзя' : ''}`), ok: otherExact || otherLoose || exact ? null : (otherPlace.p <= 0.1) === (place.p <= 0.1) ? null : false },
   ];
 
   const notes: Note[] = [

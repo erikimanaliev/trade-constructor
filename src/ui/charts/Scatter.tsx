@@ -1,8 +1,10 @@
 import { useMemo, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { scaleLinear, scaleLog, scaleSqrt } from 'd3-scale';
+import { fmt } from '@/engine/format';
 import { clip, textWidth, useFonts, useWidth } from '../hooks';
 import { ChartFrame, svgProps, anchorAt, ticksOf, tickText, tickWidth, Tip, YAxis } from './common';
 import { useMorph, type Shape } from './morph';
+import { visible } from './place';
 import { CAT, GRID, INK, INK2, INK3, PAPER } from './palette';
 import { scaleOf, show, type Unit } from './units';
 
@@ -22,6 +24,8 @@ interface Props {
   sizeLabel?: { label: string; unit: Unit };
   /** Линия равенства: факт против модели */
   diagonal?: boolean;
+  /** Сколько нулей в расчёте есть, а точкой на логарифмической шкале быть не могут */
+  hidden?: number;
   /** Сколько точек подписать */
   named?: number;
   at?: string | null;
@@ -30,7 +34,7 @@ interface Props {
 }
 
 /** Точки по двум показателям. Подписываем самые заметные, остальные называет подсказка. */
-export function ScatterChart({ title, dots, x: X, y: Y, sizeLabel, diagonal, named = 12, at, onAt, svg }: Props) {
+export function ScatterChart({ title, dots, x: X, y: Y, sizeLabel, diagonal, hidden = 0, named = 12, at, onAt, svg }: Props) {
   const [box, w] = useWidth<HTMLDivElement>();
   const fonts = useFonts();
   const [hover, setHover] = useState<number | null>(null);
@@ -38,12 +42,12 @@ export function ScatterChart({ title, dots, x: X, y: Y, sizeLabel, diagonal, nam
   const h = Math.round(Math.max(320, Math.min(460, w * 0.62)));
 
   const geo = useMemo(() => {
-    const ok = dots.filter((d) => Number.isFinite(d.x) && Number.isFinite(d.y) && (!X.log || d.x > 0) && (!Y.log || d.y > 0));
+    const { ok, lost } = visible(dots, X.log, Y.log);
     const sx = scaleOf(ok.map((d) => d.x), X.unit);
     const sy = scaleOf(ok.map((d) => d.y), Y.unit);
     const ext = (v: number[], log?: boolean): [number, number] => {
       let [lo, hi] = [Math.min(...v), Math.max(...v)];
-      if (!v.length) [lo, hi] = [0, 1];
+      if (!v.length) [lo, hi] = log ? [1, 10] : [0, 1];
       if (log) return [lo * 0.8, hi * 1.25];
       const pad = (hi - lo || Math.abs(hi) || 1) * 0.06;
       return [lo >= 0 && lo < hi * 0.4 ? 0 : lo - pad, hi + pad];
@@ -84,7 +88,7 @@ export function ScatterChart({ title, dots, x: X, y: Y, sizeLabel, diagonal, nam
           break;
         }
       }
-    return { ok, pts, equal, sx, sy, tx, ty, plot, fx, fy, shape, many, tags };
+    return { ok, lost, pts, equal, sx, sy, tx, ty, plot, fx, fy, shape, many, tags };
   }, [dots, X, Y, diagonal, w, h, narrow, named, fonts]);
 
   const refs = useRef(new Map<string, SVGCircleElement>());
@@ -115,6 +119,9 @@ export function ScatterChart({ title, dots, x: X, y: Y, sizeLabel, diagonal, nam
   };
   const p = hover === null ? null : geo.pts[hover];
   const { plot } = geo;
+  // Логарифма нет у нуля и у отрицательных чисел: о пропавших точках говорим прямо
+  const lost = geo.lost + hidden;
+  const total = geo.ok.length + lost;
   const chosen = geo.pts.find((d) => d.id === at);
   const unitOf = (a: typeof X, s: { label: string }) => (s.label && !a.label.includes(s.label) ? `${a.label}, ${s.label}` : a.label);
   return (
@@ -167,6 +174,11 @@ export function ScatterChart({ title, dots, x: X, y: Y, sizeLabel, diagonal, nam
           />
         )}
       </div>
+      {lost > 0 && (
+        <p className="chart-note">
+          {geo.ok.length ? `На графике ${fmt(geo.ok.length, 0)} из ${fmt(total, 0)} точек` : `Ни одной из ${fmt(total, 0)} точек на графике нет`}: логарифмическая шкала не показывает нули и отрицательные числа.{diagonal ? ' В самом расчёте эти наблюдения есть.' : ' Чтобы увидеть все, выберите обычную шкалу.'}
+        </p>
+      )}
     </ChartFrame>
   );
 }
