@@ -1,0 +1,1087 @@
+{
+ "plain": [
+  "cagr",
+  "leaders",
+  "leaders:share",
+  "income-response",
+  "income-response:marginal",
+  "instability",
+  "newgoods",
+  "margins:growth",
+  "cms",
+  "cms:rivals",
+  "network",
+  "growth-matrix",
+  "mapping",
+  "dependence",
+  "dependence:ec",
+  "penetration",
+  "survival",
+  "eci",
+  "pci",
+  "space",
+  "space:complex",
+  "space:gain",
+  "expy",
+  "prody",
+  "corridor",
+  "corridor:countries",
+  "cagr#partner",
+  "cagr#hs4",
+  "margins#growth",
+  "cms#rivals",
+  "cms#partner",
+  "cms#chn",
+  "cms#tjk",
+  "network#imp",
+  "network#all",
+  "mapping#uzb6",
+  "mapping#bra4",
+  "dependence#goods",
+  "iit#goods",
+  "eci#2015",
+  "pci#2017",
+  "space#uzb",
+  "space#bra",
+  "expy#2016",
+  "prody#2018",
+  "corridor#tur-kaz",
+  "corridor#ctr",
+  "leaders#s1",
+  "income-response#s1",
+  "instability#s1",
+  "growth-matrix#s1",
+  "newgoods#s1",
+  "newgoods#s2",
+  "penetration#s1",
+  "survival#s1",
+  "survival#s2",
+  "eci#1996",
+  "cms#1996",
+  "cms#w-UZB",
+  "cms#w-KAZ",
+  "cms#w-AZE",
+  "cms#w-TJK",
+  "cms#w-BLR",
+  "cms#w-KGZ",
+  "cms#w-fall1",
+  "cms#w-fall2",
+  "cms#w-fall3",
+  "cms#w-fall4",
+  "survival#w-UZB",
+  "growth-matrix#w-UZB",
+  "newgoods#w-UZB",
+  "survival#w-CHN",
+  "growth-matrix#w-CHN",
+  "newgoods#w-CHN",
+  "survival#w-TKM",
+  "growth-matrix#w-TKM",
+  "newgoods#w-TKM",
+  "dependence#w-KAZ",
+  "mapping#w-KAZ",
+  "dependence#w-ARM",
+  "mapping#w-ARM",
+  "dependence#w-UZB",
+  "mapping#w-UZB",
+  "пропуск:cagr",
+  "пропуск:income-response",
+  "пропуск:instability",
+  "пропуск:newgoods",
+  "пропуск:cms",
+  "пропуск:network",
+  "пропуск:growth-matrix",
+  "пропуск:mapping",
+  "пропуск:dependence",
+  "пропуск:penetration",
+  "пропуск:survival",
+  "пропуск:eci",
+  "пропуск:space",
+  "пропуск:expy",
+  "пропуск:corridor",
+  "готовый:reexport",
+  "готовый:complexity",
+  "готовый:next-goods",
+  "готовый:new-markets",
+  "готовый:gravity",
+  "готовый:tariff-elasticity",
+  "готовый:china-to-cis",
+  "готовый:trade-potential",
+  "готовый:openness-growth",
+  "готовый:diversification-curve",
+  "готовый:distance-quantiles",
+  "готовый:openness-inertia",
+  "готовый:armenia-twin",
+  "готовый:ruble-and-imports",
+  "готовый:import-forecast",
+  "готовый:ruble-first",
+  "готовый:oil-and-exports",
+  "пример:jumps",
+  "модель:p16ols",
+  "модель:p16ppml",
+  "модель:p3way",
+  "модель:pgoods",
+  "модель:ppanel",
+  "модель:piv",
+  "модель:w-clusterc",
+  "модель:w-clustert",
+  "модель:w-clusterct",
+  "модель:w-hc1",
+  "модель:w-classic",
+  "модель:w-dk",
+  "модель:w-dk3",
+  "модель:w-hc3",
+  "модель:w-ppml",
+  "модель:w-event",
+  "модель:s-hac",
+  "модель:s-hac5",
+  "модель:s-hc1",
+  "модель:s-hc3",
+  "модель:s-classic",
+  "фразы:coint-3",
+  "фразы:coint-2",
+  "фразы:coint-1",
+  "фразы:coint-bounds",
+  "фразы:coint-wild",
+  "фразы:forecast-narrow",
+  "фразы:forecast-share",
+  "фразы:forecast-trade",
+  "фразы:coint-none",
+  "сетка коэффициентов: pairs, ppml, Торговля",
+  "сетка коэффициентов: pairs, ols, ln(торговля)",
+  "сетка коэффициентов: pairs, ols, Торговля",
+  "сетка коэффициентов: panel, ols, ln(открытость экономики)",
+  "сетка коэффициентов: panel, ols, Рост ВВП на душу",
+  "сетка коэффициентов: panel, fd, Δ ln(открытость экономики)",
+  "сетка коэффициентов: series, ols, Δ ln(импорт товаров России)",
+  "сетка коэффициентов: series, ols, Торговый баланс России",
+  "сетка квантилей",
+  "сетка прошлых значений",
+  "сетка p-value"
+ ],
+ "twisted": [
+  "trade",
+  "trade:tons",
+  "growth",
+  "index",
+  "contribution",
+  "coverage",
+  "openness",
+  "percapita",
+  "balance-gdp",
+  "import-penetration",
+  "income-response:lead",
+  "share",
+  "structure",
+  "goods-share",
+  "world-share",
+  "ntb",
+  "shift",
+  "shift:gatev",
+  "shift:ryabtsev",
+  "tech",
+  "tech:ten",
+  "tech:usd",
+  "hightech",
+  "hightech:mht",
+  "hightech:lt",
+  "hightech:rb",
+  "hightech:pp",
+  "commodity",
+  "commodity:fuels",
+  "commodity:ores",
+  "commodity:gold",
+  "commodity:food",
+  "commodity:agri",
+  "commodity:manuf",
+  "bec",
+  "bec:usd",
+  "margins",
+  "margins:int",
+  "rca-market",
+  "rca",
+  "rsca",
+  "nrca",
+  "arca",
+  "vollrath",
+  "vollrath:rxa",
+  "vollrath:rc",
+  "lafay",
+  "lafay:michaely",
+  "rca-count",
+  "krugman",
+  "krugman:krugman",
+  "hhi",
+  "hhi:norm",
+  "hhi:eff",
+  "hhi:unctad",
+  "cr",
+  "theil",
+  "gini",
+  "entropy",
+  "entropy:h",
+  "count",
+  "theil-parts",
+  "theil-parts:total",
+  "theil-parts:ext",
+  "theil-parts:int",
+  "mutual",
+  "mutual:gdp",
+  "potential",
+  "trade-costs",
+  "trade-costs:low",
+  "trade-costs:high",
+  "fk",
+  "complementarity",
+  "intensity",
+  "intensity:wits",
+  "regional-share",
+  "regional-share:sized",
+  "introversion",
+  "orientation",
+  "distance",
+  "gl",
+  "gl:balanced",
+  "miit",
+  "iit",
+  "iit:gl",
+  "unit-value",
+  "price-index",
+  "price-index:L",
+  "price-index:P",
+  "volume-index",
+  "price-volume",
+  "tot",
+  "tot:income",
+  "tot:gross",
+  "price-gap",
+  "price-gap:sum",
+  "tariff",
+  "tariff:mfn-w",
+  "tariff:applied-s",
+  "tariff:mfn-s",
+  "tariff-margin",
+  "tariff-pair",
+  "eci-years",
+  "expy-years",
+  "sides",
+  "mirror-gap",
+  "fresh",
+  "fresh:level",
+  "fresh:yoy",
+  "services",
+  "services-share",
+  "remittances-in",
+  "remittances-out",
+  "remittances-gdp",
+  "fdi-in",
+  "fdi-out",
+  "fdi-gdp",
+  "macro",
+  "macro:NY.GDP.MKTP.CD",
+  "macro:NY.GDP.MKTP.KD.ZG",
+  "macro:NY.GDP.PCAP.CD",
+  "macro:SP.POP.TOTL",
+  "macro:FP.CPI.TOTL.ZG",
+  "macro:PA.NUS.FCRF",
+  "macro:PX.REX.REER",
+  "macro:SL.UEM.TOTL.ZS",
+  "macro:NE.GDI.FTOT.ZS",
+  "macro:BX.KLT.DINV.WD.GD.ZS",
+  "macro:NE.TRD.GNFS.ZS",
+  "macro:NV.IND.MANF.ZS",
+  "macro:NV.AGR.TOTL.ZS",
+  "macro:NY.GDP.TOTL.RT.ZS",
+  "macro:GB.XPD.RSDV.GD.ZS",
+  "macro:LP.LPI.OVRL.XQ",
+  "ru-trade-month",
+  "ru-trade-month:level",
+  "ru-trade-month:yoy",
+  "settlement",
+  "rates",
+  "rates:eur",
+  "rates:cny",
+  "rates:kzt",
+  "rates:byn",
+  "rates:key",
+  "rates:brent",
+  "trade#bal-partner",
+  "trade#tons",
+  "trade#union",
+  "trade#hs2",
+  "trade#hs6",
+  "growth#partner",
+  "growth#hs4",
+  "index#deep",
+  "index#wide",
+  "contribution#hs4",
+  "contribution#turn",
+  "coverage#chn",
+  "coverage#goods",
+  "openness#asean",
+  "percapita#pharma",
+  "percapita#turn",
+  "share#cis",
+  "share#goods",
+  "structure#hs6",
+  "structure#partner",
+  "goods-share#steel",
+  "goods-share#wide",
+  "world-share#uran",
+  "world-share#cars",
+  "ntb#partner",
+  "ntb#hs4",
+  "margins#int",
+  "margins#ext6",
+  "rca#hs6",
+  "rca#hs2",
+  "rsca#hs4",
+  "nrca#hs2",
+  "arca#hs6",
+  "vollrath#rta",
+  "vollrath#rxa",
+  "vollrath#rc",
+  "lafay#hs4",
+  "lafay#goods",
+  "rca-count#union",
+  "rca-count#hs6",
+  "krugman#k2",
+  "krugman#k6",
+  "hhi#norm",
+  "hhi#eff",
+  "cr#cr7",
+  "theil#partner",
+  "theil#hs2",
+  "gini#hs6",
+  "gini#partner",
+  "entropy#h",
+  "entropy#eff",
+  "count#partner",
+  "count#hs4",
+  "theil-parts#total",
+  "theil-parts#parts",
+  "dependence#ec",
+  "dependence#chn",
+  "fk#eu",
+  "fk#hs6",
+  "complementarity#food",
+  "complementarity#union",
+  "intensity#wits",
+  "intensity#own",
+  "regional-share#imp",
+  "introversion#many",
+  "orientation#kaz",
+  "orientation#kgz",
+  "gl#cis",
+  "gl#world",
+  "gl#goods",
+  "miit#lag1",
+  "miit#world",
+  "iit#world",
+  "iit#parts",
+  "unit-value#hs4",
+  "unit-value#partner",
+  "price-index#L",
+  "price-index#P",
+  "volume-index#uzb",
+  "price-volume#tjk",
+  "tot#two",
+  "price-gap#sum",
+  "price-gap#median",
+  "eci-years#mix",
+  "expy-years#base",
+  "sides#kaz-rus",
+  "sides#uzb-kaz",
+  "mirror-gap#rus",
+  "fresh#x-yoy",
+  "fresh#prod",
+  "ru-trade-month#yoy",
+  "ru-trade-month#level",
+  "settlement#m",
+  "rates#key",
+  "rates#brent",
+  "rates#cny",
+  "rates#kzt",
+  "rates#eur",
+  "import-penetration#s1",
+  "shift#s1",
+  "potential#s1",
+  "macro#s1",
+  "tech#s1",
+  "tech#s2",
+  "hightech#s1",
+  "commodity#s1",
+  "commodity#s2",
+  "bec#s1",
+  "distance#s1",
+  "hhi#s1",
+  "tariff-pair#s1",
+  "trade#1996",
+  "growth#1996",
+  "hhi#1996",
+  "rca#1996",
+  "gl#1996",
+  "theil#1996",
+  "fk#1996",
+  "price-volume#1996",
+  "margins#1996",
+  "expy-years#1996",
+  "iit#1996",
+  "openness#1996",
+  "services#m",
+  "services#balance",
+  "fdi-gdp#s1",
+  "theil-parts#w-KAZ",
+  "theil-parts#w-ARM",
+  "theil-parts#w-UZB",
+  "mutual#w-RUSKAZ",
+  "sides#w-RUS",
+  "mutual#w-KAZUZB",
+  "sides#w-KAZ",
+  "mutual#w-ARMCHN",
+  "sides#w-ARM",
+  "пропуск:trade",
+  "пропуск:growth",
+  "пропуск:index",
+  "пропуск:contribution",
+  "пропуск:coverage",
+  "пропуск:openness",
+  "пропуск:percapita",
+  "пропуск:balance-gdp",
+  "пропуск:import-penetration",
+  "пропуск:share",
+  "пропуск:structure",
+  "пропуск:goods-share",
+  "пропуск:world-share",
+  "пропуск:ntb",
+  "пропуск:shift",
+  "пропуск:tech",
+  "пропуск:hightech",
+  "пропуск:commodity",
+  "пропуск:bec",
+  "пропуск:margins",
+  "пропуск:rca-market",
+  "пропуск:rca",
+  "пропуск:rsca",
+  "пропуск:nrca",
+  "пропуск:arca",
+  "пропуск:vollrath",
+  "пропуск:lafay",
+  "пропуск:rca-count",
+  "пропуск:krugman",
+  "пропуск:hhi",
+  "пропуск:cr",
+  "пропуск:theil",
+  "пропуск:gini",
+  "пропуск:entropy",
+  "пропуск:count",
+  "пропуск:theil-parts",
+  "пропуск:mutual",
+  "пропуск:potential",
+  "пропуск:trade-costs",
+  "пропуск:fk",
+  "пропуск:complementarity",
+  "пропуск:intensity",
+  "пропуск:regional-share",
+  "пропуск:introversion",
+  "пропуск:orientation",
+  "пропуск:distance",
+  "пропуск:gl",
+  "пропуск:miit",
+  "пропуск:iit",
+  "пропуск:unit-value",
+  "пропуск:price-index",
+  "пропуск:volume-index",
+  "пропуск:price-volume",
+  "пропуск:tot",
+  "пропуск:price-gap",
+  "пропуск:eci-years",
+  "пропуск:expy-years",
+  "пропуск:sides",
+  "готовый:china-in-russia",
+  "готовый:few-suppliers",
+  "готовый:price-or-volume",
+  "готовый:ruble-settlement",
+  "готовый:russia-now",
+  "готовый:two-sides",
+  "готовый:eaeu-tariff",
+  "готовый:kazakhstan-strengths",
+  "готовый:eaeu-inside",
+  "готовый:same-goods",
+  "готовый:rivals",
+  "пример:per-person",
+  "пример:dependent-goods",
+  "пример:import-in-rubles",
+  "пример:faster-than-all",
+  "пример:real-import",
+  "пример:overlap"
+ ],
+ "models": {
+  "готовый:gravity": {
+   "coefs": [
+    9,
+    9,
+    6,
+    6
+   ],
+   "tests": []
+  },
+  "готовый:tariff-elasticity": {
+   "coefs": [
+    5,
+    6,
+    1
+   ],
+   "tests": []
+  },
+  "готовый:china-to-cis": {
+   "coefs": [
+    1,
+    1
+   ],
+   "tests": [
+    "pretrend"
+   ]
+  },
+  "готовый:trade-potential": {
+   "coefs": [
+    12
+   ],
+   "tests": []
+  },
+  "готовый:openness-growth": {
+   "coefs": [
+    5,
+    4,
+    4,
+    4
+   ],
+   "tests": []
+  },
+  "готовый:diversification-curve": {
+   "coefs": [
+    2,
+    3,
+    2
+   ],
+   "tests": []
+  },
+  "готовый:distance-quantiles": {
+   "coefs": [
+    6,
+    6,
+    6
+   ],
+   "tests": [
+    "same-ln_dist",
+    "same-contig",
+    "same-lang",
+    "same-colony",
+    "same-fta",
+    "same-exussr"
+   ]
+  },
+  "готовый:openness-inertia": {
+   "coefs": [
+    2,
+    2,
+    2,
+    3
+   ],
+   "tests": [
+    "ar1-3",
+    "ar2-3",
+    "hansen-3",
+    "ar1",
+    "ar2",
+    "hansen",
+    "extra"
+   ]
+  },
+  "готовый:armenia-twin": {
+   "coefs": [],
+   "tests": [
+    "place",
+    "time",
+    "match",
+    "loo",
+    "other"
+   ]
+  },
+  "готовый:ruble-and-imports": {
+   "coefs": [
+    3,
+    3,
+    4
+   ],
+   "tests": [
+    "bg"
+   ]
+  },
+  "готовый:import-forecast": {
+   "coefs": [],
+   "tests": [
+    "dm1",
+    "dm3",
+    "dm6",
+    "dm12",
+    "cover",
+    "lb"
+   ]
+  },
+  "готовый:ruble-first": {
+   "coefs": [],
+   "tests": [
+    "gr1_0",
+    "gr2_0",
+    "gr0_1",
+    "gr0_2",
+    "white",
+    "roots"
+   ]
+  },
+  "готовый:oil-and-exports": {
+   "coefs": [],
+   "tests": [
+    "eg",
+    "bounds"
+   ]
+  },
+  "модель:p16ols": {
+   "coefs": [
+    10,
+    10,
+    10,
+    10,
+    17,
+    17,
+    17,
+    17
+   ],
+   "tests": []
+  },
+  "модель:p16ppml": {
+   "coefs": [
+    10,
+    10,
+    10,
+    5
+   ],
+   "tests": []
+  },
+  "модель:p3way": {
+   "coefs": [
+    2,
+    2,
+    2,
+    1
+   ],
+   "tests": []
+  },
+  "модель:pgoods": {
+   "coefs": [
+    4,
+    3,
+    2,
+    2,
+    3
+   ],
+   "tests": [
+    "pretrend"
+   ]
+  },
+  "модель:ppanel": {
+   "coefs": [
+    6,
+    6,
+    6,
+    6,
+    6,
+    3,
+    3,
+    2,
+    3
+   ],
+   "tests": [
+    "hausman-robust",
+    "hausman"
+   ]
+  },
+  "модель:piv": {
+   "coefs": [
+    4,
+    4,
+    4,
+    4,
+    5,
+    5,
+    5
+   ],
+   "tests": []
+  },
+  "модель:w-clusterc": {
+   "coefs": [
+    6,
+    5,
+    5,
+    5,
+    4,
+    3,
+    3,
+    4,
+    4,
+    3,
+    3
+   ],
+   "tests": [
+    "hausman-robust",
+    "hausman"
+   ]
+  },
+  "модель:w-clustert": {
+   "coefs": [
+    6,
+    5,
+    5,
+    5,
+    4,
+    3,
+    3,
+    4,
+    4,
+    3,
+    3
+   ],
+   "tests": [
+    "hausman-robust",
+    "hausman"
+   ]
+  },
+  "модель:w-clusterct": {
+   "coefs": [
+    6,
+    5,
+    5,
+    5,
+    4,
+    3,
+    3,
+    4,
+    4,
+    3,
+    3
+   ],
+   "tests": [
+    "hausman-robust",
+    "hausman"
+   ]
+  },
+  "модель:w-hc1": {
+   "coefs": [
+    6,
+    5,
+    5,
+    5,
+    4,
+    3,
+    3,
+    4,
+    4,
+    3,
+    3,
+    4
+   ],
+   "tests": [
+    "hausman-robust",
+    "hausman"
+   ]
+  },
+  "модель:w-classic": {
+   "coefs": [
+    6,
+    5,
+    5,
+    5,
+    4,
+    3,
+    3,
+    4,
+    4,
+    3,
+    3,
+    4
+   ],
+   "tests": [
+    "hausman-robust",
+    "hausman"
+   ]
+  },
+  "модель:w-dk": {
+   "coefs": [
+    6,
+    5,
+    5,
+    5,
+    4,
+    3,
+    3,
+    4,
+    4,
+    3,
+    3
+   ],
+   "tests": [
+    "hausman-robust",
+    "hausman"
+   ]
+  },
+  "модель:w-dk3": {
+   "coefs": [
+    6,
+    5,
+    5,
+    5,
+    4,
+    3,
+    3,
+    4,
+    4,
+    3,
+    3
+   ],
+   "tests": [
+    "hausman-robust",
+    "hausman"
+   ]
+  },
+  "модель:w-hc3": {
+   "coefs": [
+    3,
+    2,
+    2,
+    3
+   ],
+   "tests": []
+  },
+  "модель:w-ppml": {
+   "coefs": [
+    3,
+    3,
+    4,
+    3
+   ],
+   "tests": [
+    "pretrend"
+   ]
+  },
+  "модель:w-event": {
+   "coefs": [
+    2,
+    2,
+    2,
+    6
+   ],
+   "tests": [
+    "pretrend"
+   ]
+  },
+  "модель:s-hac": {
+   "coefs": [
+    4,
+    6,
+    4,
+    3
+   ],
+   "tests": [
+    "bg"
+   ]
+  },
+  "модель:s-hac5": {
+   "coefs": [
+    4,
+    6,
+    4,
+    3
+   ],
+   "tests": [
+    "bg"
+   ]
+  },
+  "модель:s-hc1": {
+   "coefs": [
+    4,
+    6,
+    4,
+    3
+   ],
+   "tests": [
+    "bg"
+   ]
+  },
+  "модель:s-hc3": {
+   "coefs": [
+    4,
+    6,
+    4
+   ],
+   "tests": [
+    "bg"
+   ]
+  },
+  "модель:s-classic": {
+   "coefs": [
+    4,
+    6,
+    4,
+    3
+   ],
+   "tests": [
+    "bg"
+   ]
+  },
+  "фразы:coint-3": {
+   "coefs": [
+    1
+   ],
+   "tests": [
+    "eg",
+    "bounds"
+   ]
+  },
+  "фразы:coint-2": {
+   "coefs": [
+    1
+   ],
+   "tests": [
+    "eg",
+    "bounds"
+   ]
+  },
+  "фразы:coint-1": {
+   "coefs": [
+    1
+   ],
+   "tests": [
+    "eg",
+    "bounds"
+   ]
+  },
+  "фразы:coint-bounds": {
+   "coefs": [
+    1
+   ],
+   "tests": [
+    "eg",
+    "bounds"
+   ]
+  },
+  "фразы:coint-wild": {
+   "coefs": [
+    1
+   ],
+   "tests": [
+    "eg",
+    "bounds"
+   ]
+  },
+  "фразы:forecast-narrow": {
+   "coefs": [],
+   "tests": [
+    "dm1",
+    "dm3",
+    "dm6",
+    "dm12",
+    "cover",
+    "lb"
+   ]
+  },
+  "фразы:forecast-share": {
+   "coefs": [],
+   "tests": [
+    "dm1",
+    "dm3",
+    "dm6",
+    "dm12",
+    "cover",
+    "lb"
+   ]
+  },
+  "фразы:forecast-trade": {
+   "coefs": [],
+   "tests": [
+    "dm1",
+    "dm3",
+    "dm6",
+    "dm12",
+    "cover",
+    "lb"
+   ]
+  },
+  "фразы:coint-none": {
+   "coefs": [],
+   "tests": [
+    "eg",
+    "bounds"
+   ]
+  },
+  "сетка коэффициентов: pairs, ppml, Торговля": {
+   "coefs": [
+    693
+   ],
+   "tests": []
+  },
+  "сетка коэффициентов: pairs, ols, ln(торговля)": {
+   "coefs": [
+    693
+   ],
+   "tests": []
+  },
+  "сетка коэффициентов: pairs, ols, Торговля": {
+   "coefs": [
+    693
+   ],
+   "tests": []
+  },
+  "сетка коэффициентов: panel, ols, ln(открытость экономики)": {
+   "coefs": [
+    1791
+   ],
+   "tests": []
+  },
+  "сетка коэффициентов: panel, ols, Рост ВВП на душу": {
+   "coefs": [
+    1791
+   ],
+   "tests": []
+  },
+  "сетка коэффициентов: panel, fd, Δ ln(открытость экономики)": {
+   "coefs": [
+    1791
+   ],
+   "tests": []
+  },
+  "сетка коэффициентов: series, ols, Δ ln(импорт товаров России)": {
+   "coefs": [
+    945
+   ],
+   "tests": []
+  },
+  "сетка коэффициентов: series, ols, Торговый баланс России": {
+   "coefs": [
+    945
+   ],
+   "tests": []
+  },
+  "сетка квантилей": {
+   "coefs": [
+    27
+   ],
+   "tests": []
+  },
+  "сетка прошлых значений": {
+   "coefs": [
+    14
+   ],
+   "tests": []
+  }
+ }
+}

@@ -101,6 +101,8 @@ export interface FitColumn {
   n: number;
   dropped: string[];
   converged: boolean;
+  /** Коинтеграция: какая доля отклонения исчезает за месяц, со знаком минус */
+  speed?: number;
 }
 
 export interface TestResult {

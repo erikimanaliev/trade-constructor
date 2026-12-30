@@ -1,0 +1,282 @@
+{
+ "coint-3": {
+  "data": "series",
+  "task": "coint",
+  "sample": {
+   "years": [
+    2000,
+    2024
+   ],
+   "months": [
+    "2000-01",
+    "2024-12"
+   ]
+  },
+  "cols": [
+   {
+    "y": {
+     "v": "brent",
+     "ln": true
+    },
+    "x": [
+     {
+      "v": "fx.USD",
+      "ln": true
+     },
+     {
+      "v": "trend"
+     }
+    ],
+    "method": "ols",
+    "fe": [],
+    "se": "hac"
+   }
+  ]
+ },
+ "coint-2": {
+  "data": "series",
+  "task": "coint",
+  "sample": {
+   "years": [
+    2000,
+    2024
+   ],
+   "months": [
+    "2000-01",
+    "2024-12"
+   ]
+  },
+  "cols": [
+   {
+    "y": {
+     "v": "cbr.m",
+     "ln": true
+    },
+    "x": [
+     {
+      "v": "brent",
+      "ln": true
+     },
+     {
+      "v": "trend"
+     }
+    ],
+    "method": "ols",
+    "fe": [],
+    "se": "hac"
+   }
+  ]
+ },
+ "coint-1": {
+  "data": "series",
+  "task": "coint",
+  "sample": {
+   "years": [
+    2000,
+    2024
+   ],
+   "months": [
+    "2000-01",
+    "2024-12"
+   ]
+  },
+  "cols": [
+   {
+    "y": {
+     "v": "fx.BYN",
+     "ln": true
+    },
+    "x": [
+     {
+      "v": "fx.USD",
+      "ln": true
+     },
+     {
+      "v": "trend"
+     }
+    ],
+    "method": "ols",
+    "fe": [],
+    "se": "hac"
+   }
+  ]
+ },
+ "coint-bounds": {
+  "data": "series",
+  "task": "coint",
+  "sample": {
+   "years": [
+    1999,
+    2013
+   ],
+   "months": [
+    "1999-01",
+    "2013-12"
+   ]
+  },
+  "cols": [
+   {
+    "y": {
+     "v": "cbr.x",
+     "ln": true
+    },
+    "x": [
+     {
+      "v": "brent",
+      "ln": true
+     },
+     {
+      "v": "trend"
+     }
+    ],
+    "method": "ols",
+    "fe": [],
+    "se": "hac"
+   }
+  ]
+ },
+ "coint-wild": {
+  "data": "series",
+  "task": "coint",
+  "sample": {
+   "years": [
+    2005,
+    2008
+   ],
+   "months": [
+    "2005-01",
+    "2008-12"
+   ]
+  },
+  "cols": [
+   {
+    "y": {
+     "v": "cbr.x",
+     "ln": true
+    },
+    "x": [
+     {
+      "v": "brent",
+      "ln": true
+     },
+     {
+      "v": "trend"
+     }
+    ],
+    "method": "ols",
+    "fe": [],
+    "se": "hac"
+   }
+  ]
+ },
+ "forecast-narrow": {
+  "data": "series",
+  "task": "forecast",
+  "sample": {
+   "years": [
+    2014,
+    2024
+   ],
+   "months": [
+    "2014-01",
+    "2024-12"
+   ]
+  },
+  "cols": [
+   {
+    "y": {
+     "v": "fx.USD",
+     "ln": true
+    },
+    "x": [],
+    "method": "ols",
+    "fe": [],
+    "se": "hac"
+   }
+  ]
+ },
+ "forecast-share": {
+  "data": "series",
+  "task": "forecast",
+  "sample": {
+   "years": [
+    2019,
+    2026
+   ]
+  },
+  "cols": [
+   {
+    "y": {
+     "v": "set.x.rub"
+    },
+    "x": [],
+    "method": "ols",
+    "fe": [],
+    "se": "hac"
+   }
+  ]
+ },
+ "forecast-trade": {
+  "data": "series",
+  "task": "forecast",
+  "sample": {
+   "years": [
+    2005,
+    2024
+   ],
+   "months": [
+    "2005-01",
+    "2024-12"
+   ]
+  },
+  "cols": [
+   {
+    "y": {
+     "v": "cbr.x"
+    },
+    "x": [],
+    "method": "ols",
+    "fe": [],
+    "se": "hac"
+   }
+  ]
+ },
+ "coint-none": {
+  "data": "series",
+  "task": "coint",
+  "sample": {
+   "years": [
+    2012,
+    2021
+   ],
+   "months": [
+    "2012-01",
+    "2021-12"
+   ]
+  },
+  "cols": [
+   {
+    "y": {
+     "v": "cbr.m",
+     "ln": true
+    },
+    "x": [
+     {
+      "v": "fx.USD",
+      "ln": true
+     },
+     {
+      "v": "brent",
+      "ln": true
+     },
+     {
+      "v": "trend"
+     }
+    ],
+    "method": "ols",
+    "fe": [],
+    "se": "hac"
+   }
+  ]
+ }
+}

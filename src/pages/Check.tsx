@@ -17,7 +17,7 @@ export function Check() {
       {c && (
         <>
           <p className="check-sum">
-            Совпало {good} из {all.length}. {good < all.length && 'У остальных рядом написано, почему числа разные. '}Проверено {day(c.date)}.
+            Совпало {good} из {all.length}. {good < all.length && 'У остальных рядом написано, почему числа разные. '}Блоки без своей даты проверены {day(c.date)}.
           </p>
           {c.groups.map((g) => (
             <section key={g.title} className="check-group">

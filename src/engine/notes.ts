@@ -40,11 +40,13 @@ interface Input {
   trade: TradeBlock[];
   /** Все формулы листа */
   nodes: Node[];
+  /** Рядом стоит такой же расчёт для другой страны: без имени непонятно, о чьей торговле речь */
+  named?: boolean;
 }
 
 const NOTES: ((x: Input) => Note[] | Promise<Note[]>)[] = [vanished, revisions, empty, missing, mirrored, inOldCodes, holes, incomplete, unchecked, versions, smallBase, reexport, macroHoles, sources, monthsAndYears, belowZero, few, mixedPrices, unitPrices, halfWeighed, weightCover, priceCover, unions, sides, lastIsPreliminary];
 
-export async function sheetNotes(store: Store, sheet: Sheet, run: SheetRun): Promise<Note[]> {
+export async function sheetNotes(store: Store, sheet: Sheet, run: SheetRun, named = false): Promise<Note[]> {
   const trade = run.blocks.filter((b): b is TradeBlock => b.kind === 'trade' && run.runs[0]?.env[b.id.toUpperCase()] !== undefined);
   // Показателям Всемирного банка и рядам ЦБ сведения о выпуске BACI не нужны: если файл не открылся, считаем без него
   const [meta, reporting] = await Promise.all([readMeta(store), readReporting(store)]).catch((e) => {
@@ -53,7 +55,7 @@ export async function sheetNotes(store: Store, sheet: Sheet, run: SheetRun): Pro
   });
   const [from, to] = sheet.years;
   const span = Array.from({ length: to - from + 1 }, (_, t) => from + t).filter((y) => y >= meta.years[0] && y <= meta.years[1]);
-  const x: Input = { store, sheet, run, span, lastYear: meta.years[1], reporting, trade, nodes: [run.root, ...Object.values(run.calc)] };
+  const x: Input = { store, sheet, run, span, lastYear: meta.years[1], reporting, trade, nodes: [run.root, ...Object.values(run.calc)], named };
   const out = (await Promise.all(NOTES.map((f) => f(x)))).flat();
   const rank = { stop: 0, warn: 1, info: 2 };
   return offerOnce(out.sort((a, b) => rank[a.level] - rank[b.level]));
@@ -186,8 +188,11 @@ function holes(x: Input): Note[] {
 
 /** Сумма по всем партнёрам, в которую не попала торговля молчащих соседей. */
 async function incomplete(x: Input): Promise<Note[]> {
-  const list = x.run.gaps.filter((g) => g.hidden);
-  if (!list.length) return [];
+  const found = x.run.gaps.filter((g) => g.hidden);
+  if (!found.length) return [];
+  // Пропуски второй страны (партнёра) подписаны, пропуски самой выбранной нет. Если есть и те, и другие, подписываем все
+  const me = x.run.runs[0]?.id;
+  const list = found.some((g) => g.who) && me ? found.map((g) => ({ ...g, who: g.who ?? me })) : found;
   const title = 'Итог неполный';
   const single = !list.some((g) => g.who);
   const b = x.trade.find((t) => t.partners.length === 0) ?? x.trade[0];
@@ -198,7 +203,8 @@ async function incomplete(x: Input): Promise<Note[]> {
     const names = [...same].map(([when, l]) => `${and(l.map((g) => countryLabel(g.partner, 'w')))} ${when}`);
     const all = [...new Set(list.flatMap((g) => g.years))];
     const was = b ? await before(x, b, list) : null;
-    return [warn(title, `Нет данных о торговле ${names.join(', ')}${more(list.length - 3, 'страной', 'странами', 'странами')}: не отчиталась ни одна сторона.${was ?? ''}`, better(x.sheet.years, all))];
+    const rest = more(list.length - 3, 'страной', 'странами', 'странами');
+    return [warn(title, x.named && me ? `Нет данных о торговле ${countryLabel(me, 'g')} ${names.join(', ')}${rest}: не отчиталась ни одна сторона.${was ?? ''}` : `Нет данных о торговле ${names.join(', ')}${rest}: не отчиталась ни одна сторона.${was ?? ''}`, better(x.sheet.years, all))];
   }
   // Пара «Россия и Беларусь» встречается с обеих сторон, называем её один раз
   const pairs = new Map<string, { a: string; b: string; years: Set<number> }>();

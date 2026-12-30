@@ -309,6 +309,7 @@ function coint(f: Frame, s: Lines): TaskOut {
         n: m.n,
         dropped: [],
         converged: true,
+        speed: m.speed.b,
       },
     ],
     paths: [{ title: `Отклонение ряда ${q(y.name)} от долгосрочного уровня`, x: [...s.rows].map((r) => f.period(r)), y: [...eg.resid], lo: [...eg.resid], hi: [...eg.resid] }],

@@ -239,7 +239,7 @@
  "Гравитация, влияние расстояния: PPML": "Gravity, effect of distance: PPML",
  "Гравитация с эффектами стран, влияние расстояния: МНК": "Gravity with country effects, effect of distance: OLS",
  "Гравитация с эффектами стран, влияние расстояния: PPML": "Gravity with country effects, effect of distance: PPML",
- "Все числа МНК и PPML из таблиц 3 и 5: сколько совпало до последнего знака": "All OLS and PPML numbers in Tables 3 and 5: how many match to the last digit",
+ "Коэффициенты, стандартные ошибки и число наблюдений МНК и PPML из таблиц 3 и 5: сколько совпало до последнего знака": "Coefficients, standard errors and numbers of observations of OLS and PPML in Tables 3 and 5: how many match to the last digit",
  "GMM, влияние прошлой занятости: столбец (a2)": "GMM, effect of past employment: column (a2)",
  "GMM, влияние прошлой занятости: столбец (b)": "GMM, effect of past employment: column (b)",
  "Коэффициенты и тест Саргана из таблицы 4, столбцы (a2) и (b): сколько совпало до последнего знака": "Coefficients and the Sargan test in Table 4, columns (a2) and (b): how many match to the last digit",
@@ -247,6 +247,6 @@
  "GMM, ошибка коэффициента прошлой занятости: столбец (a2)": "GMM, standard error of past employment: column (a2)",
  "В статье ошибки двухшагового метода без поправки, они занижены. Сайт считает их с поправкой Виндмейера, которая появилась позже.": "The paper reports two-step standard errors without a correction, and they are too small. The site applies the Windmeijer correction, which appeared later.",
  "GMM, та же ошибка с поправкой Виндмейера": "GMM, the same standard error with the Windmeijer correction",
- "Таблицы из статей посчитаны заново расчётным кодом сайта на данных самих статей. Дата сверки: 28.12.{0}.": "Tables from the papers, recomputed with the site's own code on the papers' own data. Date of the check: 28.12.{0}.",
- "У остальных последний, третий знак отличается на единицу. Причину найти не удалось, но пакет statsmodels на тех же данных даёт те же числа, что сайт. Ошибки PPML в статье без поправки на число параметров, сайт считает с ней, поэтому перед сравнением она убрана.": "The rest differ by one unit in the last, third digit. We could not find the reason, but the statsmodels package gives the same numbers as the site on the same data. The paper's PPML standard errors have no correction for the number of parameters; the site applies one, so it is removed before comparing."
+ "Таблицы из статей посчитаны заново расчётным кодом сайта на данных самих статей. Дата сверки: 30.12.{0}.": "Tables from the papers, recomputed with the site's own code on the papers' own data. Date of the check: 30.12.{0}.",
+ "Тест RESET, который в таблицах стоит отдельной строкой, сайт не считает, и здесь его нет. У остальных последний, третий знак отличается на единицу. Причину найти не удалось, но пакет statsmodels на тех же данных даёт те же числа, что сайт. Ошибки PPML в статье без поправки на число параметров, сайт считает с ней, поэтому перед сравнением она убрана.": "The site does not calculate the RESET test, which has its own line in the tables, so it is not here. The rest differ by one unit in the last, third digit. We could not find the reason, but the statsmodels package gives the same numbers as the site on the same data. The paper's PPML standard errors have no correction for the number of parameters; the site applies one, so it is removed before comparing."
 }

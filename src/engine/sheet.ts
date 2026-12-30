@@ -166,7 +166,12 @@ export async function runSheet(store: Store, sheet: Sheet, progress?: (text: str
       const key = `${usesThis(b) ? me : ''}|${JSON.stringify(what)}`;
       records.set(key, Math.max(records.get(key) ?? 0, g.rows));
       if (g.counted === false) counted = false;
-      for (const x of g.gaps) addGap(gaps, wanted.length > 1 && usesThis(b) ? { ...x, who: x.who ?? me } : x);
+      // Блок может быть и не о выбранной стране: «весь импорт России» в расчёте для Казахстана. Пропуски в нём российские
+      // Торговля всего мира с одной страной это её собственная торговля
+      const whose = b.kind !== 'trade' ? 'this' : b.who === 'world' && b.partners.length === 1 ? b.partners[0] : b.who;
+      const owner = whose === 'this' ? me : whose;
+      const alone = wanted.length === 1 && owner === me;
+      for (const x of g.gaps) addGap(gaps, alone || (b.kind !== 'trade' && !usesThis(b)) ? x : { ...x, who: x.who ?? owner });
     });
     const memo = new Map<Node, Val>();
     for (const id of plan.order) env[id] = named(id, () => evaluate(plan.calc[id], env, memo));
