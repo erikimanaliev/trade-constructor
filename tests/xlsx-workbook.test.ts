@@ -127,4 +127,9 @@ describe('ответы без листа расчёта', () => {
     expect(line(b, 'Результат', 7)).toEqual(['Машины', '87', 100, 0.5]);
     expect(get(b, 'График').charts[0].kind).toBe('scatter');
   });
+  test('столбцы по срезу: знаков столько, сколько нужно своему показателю, а не соседним миллионам', () => {
+    const b = columnsBook({ ...o, columns: { rows: [{ id: 'JPN', label: 'Япония' }, { id: 'DEU', label: 'Германия' }], cols: [{ id: 'eci', label: 'ECI', unit: { k: 'num' } }, { id: 'v', label: 'Экспорт', unit: { k: 'money', cur: 'usd' } }], y: Float64Array.of(2.19, 765e6, 1.84, 1520e6), sort: 'eci' } }, { ...r, view: { chart: 'bar' } }, META);
+    const row = get(b, 'График').rows.find((x) => x?.[0]?.v === 'Япония')!;
+    expect(row[1]!.s!.num).toBe('#,##0.00');
+  });
 });

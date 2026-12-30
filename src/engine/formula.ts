@@ -9,7 +9,8 @@ export type F =
   | { t: 'frac'; a: F; b: F }
   | { t: 'sub' | 'sup'; a: F; b: F }
   | { t: 'sum'; under: F; body: F }
-  | { t: 'paren'; c: F }
+  /** bar: прямые черты модуля вместо круглых скобок, ставит вывод в Word */
+  | { t: 'paren'; c: F; bar?: true }
   | { t: 'hat'; c: F };
 
 export const num = (v: string): F => ({ t: 'num', v });
@@ -107,21 +108,41 @@ export function toLatex(f: F): string {
 }
 
 // ---------- OMML ----------
-const run = (s: string, upright: boolean) =>
-  `<m:r>${upright ? '<m:rPr><m:sty m:val="p"/></m:rPr>' : ''}<w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/></w:rPr><m:t xml:space="preserve">${xml(s)}</m:t></m:r>`;
+type Face = 'italic' | 'upright' | 'words';
+/** Слова помечены как обычный текст: иначе Word считает их произведением букв и теряет пробелы */
+const FACE: Record<Face, string> = { italic: '', upright: '<m:rPr><m:sty m:val="p"/></m:rPr>', words: '<m:rPr><m:nor/></m:rPr>' };
+const run = (s: string, face: Face) =>
+  `<m:r>${FACE[face]}<w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/></w:rPr><m:t xml:space="preserve">${xml(s)}</m:t></m:r>`;
+
+const bracket = (inner: string, bar?: true) => `<m:d>${bar ? '<m:dPr><m:begChr m:val="|"/><m:endChr m:val="|"/></m:dPr>' : ''}<m:e>${inner}</m:e></m:d>`;
+
+/** Пара прямых черт становится одной скобкой Word: она растёт вместе с дробью внутри */
+function modulus(list: F[]): F[] {
+  const bar = (x: F) => x.t === 'op' && x.v === '|';
+  const a = list.findIndex(bar);
+  const b = list.findIndex((x, i) => i > a && bar(x));
+  if (a < 0 || b < 0) return list;
+  return [...list.slice(0, a), { t: 'paren', bar: true, c: row(...list.slice(a + 1, b)) }, ...modulus(list.slice(b + 1))];
+}
 
 function omml(f: F): string {
   switch (f.t) {
     case 'num':
+      return run(f.v, 'upright');
     case 'text':
-      return run(f.v, true);
+      return run(f.v, 'words');
     case 'op':
+      // Одиночная черта в P(p|q) и звёздочка порога это просто знаки, а не действия
+      if (f.v === '|' || f.v === '*') return run(f.v, 'words');
       // Отступы вокруг знаков Word ставит сам, а слову вроде ln нужны тонкие пробелы
-      return run(/^\p{L}+$/u.test(f.v) ? `\u2009${f.v}\u2009` : f.v, true);
+      return run(/^\p{L}+$/u.test(f.v) ? `\u2009${f.v}\u2009` : f.v, 'upright');
     case 'id':
-      return run(f.v, f.v.replace(/[′″*]/g, '').length > 1 && !isIndex(f.v) && !isList(f.v));
+      // Индексы по одной букве: «it» целиком LibreOffice принимает за команду
+      if (isIndex(f.v)) return [...f.v].map((c) => run(c, 'italic')).join('');
+      if (FUNCTION.has(f.v)) return run(f.v, 'upright');
+      return run(f.v, f.v.replace(/[′″*]/g, '').length > 1 && !isList(f.v) ? 'words' : 'italic');
     case 'row':
-      return f.c.map(omml).join('');
+      return modulus(f.c).map(omml).join('');
     case 'frac':
       return `<m:f><m:num>${omml(f.a)}</m:num><m:den>${omml(f.b)}</m:den></m:f>`;
     case 'sub':
@@ -131,13 +152,72 @@ function omml(f: F): string {
     case 'sum':
       return `<m:nary><m:naryPr><m:chr m:val="∑"/><m:limLoc m:val="undOvr"/><m:supHide m:val="1"/></m:naryPr><m:sub>${omml(f.under)}</m:sub><m:sup/><m:e>${omml(f.body)}</m:e></m:nary>`;
     case 'paren':
-      return `<m:d><m:e>${omml(f.c)}</m:e></m:d>`;
+      return bracket(omml(f.c), f.bar);
     case 'hat':
       return `<m:acc><m:accPr><m:chr m:val="̂"/></m:accPr><m:e>${omml(f.c)}</m:e></m:acc>`;
   }
 }
 
-export const toOmml = (f: F) => `<m:oMathPara><m:oMath>${omml(f)}</m:oMath></m:oMathPara>`;
+/** Примерная ширина в знаках основного размера: буквы слов уже букв формулы */
+function wide(f: F): number {
+  switch (f.t) {
+    case 'num':
+    case 'id':
+      return f.v.length;
+    case 'text':
+      return 0.8 * f.v.length;
+    case 'op':
+      return f.v.length + 1;
+    case 'row':
+      return f.c.reduce((s, x) => s + wide(x), 0);
+    case 'frac':
+      return Math.max(wide(f.a), wide(f.b));
+    case 'sub':
+    case 'sup':
+      return wide(f.a) + 0.7 * wide(f.b);
+    case 'sum':
+      return Math.max(2, 0.7 * wide(f.under)) + wide(f.body);
+    case 'paren':
+      return wide(f.c) + 1;
+    case 'hat':
+      return wide(f.c);
+  }
+}
+
+const flat = (f: F): F[] => (f.t === 'row' ? modulus(f.c).flatMap(flat) : [f]);
+const BREAK = new Set(['=', '+', '−', '·', ',']);
+
+/** Длинная формула в несколько строк. Сам Word внутри скобок не переносит, и конец формулы пропадал бы за краем. */
+function folded(f: F, max: number): { xml: string; width: number } {
+  if (wide(f) <= max) return { xml: omml(f), width: wide(f) };
+  const list = flat(f);
+  const lines: { xml: string; width: number }[] = [{ xml: '', width: 0 }];
+  let part = { xml: '', width: 0 };
+  const put = () => {
+    const last = lines[lines.length - 1];
+    if (last.width && last.width + part.width > max) lines.push(part);
+    else lines[lines.length - 1] = { xml: last.xml + part.xml, width: last.width + part.width };
+    part = { xml: '', width: 0 };
+  };
+  list.forEach((x, i) => {
+    const comma = x.t === 'op' && x.v === ',';
+    // Знак переходит на новую строку вместе со слагаемым, запятая остаётся на прежней
+    if (i && x.t === 'op' && BREAK.has(x.v) && !comma) put();
+    let own = { xml: omml(x), width: wide(x) };
+    if (x.t === 'paren' && own.width > max * 0.75) {
+      const inner = folded(x.c, max * 0.75);
+      own = { xml: bracket(inner.xml, x.bar), width: inner.width + 1 };
+    }
+    part = { xml: part.xml + own.xml, width: part.width + own.width };
+    if (comma) put();
+  });
+  put();
+  const width = Math.max(...lines.map((l) => l.width));
+  return { xml: lines.length > 1 ? `<m:eqArr>${lines.map((l) => `<m:e>${l.xml}</m:e>`).join('')}</m:eqArr>` : lines[0].xml, width };
+}
+
+/** max: сколько знаков помещается в строку */
+export const toOmml = (f: F, max = Infinity) => `<m:oMathPara><m:oMath>${folded(f, max).xml}</m:oMath></m:oMathPara>`;
 
 // ---------- Обычный текст ----------
 export function toPlain(f: F): string {
