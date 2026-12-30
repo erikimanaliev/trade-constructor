@@ -3589,10 +3589,8 @@
  "Таблица, данные и живые формулы там, где они есть": "Table, data and live formulas where there are any",
  "    # Коэффициенты: pyfixest. Ошибки: гауссово ядро с окном Холла и Шизера, по группам как у Паренте и Сантос Силвы": "    # Coefficients: pyfixest. Errors: Gaussian kernel with the Hall-Sheather bandwidth, clustered as in Parente and Santos Silva",
  "    # Остатки точек, через которые проходит плоскость, равны нулю с точностью до округления": "    # Residuals of the points the plane passes through are zero up to rounding",
- "        inside = sum(s[e].nunique() - 1 for e in effects if e in groups)  # эффекты внутри групп не в счёт, как в fixest": "        inside = sum(s[e].nunique() - 1 for e in effects if e in groups)  # effects nested in clusters are not counted, as in fixest",
  "# Коэффициенты: quantreg. Ошибки: гауссово ядро с окном Холла и Шизера, по группам как у Паренте и Сантос Силвы": "# Coefficients: quantreg. Errors: Gaussian kernel with the Hall-Sheather bandwidth, clustered as in Parente and Santos Silva",
  "  # Остатки точек, через которые проходит плоскость, равны нулю с точностью до округления": "  # Residuals of the points the plane passes through are zero up to rounding",
- "    inside <- sum(vapply(intersect(effects, groups), function(e) length(unique(s[[e]])) - 1, 0)) # эффекты внутри групп не в счёт, как в fixest": "    inside <- sum(vapply(intersect(effects, groups), function(e) length(unique(s[[e]])) - 1, 0)) # effects nested in clusters are not counted, as in fixest",
  "  cat(\"Наблюдений:\", n, \"\\n\")": "  cat(\"Observations:\", n, \"\\n\")",
  "двухшаговый GMM, ошибки с поправкой Виндмейера": "two-step GMM, Windmeijer-corrected errors",
  "ядерные ошибки": "kernel errors",
@@ -5379,5 +5377,12 @@
  "{0} И снижение, и рост видны только на уровне 10{1}%.": "{0} Both the fall and the rise are visible only at the 10{1}% level.",
  "Слева может стоять сам показатель, его логарифм или изменение, но не квадрат, не произведение и не прошлое значение.": "The left side can hold the measure itself, its logarithm or its change, but not a square, an interaction or a past value.",
  "Уберите это преобразование у зависимой переменной.": "Remove this transformation from the dependent variable.",
- "Прошлое значение в первых разностях": "Past value in first differences"
+ "Прошлое значение в первых разностях": "Past value in first differences",
+ "        # Эффекты, которые целиком лежат внутри групп, не в счёт, как в fixest. Смотрим на сами строки, а не на названия": "        # Effects that lie entirely inside the groups do not count, as in fixest. This looks at the rows themselves, not at the names",
+ "    # Эффекты, которые целиком лежат внутри групп, не в счёт, как в fixest. Смотрим на сами строки, а не на названия": "    # Effects that lie entirely inside the groups do not count, as in fixest. This looks at the rows themselves, not at the names",
+ "# Группы из одной строки и группы, где одни нули, модель предсказывает точно: сайт их убирает": "# The model predicts single-row groups and all-zero groups exactly, so the site drops them",
+ "# Возвращаем коэффициенты к исходным единицам": "# Return the coefficients to the original units",
+ "Величины переменных расходятся больше чем в миллион раз, и пакет может принять такую матрицу за вырожденную. Поэтому они поделены на степени десяти": "The variables differ in size by more than a million times, and the package may take such a matrix for a singular one. So they are divided by powers of ten",
+ "Ошибка этих коэффициентов не определена: на сайте её нет, а пакет печатает на её месте случайное число": "The standard error of these coefficients is undefined: the site leaves it blank, while the package prints an arbitrary number in its place",
+ "Наблюдение со своей собственной переменной модель повторяет точно. HC3 делит там ноль на ноль, поэтому его вклад берём нулевым": "The model reproduces an observation that has a variable of its own exactly. HC3 divides zero by zero there, so its contribution is taken as zero"
 }

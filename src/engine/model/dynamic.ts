@@ -9,7 +9,7 @@ import type { Design } from './design';
 import type { Fitted } from './estimate';
 import { values, type Frame } from './frame';
 import { pText, sig } from './say';
-import { reach, sameTerm, termCode } from './terms';
+import { oldCode, reach, sameTerm, termCode } from './terms';
 
 /** Динамическая панель: прошлое значение показателя справа, постоянные отличия стран убраны, инструменты взяты из прошлого. */
 export interface Dynamic {
@@ -53,7 +53,8 @@ export function dynamic(f: Frame, d: Design, col: ModelColumn): Dynamic {
   const y = wide(col.y);
   const use = new Uint8Array(f.n);
   for (const r of d.rows) use[r] = 1;
-  const own = new Set(col.endogenous ?? []);
+  const ids = col.endogenous ?? [];
+  const own = new Set(list.filter((x) => ids.includes(x.name) || ids.includes(oldCode(f.kind, x.t))).map((x) => x.name));
   // Прошлые значения y и так в инструментах; у переменных с лагом источник это сама переменная
   const lags = list.filter((x) => sameTerm({ ...x.t, lag: 0 }, { ...col.y, lag: 0 })).map((x) => x.name);
   const deep = list.filter((x) => own.has(x.name) && !lags.includes(x.name));

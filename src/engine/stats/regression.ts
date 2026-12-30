@@ -274,7 +274,7 @@ export function clusterFactor(cov: Extract<Cov, { kind: 'cluster' }>, fe: Groups
   if (G < 2) throw new Error('Для ошибок по группам нужны хотя бы две группы, а здесь она одна. Выберите другие стандартные ошибки');
   const outside = fe.filter((f) => !by.some((g) => nested(f, g)));
   const free = k - absorbed(fe) + (fe.length ? Math.max(1, absorbed(outside)) : 0);
-  return { by, G, f: (G / (G - 1)) * ((n - 1) / (n - free)) };
+  return { by, G, free, f: (G / (G - 1)) * ((n - 1) / (n - free)) };
 }
 
 /** Вес наблюдения в собственном предсказании, h = w·x'(X'WX)^-1·x плюс доля в своём эффекте. */

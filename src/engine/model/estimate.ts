@@ -132,7 +132,7 @@ export function estimate(f: Frame, col: ModelColumn, names: Record<string, strin
     method: col.method === 'ppml' ? 'ppml' : col.method === 'iv' ? 'iv' : 'ols',
     fe: fe.map((k) => ({ name: k, id: groupIds(f, d, k) })),
     cov: covOf(f, d, col),
-    ...(col.method === 'iv' ? { endog: named(d.x.map((x) => ({ name: x.name, t: d.terms.get(x.name)! })), col.endogenous).map((x) => x.name), z: d.z } : {}),
+    ...(col.method === 'iv' ? { endog: named(d.x.map((x) => ({ name: x.name, t: d.terms.get(x.name)! })), col.endogenous, f.kind).map((x) => x.name), z: d.z } : {}),
   });
   return { d, out, title, col, fe, cluster: clusterOf(f, col), turns: turns(f, d, out, col) };
 }

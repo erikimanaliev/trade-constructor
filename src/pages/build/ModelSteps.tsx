@@ -146,7 +146,7 @@ const feFor = (c: ModelColumn, data: DataKind) =>
   c.method === 'gmm' ? FE[data].filter((f) => f.id === 't') : c.method === 'qr' ? FE[data].filter((f) => QR_FE[data].includes(f.id)) : isPanel(c.method) ? FE[data].filter((f) => PANEL_FE[c.method as PanelMethod].includes(f.id)) : FE[data];
 
 /** Переменные, которые заменяют инструменты: те же, что берёт расчёт */
-const replaced = (list: Term[], c: ModelColumn, data: DataKind) => named(list.map((t) => ({ name: termCode(data, t), t })), c.endogenous).map((x) => x.t);
+const replaced = (list: Term[], c: ModelColumn, data: DataKind) => named(list.map((t) => ({ name: termCode(data, t), t })), c.endogenous, data).map((x) => x.t);
 
 /** Эффекты месяцев, тренд и события инструментами не заменяют */
 const replaceable = (t: Term, data: DataKind) => !t.by && !variable(data, t.v).fixed && !['season', 'trend', 'event'].includes(t.v) && !oneMonth(t.v);

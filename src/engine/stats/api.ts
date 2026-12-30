@@ -77,6 +77,8 @@ export interface FitOut {
   first?: { name: string; f: number; p: number; eff?: number }[];
   /** iv: сколько инструментов осталось, если убрать выраженные через эффекты и другие переменные */
   tools?: number;
+  /** iv: имена этих инструментов */
+  kept?: string[];
   /** iv: проверка лишних ограничений */
   overid?: { stat: number; df: number; p: number };
   /** iv: отличается ли оценка от обычного МНК (Дарбин, Ву, Хаусман) */

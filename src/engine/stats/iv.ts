@@ -81,6 +81,7 @@ export function iv(input: FitInput, s: Sample = sample(input)): FitOut {
     ...out,
     first,
     tools: outer.length,
+    kept: outer.map((a) => all[kept[a]].name),
     hat: new Map(inner.map((a) => [s.X[a].name, hats[a]])),
     ...(extra > 0 ? { overid: overid(y, Xk, Z, ZZ, e, input.cov, s, extra) } : {}),
     endogeneity: exogenous(y, Xk, inner.map((a) => X[a].map((v, r) => v - hats[a][r])), errors, s),
