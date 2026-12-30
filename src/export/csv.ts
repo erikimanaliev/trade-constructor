@@ -1,5 +1,5 @@
 import type { Outcome } from '@/engine/outcome';
-import type { Unit } from '@/engine/unit';
+import { gapOf, type Unit } from '@/engine/unit';
 
 const field = (v: string | number | null | undefined): string => {
   if (v === null || v === undefined || (typeof v === 'number' && !Number.isFinite(v))) return '';
@@ -12,7 +12,7 @@ const lines = (rows: (string | number | null | undefined)[][]) => `${rows.map((r
 const UNIT: Record<Unit['k'], string> = {
   money: 'thousand USD', tons: 'tons', price: 'USD per kg', share: 'share (0 to 1)', percent: 'percent', pp: 'percentage points', ratio: 'ratio', index: 'index', hhi: 'HHI (0 to 10000)', people: 'persons', count: 'count', num: 'number',
 };
-export const csvUnit = (u: Unit): string => (u.k === 'money' ? `thousand ${(u.cur ?? 'usd').toUpperCase()}` : u.k === 'share' ? UNIT.share : (u.label ?? UNIT[u.k]));
+export const csvUnit = (u: Unit): string => (u.k === 'money' ? `thousand ${(u.cur ?? 'usd').toUpperCase()}${u.base ? `, constant ${u.base} prices` : ''}` : gapOf(u) ? 'share difference (1 = 100 percentage points)' : u.k === 'share' ? UNIT.share : (u.label ?? UNIT[u.k]));
 
 /**
  * Таблица для R, Python и Stata: одна строка на одно число, разделитель запятая, дробная часть через точку.

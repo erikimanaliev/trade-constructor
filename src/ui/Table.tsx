@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { fmt, period } from '@/engine/format';
+import { fmt, period, sci } from '@/engine/format';
 import type { ColumnsResult, TableResult } from '@/engine/outcome';
-import { digitsOf, scaleOf, show } from '@/engine/unit';
+import { digitsOf, scaleOf, show, TINY } from '@/engine/unit';
 import type { Point } from './charts/common';
 import { Icon } from './icons';
 
@@ -13,12 +13,17 @@ export function ResultTable({ t, at, onAt }: { t: TableResult; at?: Point | null
   const [sort, setSort] = useState<{ c: number; up: boolean } | null>(null);
   const [limit, setLimit] = useState(STEP);
   const sc = useMemo(() => scaleOf(t.y, t.unit), [t]);
-  const d = useMemo(() => {
-    let max = 0;
-    for (const v of t.y) if (Number.isFinite(v)) max = Math.max(max, Math.abs(v / sc.div));
-    const base = digitsOf(t.unit);
-    return t.unit.k === 'money' && max < 10 ? 2 : max && max < 10 ** -base ? Math.min(8, base + 3) : base;
+  const max = useMemo(() => {
+    let m = 0;
+    for (const v of t.y) if (Number.isFinite(v)) m = Math.max(m, Math.abs(v / sc.div));
+    return m;
   }, [t, sc]);
+  /** Даже самое большое число таблицы обычной записью стало бы нулём */
+  const tiny = max > 0 && max < TINY;
+  const d = useMemo(() => {
+    const base = digitsOf(t.unit);
+    return t.unit.k === 'money' && max < 10 ? 2 : tiny ? 0 : max && max < 10 ** -base ? Math.min(8, base + 3) : base;
+  }, [t, max, tiny]);
   const order = useMemo(() => {
     const idx = t.rows.map((_, i) => i);
     if (!sort) return idx;
@@ -73,7 +78,7 @@ export function ResultTable({ t, at, onAt }: { t: TableResult; at?: Point | null
                     <td key={l || c} data-on={on || undefined}>
                       {Number.isFinite(v) ? (
                         <button type="button" onClick={() => onAt?.({ row: t.rows[i].id, period: l })} aria-label={`${t.rows[i].label}, ${period(l)}: ${show(v, t.unit, sc)}. Показать расчёт`}>
-                          {fmt(v / sc.div, d, true)}
+                          {tiny && v ? sci(v / sc.div) : fmt(v / sc.div, d, true)}
                         </button>
                       ) : (
                         <span className="none" title="Нет данных">

@@ -136,7 +136,8 @@ def calc(id, p, c):
     if id == "lafay":
         a, b = A("x", "product").align(A("m", "product"), fill_value=0)
         X, M = A("x", "total", prod=[], xprod=[]).sum(), A("m", "total", prod=[], xprod=[]).sum()
-        return 100 * ((a - b) / (a + b) - (X - M) / (X + M)) * (a + b) / (X + M)
+        # Вес товара это его доля в обороте. Оборота нет, вес ноль, и вклад ноль, а не 0/0
+        return (100 * ((a - b) / (a + b) - (X - M) / (X + M)) * (a + b) / (X + M)).mask(a + b == 0, 0.0)
     if id in ("hhi", "cr", "theil", "gini", "entropy", "count"):
         t = A()
         s = sh(t)
@@ -169,7 +170,9 @@ def calc(id, p, c):
         m = np.minimum(sh(a), sh(b)).sum() * 100
         return one(m if id == "fk" else (1 - (sh(a) - sh(b)).abs().sum() / 2) * 100)
     if id == "intensity":
-        a = A("x", "total", partners=[par]).sum() / A("x", "total").sum()
+        # С поправкой на саму страну союз берём одним целым: торговля между его странами не входит ни в вывоз, ни в рынок
+        out = {} if v == "wits" else {"xp": [c]}
+        a = A("x", "total", partners=[par], **out).sum() / A("x", "total", **out).sum()
         w = dict(prod=pr, xprod=xr, years=y)
         M = tot(par, "m", **w)
         W = tot(None, "m", **w)

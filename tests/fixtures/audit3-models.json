@@ -1,0 +1,124 @@
+{
+ "TC-381": [
+  {"data":"panel","sample":{"countries":["USA","CAN","MEX","BRA","ARG","CHL","COL","PER","GBR","FRA","DEU","ITA","ESP","PRT","POL","CZE","HUN","TUR","CHN","IND","JPN","KOR","AUS","NZL"],"years":[2005,2024]},"cols":[{"y":{"v":"NY.GDP.PCAP.CD","ln":true},"x":[{"v":"SP.POP.TOTL","ln":true},{"v":"SP.POP.TOTL","ln":true,"sq":true}],"method":"qr","fe":[],"se":"hc1","tau":0.5}],"task":"reg"}
+ ],
+ "TC-386": [
+  {"data":"panel","sample":{"years":[2012,2024],"countries":["ARM","GEO","KAZ","KGZ","MDA","AZE","UKR","UZB"]},"cols":[{"method":"ols","y":{"v":"NE.TRD.GNFS.ZS"},"x":[{"v":"FP.CPI.TOTL.ZG","sq":true,"by":{"v":"NY.GDP.PCAP.KD.ZG"}}],"fe":[],"se":"hc1"}]}
+ ],
+ "TC-387": [
+  {"data":"panel","sample":{"countries":["USA","CAN","DEU","GBR","CHN","IND","KAZ","ARM"],"years":[2005,2024]},"cols":[{"y":{"v":"NY.GDP.PCAP.CD","ln":true},"x":[{"v":"event"}],"method":"ols","fe":["t"],"se":"hc1"}],"event":{"year":2015,"label":"Проверка","countries":["USA","CAN","DEU","GBR"]},"task":"reg"}
+ ],
+ "TC-388": [
+  {"data":"panel","sample":{"years":[2016,2023],"countries":["ARM","GEO","KAZ","KGZ","MDA","AZE","UKR","UZB"]},"cols":[{"method":"ols","y":{"v":"NY.GDP.PCAP.KD.ZG"},"x":[{"v":"NY.GDP.TOTL.RT.ZS","lag":1}],"fe":[],"se":"hc1"}]}
+ ],
+ "TC-394": [
+  {"data":"series","task":"coint","sample":{"years":[2017,2021]},"cols":[{"y":{"v":"brent","ln":true},"x":[{"v":"fx.USD","ln":true,"d":true},{"v":"fx.USD","ln":true,"d":true,"sq":true},{"v":"trend"}],"method":"ols","fe":[],"se":"classic"}]}
+ ],
+ "TC-397": [
+  {"data":"pairs","sample":{"years":[2023,2024],"from":["GBR","AUS","IND","ARE","CHN","JPN","KOR","NZL","DEU","FRA"],"to":["GBR","AUS","IND","ARE","CHN","JPN","KOR","NZL","DEU","FRA"]},"cols":[{"y":{"v":"v","ln":true},"x":[{"v":"dist","ln":true},{"v":"gdp_o","ln":true},{"v":"gdp_d","ln":true}],"fe":[],"se":"hc1","method":"iv","instruments":[{"v":"fta"}],"endogenous":["ln_dist"]}]}
+ ],
+ "TC-410": [
+  {"data":"panel","task":"reg","sample":{"countries":["ARM","AZE","GEO"],"years":[2020,2024]},"cols":[{"y":{"v":"NE.TRD.GNFS.ZS"},"x":[{"v":"NE.TRD.GNFS.ZS","lag":1},{"v":"NY.GDP.PCAP.KD.ZG"}],"method":"gmm","fe":[],"se":"cluster","gmm":{"system":false,"depth":1}}]}
+ ],
+ "TC-425": [
+  {"data":"panel","task":"reg","sample":{"countries":["ARM","GEO","KAZ","KGZ","MDA","AZE","UKR","UZB"],"years":[2013,2021]},"cols":[{"y":{"v":"NE.TRD.GNFS.ZS"},"x":[{"v":"NY.GDP.PCAP.KD.ZG"},{"v":"FP.CPI.TOTL.ZG","sq":true,"d":true},{"v":"NY.GDP.PCAP.KD.ZG","by":{"v":"FP.CPI.TOTL.ZG","sq":true,"d":true}}],"method":"ols","fe":[],"se":"hc1"}]}
+ ],
+ "TC-430": [
+  {"data":"series","task":"coint","sample":{"years":[2011,2014]},"cols":[{"y":{"v":"brent","ln":true},"x":[{"v":"fx.USD","ln":true}],"method":"ols","fe":[],"se":"classic"}]},
+  {"data":"series","task":"unitroot","sample":{"years":[2011,2014]},"cols":[{"y":{"v":"brent","ln":true},"x":[{"v":"fx.USD","ln":true}],"method":"ols","fe":[],"se":"classic"}]}
+ ],
+ "TC-434": [
+  {"data":"pairs","task":"reg","focus":["ARM"],"sample":{"from":["ARM","GEO","KAZ","KGZ","MDA","AZE","UKR","UZB"],"to":["ARM","GEO","KAZ","KGZ","MDA","AZE","UKR","UZB"],"years":[2024,2024],"goods":["b:gems"]},"cols":[{"y":{"v":"v"},"x":[{"v":"gdp_o","ln":true},{"v":"gdp_d","ln":true}],"method":"ppml","fe":[],"se":"hc1"}]}
+ ],
+ "TC-435": [
+  {"data":"panel","task":"reg","sample":{"countries":["USA","CAN","MEX","BRA","ARG","CHL","COL","PER","GBR","FRA","DEU","ITA","ESP","PRT","POL","CZE","HUN","TUR","CHN","IND","JPN","KOR","AUS","NZL"],"years":[2022,2024]},"cols":[{"y":{"v":"NY.GDP.PCAP.CD","ln":true,"sq":true},"x":[{"v":"SP.POP.TOTL","ln":true}],"method":"ols","fe":[],"se":"hc1"}]}
+ ],
+ "TC-438": [
+  {"data":"panel","task":"synth","sample":{"years":[2010,2024],"countries":["TCD","BDI","BEN","BLR","COM","IRN","MNG","MWI","UKR","VEN","KOR","LKA","LBN"]},"cols":[{"method":"ols","y":{"v":"FP.CPI.TOTL.ZG"},"x":[],"fe":[],"se":"hc1"}],"event":{"year":2020,"label":"2020","countries":["TCD"]},"control":{"shift":true}},
+  {"data":"panel","task":"synth","sample":{"years":[2010,2024],"countries":["TCD","BDI","BEN","BLR","COM","IRN","MNG","MWI","UKR","KOR","LKA","LBN"]},"cols":[{"method":"ols","y":{"v":"FP.CPI.TOTL.ZG"},"x":[],"fe":[],"se":"hc1"}],"event":{"year":2020,"label":"2020","countries":["TCD"]},"control":{"shift":true}}
+ ],
+ "TC-440": [
+  {"data":"panel","sample":{"countries":["USA","CAN","DEU","GBR","CHN","IND","KAZ","ARM"],"years":[2005,2024]},"cols":[{"y":{"v":"NY.GDP.PCAP.CD","ln":true},"x":[{"v":"event"}],"method":"ols","fe":["c"],"se":"hc1"}],"event":{"year":2015,"label":"Проверка","countries":["USA","CAN","DEU","GBR"]},"task":"reg"}
+ ],
+ "TC-441": [
+  {"data":"panel","sample":{"countries":["USA","CAN","MEX","BRA","ARG","CHL","COL","PER"],"years":[2006,2024]},"cols":[{"y":{"v":"NY.GDP.PCAP.CD","ln":true,"d":true},"x":[{"v":"event"}],"method":"ols","fe":["c","t"],"se":"hc1"}],"event":{"year":2012,"label":"Проверка","countries":["USA","CAN","MEX","BRA"]},"task":"reg"}
+ ],
+ "TC-450": [
+  {"data":"series","task":"forecast","sample":{"years":[2001,2009],"months":["2001-01","2009-04"]},"cols":[{"method":"ols","y":{"v":"cbr.m"},"x":[],"fe":[],"se":"classic"}],"forecast":{"plain":false,"hold":24}}
+ ],
+ "TC-452": [
+  {"data":"panel","task":"reg","sample":{"countries":["USA","CAN","MEX","BRA","ARG","CHL","COL","PER","GBR","FRA","DEU","ITA","ESP","PRT","POL","CZE","HUN","TUR","CHN","IND","JPN","KOR","AUS","NZL"],"years":[2015,2024]},"cols":[{"y":{"v":"NE.GDI.FTOT.ZS"},"x":[{"v":"SP.POP.TOTL"},{"v":"SP.POP.TOTL","ln":true}],"method":"ols","fe":[],"se":"hc1"}]}
+ ],
+ "TC-454": [
+  {"data":"panel","sample":{"years":[2007,2019],"countries":["ARM","AZE","GEO","KAZ","KGZ","MDA","UKR","UZB"]},"cols":[{"method":"ols","y":{"v":"NY.GDP.MKTP.CD","ln":true},"x":[{"v":"LP.LPI.OVRL.XQ"}],"fe":["c"],"se":"hc1"},{"method":"ols","y":{"v":"NY.GDP.MKTP.CD","ln":true},"x":[{"v":"LP.LPI.OVRL.XQ","lag":1}],"fe":["c"],"se":"hc1"}]}
+ ],
+ "TC-457": [
+  {"data":"series","task":"reg","sample":{"years":[2019,2024],"months":["2019-01","2024-12"]},"cols":[{"y":{"v":"fx.USD"},"x":[{"v":"fx.KZT","ln":true,"sq":true}],"method":"ols","fe":[],"se":"hac","lags":3}]}
+ ],
+ "TC-458": [
+  {"data":"panel","task":"synth","sample":{"years":[2007,2019],"countries":["USA","GEO","FRA","CAN","GBR","IDN","KGZ","UZB","MDA","KAZ"]},"cols":[{"method":"ols","y":{"v":"NY.GDP.MKTP.CD","ln":true},"x":[],"fe":[],"se":"hc1"}],"event":{"year":2015,"label":"2015","countries":["USA"]},"control":{"shift":true}},
+  {"data":"panel","task":"synth","sample":{"years":[2007,2014],"countries":["USA","GEO","FRA","CAN","GBR","IDN","KGZ","UZB","MDA","KAZ"]},"cols":[{"method":"ols","y":{"v":"NY.GDP.MKTP.CD","ln":true},"x":[],"fe":[],"se":"hc1"}],"event":{"year":2012,"label":"2012","countries":["USA"]},"control":{"shift":true}},
+  {"data":"panel","task":"synth","sample":{"years":[2007,2019],"countries":["USA","GEO","FRA","CAN","GBR","IDN","KGZ","UZB","MDA","KAZ"]},"cols":[{"method":"ols","y":{"v":"NY.GDP.MKTP.CD","ln":true},"x":[],"fe":[],"se":"hc1"}],"event":{"year":2015,"label":"2015","countries":["USA"]},"control":{"shift":false}}
+ ],
+ "TC-463": [
+  {"data":"panel","task":"reg","sample":{"countries":["TUR","POL","PRT","CHL","IND","MEX","KOR","FRA"],"years":[2015,2024]},"cols":[{"y":{"v":"NE.GDI.FTOT.ZS"},"x":[{"v":"SP.POP.TOTL"}],"method":"ols","fe":[],"se":"hc1"}]}
+ ],
+ "TC-464": [
+  {"data":"panel","sample":{"years":[2012,2024],"countries":["HTI","DOM","JAM","BRB","BHS","TTO","LCA","GRD","VCT","GUY","SUR","BLZ","PAN","CRI"]},"cols":[{"method":"re","y":{"v":"NY.GDP.PCAP.CD","ln":true},"x":[{"v":"NE.TRD.GNFS.ZS","ln":false},{"v":"NY.GDP.PCAP.KD.ZG","ln":false}],"fe":["t"],"se":"hc1"}]}
+ ],
+ "TC-465": [
+  {"data":"panel","task":"reg","sample":{"countries":["USA","CAN","GBR","DEU","FRA","JPN","KOR","AUS"],"years":[2024,2024]},"cols":[{"y":{"v":"NY.GDP.PCAP.CD","ln":true},"x":[{"v":"PA.NUS.FCRF","ln":true}],"method":"ols","fe":[],"se":"hc1"}]}
+ ],
+ "TC-468": [
+  {"data":"panel","sample":{"years":[2012,2024],"countries":["CRI","JAM","AZE","VCT","ARM","MNG","CIV","SUR","DOM","BLZ","UKR","NGA"]},"cols":[{"method":"qr","tau":0.75,"y":{"v":"FP.CPI.TOTL.ZG","ln":false},"x":[{"v":"NY.GDP.PCAP.CD","ln":true},{"v":"NE.TRD.GNFS.ZS","ln":false}],"fe":["t"],"se":"hc1"}]}
+ ],
+ "TC-469": [
+  {"data":"panel","task":"reg","sample":{"countries":["USA","CAN","GBR","DEU","FRA","JPN","KOR","AUS"],"years":[2015,2024]},"event":{"countries":["USA","CAN","GBR","DEU"],"year":2020,"label":"TestEvent"},"cols":[{"y":{"v":"NY.GDP.PCAP.CD","ln":true},"x":[{"v":"SP.POP.TOTL","ln":true}],"method":"ols","fe":[],"se":"hc1"}]}
+ ],
+ "TC-475": [
+  {"data":"panel","sample":{"years":[2013,2024],"countries":["ARM","AZE","GEO","KAZ","KGZ","MDA","UKR","UZB","TJK","TKM","BLR","MNG"]},"cols":[{"method":"fd","fe":[],"y":{"v":"NY.GDP.PCAP.KD.ZG"},"x":[{"v":"NY.GDP.PCAP.KD.ZG","lag":1}],"se":"hc1"}]}
+ ],
+ "TC-476": [
+  {"data":"panel","task":"reg","sample":{"countries":["IND"],"years":[2010,2020]},"cols":[{"y":{"v":"NV.AGR.TOTL.ZS"},"x":[{"v":"NE.GDI.FTOT.ZS"},{"v":"NE.GDI.FTOT.ZS","sq":true}],"method":"ols","fe":[],"se":"classic"}]}
+ ],
+ "TC-477": [
+  {"data":"panel","task":"reg","sample":{"countries":["MEX"],"years":[1995,2024]},"cols":[{"y":{"v":"IT.NET.USER.ZS"},"x":[{"v":"NY.GDP.TOTL.RT.ZS"},{"v":"NY.GDP.TOTL.RT.ZS","sq":true}],"method":"ols","fe":[],"se":"hc1"}]}
+ ],
+ "TC-484": [
+  {"data":"panel","sample":{"years":[2013,2024],"countries":["ARM","AZE","GEO","KAZ","KGZ","MDA","UKR","UZB","TJK","TKM","BLR","MNG"]},"cols":[{"method":"re","fe":["t"],"se":"dk","lags":2,"y":{"v":"NY.GDP.PCAP.KD.ZG"},"x":[{"v":"NE.TRD.GNFS.ZS"}]}]}
+ ],
+ "TC-488": [
+  {"data":"panel","sample":{"years":[2007,2022],"countries":["AUS","AUT","ARE","BEL","BEN","ARM"]},"cols":[{"method":"ols","fe":["c","t"],"se":"classic","y":{"v":"LP.LPI.OVRL.XQ"},"x":[{"v":"event"}]}],"event":{"year":2020,"countries":["AUS","AUT","ARE"],"label":"Событие"}}
+ ],
+ "TC-491": [
+  {"data":"panel","sample":{"years":[2013,2024],"countries":["ARM","AZE","BEN","BHS","HTI"]},"cols":[{"method":"ols","fe":[],"se":"hc1","y":{"v":"NY.GDP.PCAP.KD.ZG"},"x":[{"v":"NE.TRD.GNFS.ZS"}]}]}
+ ],
+ "TC-494": [
+  {"data":"series","task":"var","sample":{"years":[2020,2023],"months":["2020-01","2023-12"]},"cols":[{"method":"ols","fe":[],"se":"classic","y":{"v":"brent","ln":true,"d":true},"x":[{"v":"fx.USD","ln":true,"d":true}]}]},
+  {"data":"series","task":"var","sample":{"years":[2015,2018],"months":["2015-07","2018-06"]},"cols":[{"method":"ols","fe":[],"se":"classic","y":{"v":"brent","ln":true,"d":true},"x":[{"v":"fx.KZT","ln":true,"d":true}]}]}
+ ],
+ "TC-495": [
+  {"data":"panel","sample":{"years":[2013,2024],"countries":["ARM","AZE","BEN","BHS","BLR","BLZ","BWA","CIV","CMR","CRI","DOM","ETH","GEO","GHA","HTI","KAZ","KEN","KGZ","MDA","MNG","MWI","PAN","RWA","SEN","TJK","TKM","TZA","UGA","UKR","UZB","ZAF","ZMB"]},"cols":[{"method":"gmm","fe":[],"se":"hc1","gmm":{"system":true,"depth":2},"y":{"v":"NE.TRD.GNFS.ZS"},"x":[{"v":"NE.TRD.GNFS.ZS","lag":1},{"v":"NY.GDP.PCAP.KD.ZG"}]},{"method":"gmm","fe":[],"se":"hc1","gmm":{"system":false,"depth":2},"y":{"v":"NE.TRD.GNFS.ZS"},"x":[{"v":"NE.TRD.GNFS.ZS","lag":1},{"v":"NY.GDP.PCAP.KD.ZG"}]}]},
+  {"data":"panel","sample":{"years":[2013,2024],"countries":["ARM","AZE","BEN","BHS","BLR","BLZ","BWA","CIV","CMR","CRI","DOM","ETH","GEO","GHA","HTI","KAZ","KEN","KGZ","MDA","MNG","MWI","PAN","RWA","SEN","TJK","TKM","TZA","UGA","UKR","UZB","ZAF","ZMB"]},"cols":[{"method":"gmm","fe":[],"se":"hc1","gmm":{"system":true,"depth":2},"y":{"v":"NE.TRD.GNFS.ZS"},"x":[{"v":"NE.TRD.GNFS.ZS","lag":1},{"v":"NY.GDP.PCAP.KD.ZG"}]}]},
+  {"data":"panel","sample":{"years":[2013,2024],"countries":["ARM","AZE","BEN","BHS","BLR","BLZ","BWA","CIV","CMR","CRI","DOM","ETH","GEO","GHA","HTI","KAZ","KEN","KGZ","MDA","MNG","MWI","PAN","RWA","SEN","TJK","TKM","TZA","UGA","UKR","UZB","ZAF","ZMB"]},"cols":[{"method":"gmm","fe":[],"se":"hc1","gmm":{"system":false,"depth":2},"y":{"v":"NE.TRD.GNFS.ZS"},"x":[{"v":"NE.TRD.GNFS.ZS","lag":1},{"v":"NY.GDP.PCAP.KD.ZG"}]},{"method":"gmm","fe":[],"se":"hc1","gmm":{"system":true,"depth":2},"y":{"v":"NE.TRD.GNFS.ZS"},"x":[{"v":"NE.TRD.GNFS.ZS","lag":1},{"v":"NY.GDP.PCAP.KD.ZG"}]}]}
+ ],
+ "TC-498": [
+  {"data":"panel","sample":{"countries":["ARM","AZE","BEN","BHS","BLR","BLZ","BWA","CIV","CMR","CRI","DOM","ETH","GEO","GHA","HTI","KAZ","KEN","KGZ","MDA","MNG","MWI","PAN","RWA","SEN","TJK","TKM","TZA","UGA","UKR","UZB","ZAF","ZMB"],"years":[2013,2024]},"cols":[{"method":"iv","fe":[],"se":"classic","y":{"v":"NY.GDP.PCAP.KD.ZG"},"x":[{"v":"NE.TRD.GNFS.ZS"}],"instruments":[{"v":"NY.GDP.TOTL.RT.ZS"}],"endogenous":["open"]},{"method":"iv","fe":[],"se":"classic","y":{"v":"NY.GDP.PCAP.KD.ZG"},"x":[{"v":"NE.TRD.GNFS.ZS"},{"v":"FP.CPI.TOTL.ZG"}],"instruments":[{"v":"NY.GDP.TOTL.RT.ZS"},{"v":"NE.GDI.FTOT.ZS"}],"endogenous":["open","infl"]}]},
+  {"data":"panel","sample":{"countries":["ARM","AZE","BEN","BHS","BLR","BLZ","BWA","CIV","CMR","CRI","DOM","ETH","GEO","GHA","HTI","KAZ","KEN","KGZ","MDA","MNG","MWI","PAN","RWA","SEN","TJK","TKM","TZA","UGA","UKR","UZB","ZAF","ZMB"],"years":[2013,2024]},"cols":[{"method":"iv","fe":[],"se":"classic","y":{"v":"NY.GDP.PCAP.KD.ZG"},"x":[{"v":"NE.TRD.GNFS.ZS"}],"instruments":[{"v":"NY.GDP.TOTL.RT.ZS"}],"endogenous":["open"]}]},
+  {"data":"panel","sample":{"countries":["ARM","AZE","BEN","BHS","BLR","BLZ","BWA","CIV","CMR","CRI","DOM","ETH","GEO","GHA","HTI","KAZ","KEN","KGZ","MDA","MNG","MWI","PAN","RWA","SEN","TJK","TKM","TZA","UGA","UKR","UZB","ZAF","ZMB"],"years":[2013,2024]},"cols":[{"method":"iv","fe":[],"se":"classic","y":{"v":"NY.GDP.PCAP.KD.ZG"},"x":[{"v":"NE.TRD.GNFS.ZS"},{"v":"FP.CPI.TOTL.ZG"}],"instruments":[{"v":"NY.GDP.TOTL.RT.ZS"},{"v":"NE.GDI.FTOT.ZS"}],"endogenous":["open","infl"]}]}
+ ],
+ "TC-502": [
+  {"data":"panel","sample":{"countries":["CIV","PAN","UZB","CRI","BHS","KEN","AZE","BLR","MNG","BEN"],"years":[2013,2024]},"event":{"year":2020,"countries":["CIV","PAN","UZB","CRI","BHS"],"label":"Событие"},"cols":[{"method":"ols","fe":["c","t"],"se":"classic","y":{"v":"NY.GDP.PCAP.KD.ZG"},"x":[{"v":"NE.TRD.GNFS.ZS"},{"v":"event"},{"v":"NE.TRD.GNFS.ZS","by":{"v":"event"}}]}]},
+  {"data":"panel","sample":{"countries":["CIV","PAN","UZB","CRI","BHS","KEN","AZE","BLR","MNG","BEN"],"years":[2013,2024]},"event":{"year":2020,"countries":["CIV","PAN","UZB","CRI","BHS"],"label":"Событие"},"cols":[{"method":"ols","fe":["c","t"],"se":"classic","y":{"v":"NY.GDP.PCAP.KD.ZG"},"x":[{"v":"NE.TRD.GNFS.ZS"},{"v":"event"}]}]}
+ ],
+ "TC-508": [
+  {"data":"panel","sample":{"countries":["MLI","MKD","IRN","BGR","ISR","FSM","IND","KWT","BRN","BGD","HKG","NLD","VEN","BIH","ZWE","TUN","CMR","SGP","THA","KOR","KHM","ISL","AUT","EGY","DZA","KIR","TGO","MOZ","SLB","NZL","SEN","LVA","URY","ROU","GAB","KAZ","ABW","TCD","RWA","CZE","COG","HRV","NER","SDN","ALB","SRB","LBN","MNG","PSE","MAC","ZAF","GBR"],"years":[1995,2024],"long":true},"cols":[{"method":"re","fe":[],"y":{"v":"NY.GDP.PCAP.KD.ZG"},"x":[{"v":"NE.TRD.GNFS.ZS"}],"se":"dk","lags":2}]}
+ ],
+ "TC-510": [
+  {"data":"panel","sample":{"countries":["ARM","AZE","BEN","BHS","BLR","BLZ","BWA","CIV","CMR","CRI","DOM","ETH","GEO","GHA","HTI","KAZ","KEN","KGZ","MDA","MNG","MWI","PAN","RWA","SEN","TJK","TKM","TZA","UGA","UKR","UZB","ZAF","ZMB"],"years":[2013,2024]},"cols":[{"method":"fd","fe":[],"se":"hc1","y":{"v":"NE.TRD.GNFS.ZS"},"x":[{"v":"NY.GDP.PCAP.KD.ZG"},{"v":"FP.CPI.TOTL.ZG"},{"v":"NY.GDP.PCAP.KD.ZG","by":{"v":"FP.CPI.TOTL.ZG"}}]}]}
+ ],
+ "TC-515": [
+  {"data":"series","sample":{"years":[2017,2017],"months":["2017-01","2017-12"]},"cols":[{"method":"ols","fe":[],"se":"hc1","y":{"v":"cbr.x"},"x":[{"v":"brent"}]}]},
+  {"data":"series","sample":{"years":[2016,2021],"months":["2016-01","2021-12"]},"cols":[{"method":"ols","fe":[],"se":"hc1","y":{"v":"cbr.x"},"x":[{"v":"fx.EUR"}]}]}
+ ]
+}

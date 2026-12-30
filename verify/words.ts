@@ -49,6 +49,8 @@ for (const [id, ind] of INDICATOR) {
 for (const x of PRESETS as any[]) list.push({ key: `готовый:${x.id}`, recipe: x.recipe });
 for (const x of EXAMPLES as any[]) list.push({ key: `пример:${x.id}`, recipe: x.recipe });
 for (const [k, model] of Object.entries(read('models.json'))) list.push({ key: `модель:${k}`, recipe: { mode: 'model', model } });
+// Выводы, которых нет среди готовых моделей: связь видят три, два и один тест, интервалы прогноза слишком узкие
+for (const [k, model] of Object.entries(read('words-models.json'))) list.push({ key: `фразы:${k}`, recipe: { mode: 'model', model } });
 
 const table = (t: any) => t && { axis: t.axis, dim: t.dim, rows: t.rows, unit: t.unit, y: Array.from(t.y as Float64Array) };
 const columns = (c: any) => c && { cols: c.cols.map((x: any) => x.id), units: c.cols.map((x: any) => x.unit), rows: c.rows, y: Array.from(c.y as Float64Array), texts: c.texts };
@@ -106,18 +108,29 @@ async function main() {
     out.push({
       ...base, id: 'model', p: m, say: o.say, notes,
       model: {
-        cols: o.model.cols.map((c: any, k: number) => ({ title: c.title, method: c.method, y: c.y, n: c.n, how: m.cols[k]?.method, yterm: m.cols[k] && info(m.data, m.cols[k].y), tau: m.cols[k]?.tau, coefs: c.coefs.map((x: any) => ({ label: x.label, beta: x.beta, p: x.p, ci: x.ci, say: x.say, term: terms.get(x.label) })) })),
+        cols: o.model.cols.map((c: any, k: number) => ({ title: c.title, method: c.method, y: c.y, n: c.n, how: m.cols[k]?.method, yterm: m.cols[k] && info(m.data, m.cols[k].y), tau: m.cols[k]?.tau, speed: c.speed, coefs: c.coefs.map((x: any) => ({ label: x.label, beta: x.beta, p: x.p, ci: x.ci, say: x.say, term: terms.get(x.label) })) })),
         tests: o.model.tests.map((x: any) => ({ id: x.id, name: x.name, stat: x.stat, p: x.p, crit: x.crit, say: x.say, ok: x.ok })),
         paths: o.model.paths, gaps: columns(o.model.gaps), first: columns(o.model.tables?.[0]?.t),
       },
     });
   }
   if (!only) out.push(...grid());
+  if (lang === 'keys') return keys(out);
   mkdirSync(OUT, { recursive: true });
   const ids = new Set(out.flatMap((x) => [...(x.table?.rows ?? []), ...(x.columns?.rows ?? []), ...(x.model?.gaps?.rows ?? [])].flatMap((r: any) => [r.country, r.item, r.id, ...String(r.id).split('|')])).concat(out.flatMap((x) => [...(x.p?.countries ?? []), x.p?.partner, ...(x.p?.partners ?? [])])));
   const forms = Object.fromEntries([...ids].filter((i) => i && /^([A-Z]{3}|[gu]:.+|S19)$/.test(i)).map((i) => [i, { n: countryLabel(i), g: countryLabel(i, 'g'), w: countryLabel(i, 'w'), to: countryLabel(i, 'to') }]));
   writeFileSync(join(OUT, `words.${lang}.json`), JSON.stringify({ forms, items: out }));
   console.log(`${out.length} наборов фраз`);
+}
+
+/** Список того, что обязано быть в выгрузке. words.py сверяется с ним: пропажу, одинаковую в обоих языках, иначе не увидеть */
+function keys(out: any[]) {
+  const all = new Set(out.map((x) => x.key));
+  const plain = out.map((x) => x.key).filter((k) => !/, (?:наоборот|без изменений|почти без изменений|без последних лет)$/.test(k));
+  const twice = (k: string) => all.has(`${k}, наоборот`);
+  const models = Object.fromEntries(out.filter((x) => x.model).map((x) => [x.key, { coefs: x.model.cols.map((c: any) => c.coefs.length), tests: x.model.tests.map((t: any) => t.id).filter((i: string) => !i.startsWith('jo')) }]));
+  writeFileSync(join(HERE, 'specs/words-keys.json'), JSON.stringify({ plain: plain.filter((k) => !twice(k)), twisted: plain.filter(twice), models }, null, 1) + '\n');
+  console.log(`${plain.length} расчётов в списке`);
 }
 
 /** Каждая переменная во всех видах, при всех знаках и рядом с порогами значимости */

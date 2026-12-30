@@ -4,7 +4,8 @@
  *   npx tsx verify/papers.ts          печатает каждое число рядом с напечатанным
  *   npx tsx verify/papers.ts page     обновляет блок «Известные статьи» на странице «Сверка» (data/checks.json)
  *
- * 1. Santos Silva, Tenreyro (2006), The Log of Gravity: таблицы 3 и 5, столбцы МНК и PPML. Тобит и нелинейный МНК сайт не считает.
+ * 1. Santos Silva, Tenreyro (2006), The Log of Gravity: таблицы 3 и 5, столбцы МНК и PPML: коэффициенты, ошибки, число наблюдений.
+ *    Строка RESET (восемь p-value) не сверяется, этого теста на сайте нет. Тобит и нелинейный МНК сайт не считает.
  *    Данные авторов: github.com/pachadotdev/log-of-gravity, CC BY 4.0, отобраны нужные столбцы.
  * 2. Arellano, Bond (1991): таблица 4, столбцы (a2) и (b), двухшаговый GMM. Столбец (a1) одношаговый, сайт такие оценки не показывает.
  *    Ошибки с поправкой Виндмейера и тесты Ареллано-Бонда: пример 4 из справки Stata к xtabond, данные те же.
@@ -29,6 +30,8 @@ export interface Line {
   got: number;
   want: number;
   digits: number;
+  /** На сколько единиц последнего знака число может отличаться. Без причины ни на сколько */
+  slack?: 1;
 }
 export interface Paper {
   what: string;
@@ -37,8 +40,12 @@ export interface Paper {
 const units = (l: Line) => Math.abs(Math.round(l.got * 10 ** l.digits) - Math.round(l.want * 10 ** l.digits));
 /** После округления число то же, что напечатано */
 export const same = (l: Line) => units(l) === 0;
-/** Отличие в единицу последнего знака. Есть только у PPML из таблицы 3, причина неизвестна: ранней остановкой подбора не объясняется, а statsmodels даёт числа сайта */
-export const close = (l: Line) => units(l) <= 1;
+/**
+ * Отличие в единицу последнего знака допускается только там, где оно разобрано: у оценок PPML из таблицы 3. Причина неизвестна,
+ * ранней остановкой подбора не объясняется, а statsmodels даёт числа сайта. Число наблюдений, фирм и степени свободы
+ * это счёт, а не оценка: они обязаны совпасть точно.
+ */
+export const close = (l: Line) => units(l) <= (l.digits ? (l.slack ?? 0) : 0);
 
 // Santos Silva, Tenreyro --------------------------------------------------------
 type Pair = [beta: number, se: number];
@@ -71,13 +78,14 @@ function gravity(D: Columns, m: (typeof GRAVITY)[number]): Paper {
   // В статье ошибки PPML без поправки на число параметров, сайт с ней: n / (n - k)
   const plain = m.ppml ? Math.sqrt((out.n - out.k) / out.n) : 1;
   const at = (name: string) => out.names.indexOf(name);
+  const slack = m.ppml && m.table === 3 ? { slack: 1 as const } : {};
   return {
     what: `Santos Silva и Tenreyro (2006): ${m.what}`,
     lines: [
       { name: 'число наблюдений', got: out.n, want: m.positive ? 9613 : 18360, digits: 0 },
       ...names.flatMap((name, k) => [
-        { name: `коэффициент ${name}`, got: out.beta[at(name)], want: m.want[k][0], digits: 3 },
-        { name: `ошибка ${name}`, got: out.se[at(name)] * plain, want: m.want[k][1], digits: 3 },
+        { name: `коэффициент ${name}`, got: out.beta[at(name)], want: m.want[k][0], digits: 3, ...slack },
+        { name: `ошибка ${name}`, got: out.se[at(name)] * plain, want: m.want[k][1], digits: 3, ...slack },
       ]),
     ],
   };
@@ -166,7 +174,7 @@ function page(all: Paper[]) {
     row('Гравитация, влияние расстояния: PPML', find('таблица 3, PPML', D), SST),
     row('Гравитация с эффектами стран, влияние расстояния: МНК', find('таблица 5, МНК', D), SST),
     row('Гравитация с эффектами стран, влияние расстояния: PPML', find('таблица 5, PPML', D), SST),
-    total('Все числа МНК и PPML из таблиц 3 и 5: сколько совпало до последнего знака', all.filter((p) => p.what.startsWith('Santos')), SST, 'У остальных последний, третий знак отличается на единицу. Причину найти не удалось, но пакет statsmodels на тех же данных даёт те же числа, что сайт. Ошибки PPML в статье без поправки на число параметров, сайт считает с ней, поэтому перед сравнением она убрана.'),
+    total('Коэффициенты, стандартные ошибки и число наблюдений МНК и PPML из таблиц 3 и 5: сколько совпало до последнего знака', all.filter((p) => p.what.startsWith('Santos')), SST, 'Тест RESET, который в таблицах стоит отдельной строкой, сайт не считает, и здесь его нет. У остальных последний, третий знак отличается на единицу. Причину найти не удалось, но пакет statsmodels на тех же данных даёт те же числа, что сайт. Ошибки PPML в статье без поправки на число параметров, сайт считает с ней, поэтому перед сравнением она убрана.'),
     row('GMM, влияние прошлой занятости: столбец (a2)', find('столбец (a2)', 'коэффициент n1'), AB),
     row('GMM, влияние прошлой занятости: столбец (b)', find('столбец (b)', 'коэффициент n1'), AB),
     total('Коэффициенты и тест Саргана из таблицы 4, столбцы (a2) и (b): сколько совпало до последнего знака', all.filter((p) => p.what.startsWith('Arellano')), AB, 'Сверены двухшаговые оценки: одношаговые сайт не показывает.'),

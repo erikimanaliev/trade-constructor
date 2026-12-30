@@ -139,10 +139,9 @@ describe('панельные методы в модели', () => {
   });
   test('VIF: почти одинаковые переменные названы, разные нет', () => {
     const f = frame(0);
-    const spec = (x: Term[]): ModelSpec => ({ data: 'panel', sample: { years: [2012, 2019] }, cols: [col({ method: 'ols', x })] });
     const titles = (x: Term[]) => {
       const m = run(f, { method: 'ols', x });
-      return modelNotes(f, spec(x), [m], { vif: vifOf(f, m) }).map((n) => n.title);
+      return modelNotes(f, [m], { vif: vifOf(f, m) }).map((n) => n.title);
     };
     expect(titles([L('NY.GDP.MKTP.CD'), L('NY.GDP.MKTP.KD')])).toContain('Переменные повторяют друг друга');
     expect(titles([L('NY.GDP.MKTP.CD'), L('SP.POP.TOTL')])).not.toContain('Переменные повторяют друг друга');

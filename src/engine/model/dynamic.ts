@@ -9,7 +9,7 @@ import type { Design } from './design';
 import type { Fitted } from './estimate';
 import { values, type Frame } from './frame';
 import { pText, sig } from './say';
-import { reach, sameTerm, termCode } from './terms';
+import { oldCode, reach, sameTerm, termCode } from './terms';
 
 /** Динамическая панель: прошлое значение показателя справа, постоянные отличия стран убраны, инструменты взяты из прошлого. */
 export interface Dynamic {
@@ -53,7 +53,8 @@ export function dynamic(f: Frame, d: Design, col: ModelColumn): Dynamic {
   const y = wide(col.y);
   const use = new Uint8Array(f.n);
   for (const r of d.rows) use[r] = 1;
-  const own = new Set(col.endogenous ?? []);
+  const ids = col.endogenous ?? [];
+  const own = new Set(list.filter((x) => ids.includes(x.name) || ids.includes(oldCode(f.kind, x.t))).map((x) => x.name));
   // Прошлые значения y и так в инструментах; у переменных с лагом источник это сама переменная
   const lags = list.filter((x) => sameTerm({ ...x.t, lag: 0 }, { ...col.y, lag: 0 })).map((x) => x.name);
   const deep = list.filter((x) => own.has(x.name) && !lags.includes(x.name));
@@ -145,7 +146,7 @@ function sayLags(x: Coef, rest: { lag: number; beta: number; se: number }[]): st
     : `${start} Наибольший корень уравнения ${sig(top)} меньше единицы: по оценке отклонения со временем затухают. Точность этого вывода здесь не проверяется.`;
 }
 
-/** Проверки последнего столбца с GMM */
+/** Проверки столбца с GMM */
 export function gmmTests({ gmm: g }: Fitted): TestResult[] {
   const { ar, hansen, extra } = g!.fit;
   const [one, two] = ar;
@@ -186,18 +187,25 @@ export function gmmNotes(fits: Fitted[]): Note[] {
       level: many.some(({ g }) => !g.fit.hansen) ? 'stop' : 'warn', title: 'Инструментов больше, чем стран',
       text: `${and(many.map(({ g }) => `${count(g.fit.instruments, 'инструмент', 'инструмента', 'инструментов')} на ${count(g.fit.groups, 'страну', 'страны', 'стран')}`))}${at(many)}. Тогда оценка сползает к обычному МНК, а тест Хансена перестаёт что-либо замечать. Возьмите меньше прошлых лет или один инструмент на лаг.`,
     });
+  const levels = list.filter(({ g }) => (g.fit.extra?.p ?? 1) < 0.05);
+  if (levels.length) out.push({ level: 'warn', title: 'Системный метод здесь не подходит', text: `Проверка дополнительных инструментов${at(levels)}: ${and(levels.map(({ g }) => pText(g.fit.extra!.p)))}. Уравнение в уровнях добавлять нельзя, хотя общий тест Хансена этого может и не заметить. Возьмите разностный метод.` });
   const wrong = list.filter(({ g }) => (g.fit.ar[1]?.p ?? 1) < 0.05 || (g.fit.hansen?.p ?? 1) < 0.05);
   if (wrong.length) out.push({ level: 'warn', title: 'Условия метода не выполнены', text: `Тест AR(2) или тест Хансена отвергает инструменты${at(wrong)}. На коэффициенты этой модели опираться нельзя, пока причина не найдена.` });
   // Оценка за пределами границ говорит о слабых инструментах; разницу меньше одной ошибки не считаем
-  const outside = list.filter(({ g, b, se }) => b > g.bounds.high + se || b < g.bounds.low - se);
+  // Правило Бонда работает, только если МНК и правда дал больше, чем эффекты стран
+  const upside = list.filter(({ g }) => g.bounds.low > g.bounds.high);
+  const usual = list.filter(({ g }) => g.bounds.low <= g.bounds.high);
+  const outside = usual.filter(({ g, b, se }) => b > g.bounds.high + se || b < g.bounds.low - se);
   const say = ({ g, b }: (typeof list)[number]) => `${sig(b)} при границах от ${sig(g.bounds.low)} (эффекты стран) до ${sig(g.bounds.high)} (МНК)`;
+  if (upside.length)
+    out.push({ level: 'info', title: 'Проверка границами здесь не работает', text: `Обычно МНК завышает коэффициент при прошлом значении, а эффекты стран занижают. Здесь наоборот${at(upside)}: ${and(upside.map(({ g }) => `МНК ${sig(g.bounds.high)}, эффекты стран ${sig(g.bounds.low)}`))}. Поэтому судить по этим границам об оценке нельзя.` });
   if (outside.length)
     out.push({ level: 'warn', title: 'Оценка вышла за границы', text: `Коэффициент при прошлом значении ${and(outside.map(say))}${at(outside)}. Верное число обычно лежит между этими границами, поэтому инструменты, скорее всего, слабые.` });
-  else {
-    const inside = list.every(({ g, b }) => b <= g.bounds.high && b >= g.bounds.low);
+  else if (usual.length) {
+    const inside = usual.every(({ g, b }) => b <= g.bounds.high && b >= g.bounds.low);
     out.push({
       level: 'info', title: inside ? 'Оценка лежит в ожидаемых границах' : 'Оценка у края ожидаемых границ',
-      text: `Коэффициент при прошлом значении ${and(list.map(say))}${at(list)}. МНК его завышает, эффекты стран занижают, верное число обычно между ними.${inside ? '' : ' Выход за границу меньше одной стандартной ошибки, так бывает случайно.'}`,
+      text: `Коэффициент при прошлом значении ${and(usual.map(say))}${at(usual)}. МНК его завышает, эффекты стран занижают, верное число обычно между ними.${inside ? '' : ' Выход за границу меньше одной стандартной ошибки, так бывает случайно.'}`,
     });
   }
   const shaky = list.flatMap((q) => {

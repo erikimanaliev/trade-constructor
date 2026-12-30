@@ -77,6 +77,10 @@ class Reader:
         self.at += m.end()
         self.numbers += 1
         s = m[0].replace("\u202f", "").replace("−", "-").replace(",", ".")
+        if e := re.match("·10⁻([⁰¹²³⁴⁵⁶⁷⁸⁹]+)", self.rest):
+            self.at += e.end()
+            power = int("".join(str("⁰¹²³⁴⁵⁶⁷⁸⁹".index(c)) for c in e[1]))
+            return float(s) * 10.0**-power, len(s.partition(".")[2]) + power
         return float(s), len(s.partition(".")[2])
 
     def num(self, truth: float, digits: int = 0, plus: bool = False) -> float:
@@ -97,6 +101,13 @@ class Reader:
         need(v == truth, f"стоит {v:g}, а по числам {truth}")
 
     def sig(self, truth: float, d: int = 2, plus: bool = False) -> None:
+        # Меньше десятимиллионной: 4,6·10⁻⁹
+        if m := re.match(rf"({NUMBER})·10⁻([⁰¹²³⁴⁵⁶⁷⁸⁹]+)", self.rest):
+            v = float(m[1].replace("−", "-").replace(",", ".")) * 10.0 ** -int("".join(str("⁰¹²³⁴⁵⁶⁷⁸⁹".index(c)) for c in m[2]))
+            need(abs(v - truth) <= 0.51 * 10 ** (math.floor(math.log10(abs(truth))) - d + 1), f"стоит {v:g}, а по числам {truth:.3g}")
+            self.at += m.end()
+            self.numbers += 1
+            return
         self.num(truth, digits_of(truth, d), plus)
 
     def pct(self, share: float, digits: int = 0, plus: bool = False) -> None:

@@ -37,6 +37,7 @@ export function scatter(f: Frame, m: Fitted): ModelResult['fit'] {
     xLabel: `Модель: ${log ? y.label + unit : d.yLabel}`,
     yLabel: `Факт: ${log ? y.label + unit : d.yLabel}`,
     log,
+    ...(good.length < out.used.length ? { hidden: out.used.length - good.length } : {}),
   };
 }
 

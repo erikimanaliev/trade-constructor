@@ -23,21 +23,43 @@ export function termLabel(data: DataKind, t: Term, names?: Record<string, string
   return s;
 }
 
-export function termCode(data: DataKind, t: Term): string {
+/** Полное имя. Второй множитель входит уже сокращённым, если он сам длинный */
+function fullCode(data: DataKind, t: Term, inner = termCode): string {
   let s = variable(data, t.v).code ?? t.v.replace(/\W+/g, '_').toLowerCase();
   if (t.ln) s = `ln_${s}`;
   if (t.sq) s = `${s}_sq`;
   if (t.d) s = `d_${s}`;
   if (t.lag) s = `l${t.lag}_${s}`;
-  if (t.by) s = `${s}_x_${termCode(data, t.by)}`;
-  return s.length > 32 ? `${s.slice(0, 27)}_${short(s)}` : s;
+  if (t.by) s = `${s}_x_${inner(data, t.by)}`;
+  return s;
 }
 
-/** Stata не принимает имён длиннее 32 знаков: хвост заменяется четырьмя знаками, которые зависят от полного имени */
+export function termCode(data: DataKind, t: Term): string {
+  const s = fullCode(data, t);
+  return s.length > 32 ? `${s.slice(0, 23)}_${short(s)}` : s;
+}
+
+/**
+ * Stata не принимает имён длиннее 32 знаков: хвост заменяется восемью знаками, которые зависят от полного имени.
+ * Четырёх мало: у двух разных произведений они совпадали, и в таблице одна переменная затирала другую
+ */
 function short(s: string): string {
+  let [a, b] = [0xdeadbeef, 0x41c6ce57];
+  for (const c of s) {
+    a = Math.imul(a ^ c.charCodeAt(0), 2654435761);
+    b = Math.imul(b ^ c.charCodeAt(0), 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (b & 2097151) + (a >>> 0)).toString(36).padStart(8, '0').slice(-8);
+}
+
+/** Прежнее длинное имя: оно осталось в старых ссылках */
+export function oldCode(data: DataKind, t: Term): string {
+  const s = fullCode(data, t, oldCode);
   let h = 7;
   for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 1679616;
-  return h.toString(36).padStart(4, '0');
+  return s.length > 32 ? `${s.slice(0, 27)}_${h.toString(36).padStart(4, '0')}` : s;
 }
 
 /** Все простые переменные, которые нужны, чтобы посчитать эту. */

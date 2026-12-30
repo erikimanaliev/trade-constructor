@@ -32,6 +32,8 @@ export interface PanelOut extends FitOut {
   X: Column[];
   /** Эффекты, которые вычитались из этих переменных */
   fe?: Int32Array[];
+  /** re: преобразованная константа, у каждой страны своя */
+  level?: Float64Array;
   /** re: разброс случайного эффекта, обычной ошибки, доля эффекта в общем разбросе, наименьшая и наибольшая θ */
   re?: { su: number; se: number; rho: number; theta: [number, number] };
   /** re: квадраты корреляций предсказания с фактом внутри, между и в целом, как в Stata */
@@ -145,6 +147,7 @@ function random(p: PanelInput, g: Groups): PanelOut {
     resid: p.y.map((v, r) => v - fitted[r]),
     units: g.size,
     X: w.x.map((c) => ({ name: c.name, v: quasi(c.v, g, T, w.theta) })),
+    level: Float64Array.from(g.id, (i) => 1 - w.theta[i]),
     re: { su: Math.sqrt(w.s2u), se: Math.sqrt(w.s2e), rho: w.s2u / total, theta: [Math.min(...w.theta), Math.max(...w.theta)] },
     r2s: { within: corr2(demeaned(fitted, [g]), demeaned(p.y, [g])), between: corr2(means(fitted, g, T), means(p.y, g, T)), overall: corr2(fitted, p.y) },
   };
@@ -249,14 +252,22 @@ function positive(V: Matrix): boolean {
 
 // ---------- VIF ----------
 
+/** Что осталось от столбца после регрессии на один другой */
+function without(v: Vec, by: Vec): Vec {
+  const b = v.reduce((s, x, r) => s + x * by[r], 0) / squares(by);
+  return v.map((x, r) => x - b * by[r]);
+}
+
 /**
  * Во сколько раз связь с остальными переменными увеличивает дисперсию коэффициента: 1/(1 − R²) регрессии переменной на остальные.
  * С фиксированными эффектами считается на том, что от переменных после них осталось: именно по этой части и идёт оценка.
+ * level: столбец константы, если он не из одних единиц. В случайных эффектах на неполной панели константа тоже преобразована
+ * и у каждой страны своя, поэтому вычитать обычное среднее нельзя.
  */
-export function vif(x: Column[], fe: ArrayLike<number>[] = []): { name: string; v: number }[] {
+export function vif(x: Column[], fe: ArrayLike<number>[] = [], level?: Vec): { name: string; v: number }[] {
   if (x.length < 2) return [];
   const n = x[0].v.length;
-  const w = within(x, fe.length ? fe.map((id) => groups(id)) : [groups(new Int32Array(n))]);
+  const w = level ? within(x.map((c) => ({ name: c.name, v: without(c.v, level) })), []) : within(x, fe.length ? fe.map((id) => groups(id)) : [groups(new Int32Array(n))]);
   return w.keep.map((q, a) => ({ name: x[q].name, v: squares(w.X[a]) * w.inv[a][a] }));
 }
 

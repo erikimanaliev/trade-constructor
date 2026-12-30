@@ -1,6 +1,6 @@
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { scaleLinear, scaleLog } from 'd3-scale';
-import { fmt, period } from '@/engine/format';
+import { fmt, period, sci } from '@/engine/format';
 import type { Axis } from '@/engine/data/grid';
 import type { Unit } from '@/engine/unit';
 import { textWidth } from '../hooks';
@@ -28,11 +28,16 @@ export interface Point {
   period: string;
 }
 
-export const digits = (step: number) => (step >= 1 ? 0 : Math.min(6, Math.ceil(-Math.log10(step) - 1e-9)));
+export const digits = (step: number) => (step >= 1 ? 0 : Math.ceil(-Math.log10(step) - 1e-9));
 
 /** На логарифмической оси у каждого деления своё число знаков: 0,1; 10; 1 000 */
 const OWN = -1;
-export const tickText = (t: number, d: number) => (d === OWN ? fmt(t, digits(t)) : fmt(t, d, true));
+export const tickText = (t: number, d: number) => {
+  const n = d === OWN ? digits(t) : d;
+  // Шаг меньше миллионной доли: нули после запятой ничего не говорят, пишем со степенью
+  if (n > 6 && t) return sci(t, n + Math.floor(Math.log10(Math.abs(t)) + 1e-9) + 1);
+  return n > 6 ? '0' : fmt(t, n, d !== OWN);
+};
 
 /** Деления оси: круглые числа, не больше n. */
 export function ticksOf(lo: number, hi: number, n: number, log = false): { domain: [number, number]; ticks: number[]; digits: number } {

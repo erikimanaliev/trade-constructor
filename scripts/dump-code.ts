@@ -6,11 +6,13 @@
  *   python pipeline/crosscheck/run_code.py out/
  *   Rscript pipeline/crosscheck/run_code.R out/
  */
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { runRecipe } from '../src/engine/run';
 import { modelCsv } from '../src/engine/model';
 import { diskStore } from './node-store';
 import { PRESETS } from '../src/presets';
+const read = (name: string): Record<string, any[]> => JSON.parse(readFileSync(new URL(`../tests/fixtures/${name}.json`, import.meta.url), 'utf8'));
+const [AUDIT, MODELS] = [read('audit3-code'), read('audit3-models')];
 const store = diskStore();
 const P = (cols: any[], more: any = {}) => ({ data: 'panel', sample: { years: [2000, 2023], minPop: 1 }, cols, ...more });
 const y = { v: 'NY.GDP.PCAP.KD.ZG' }, X = [{ v: 'NE.TRD.GNFS.ZS' }, { v: 'NE.GDI.FTOT.ZS' }];
@@ -39,6 +41,12 @@ M.gmmsys = { ...M.gmmdif, cols: M.gmmdif.cols.map((k: any) => ({ ...k, gmm: { ..
 M.retwo = P([c({ method: 're', cluster: ['c', 't'] })]);
 M.panfx = P([c({ method: 'iv', endogenous: ['NE.TRD.GNFS.ZS'], instruments: [{ v: 'NE.EXP.GNFS.ZS' }] }), c({ method: 'iv', endogenous: ['NE.TRD.GNFS.ZS'], instruments: [{ v: 'NE.EXP.GNFS.ZS' }], fe: ['c', 't'] }), c({ fe: ['t'], cluster: ['c', 't'] })]);
 M.gone = G([g({ y: { v: 'v' }, method: 'ppml' }), g({ fe: ['t'], cluster: ['i', 'j'] }), g({ fe: ['t'], se: 'classic' })]);
+// Третий аудит: заменяется только выбранная переменная, её лаг остаётся внешним (TC-429); нули, которые отделил общий язык (TC-437)
+M.ivlag = { data: 'series', sample: { years: [2015, 2020] }, cols: [[2, 3], [2]].map((lags) => ({ method: 'iv', y: { v: 'fx.USD', ln: true, d: true }, x: [{ v: 'brent' }, { v: 'brent', lag: 1 }], fe: [], se: 'hc1', endogenous: ['brent'], instruments: lags.map((lag) => ({ v: 'brent', lag })) })) };
+M.apart = { data: 'pairs', sample: { years: [2024, 2024], from: ['BHS', 'BRB', 'TLS', 'GMB', 'FJI', 'SLB'], to: ['ZWE', 'LCA', 'BDI', 'KNA'], goods: ['chem'] }, cols: [{ method: 'ppml', y: { v: 'v' }, x: [{ v: 'dist', ln: true }, { v: 'lang' }, { v: 'relig' }], fe: ['i'], se: 'hc1' }] };
+// Остальные модели третьего аудита, у которых код считал не то же, что сайт: по одному случаю на причину
+for (const [id, list] of Object.entries(AUDIT)) list.forEach((m, k) => (M[`${id.toLowerCase()}-${k + 1}`] = m));
+M['tc-484-1'] = MODELS['TC-484'][0];
 const only = process.argv[3] && new RegExp(process.argv[3]);
 for (const [n, m] of Object.entries(M)) {
   if (only && !only.test(n)) continue;

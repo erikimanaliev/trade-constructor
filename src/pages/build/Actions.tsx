@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { FileKind } from '@/export';
 import type { Outcome } from '@/engine/outcome';
-import type { Recipe } from '@/engine/recipe';
+import { asShown, type Recipe } from '@/engine/recipe';
 import { useMedia, PHONE } from '@/ui/hooks';
 import { Icon, type IconName } from '@/ui/icons';
 import { Panel } from '@/ui/Panel';
@@ -43,7 +43,7 @@ export function Actions({ recipe, live, undo, redo, canUndo, canRedo }: { recipe
         </button>
       </div>
       <Share recipe={recipe} title={out?.title} />
-      <Save recipe={live.of ? { ...live.of, view: recipe.view } : recipe} out={out} busy={live.busy} />
+      <Save recipe={live.of ? asShown(live.of, recipe) : recipe} out={out} busy={live.busy} />
     </div>
   );
 }

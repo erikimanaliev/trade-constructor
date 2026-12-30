@@ -24,7 +24,8 @@ const SETS: { id: SourceId; parts: { key: string; name?: string }[]; when: strin
   { id: 'brent', parts: [{ key: 'brent' }], when: 'Средняя цена за месяц появляется в начале следующего. Проверяем 10 и 17 числа.' },
 ];
 
-const span = (s: SourceInfo) => [...new Set(s.period.map((p) => period(p)))].join('–');
+const range = (p: [string, string]) => [...new Set(p.map((x) => period(x)))].join('–');
+const span = (s: SourceInfo) => (s.years ? `по годам ${range(s.years)}, по месяцам ${range(s.period)}` : range(s.period));
 
 export function Sources() {
   const sources = useSources();

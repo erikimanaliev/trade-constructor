@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { SERIES_BY_ID } from '@/engine/data/series';
 import { capital, count, fmt } from '@/engine/format';
 import { settle, withYears } from '@/engine/long';
+import { named } from '@/engine/model/design';
 import { DEPTH, pastOf } from '@/engine/model/dynamic';
 import { FE_NAME, isPanel, METHOD, PANEL_FE, QR_FE, QR_SE, SE_NAME, tauOf, usualCluster, type PanelMethod } from '@/engine/model/estimate';
 import { HOLD } from '@/engine/model/forecast';
@@ -132,7 +133,7 @@ export function tidy(c: ModelColumn, data: DataKind): ModelColumn {
   } else {
     // Пока человек не выбрал сам: заменяем первую переменную, инструмент это её прошлое значение
     const free = out.x.filter((t) => replaceable(t, data));
-    const swap = free.find((t) => out.endogenous?.includes(termCode(data, t))) ?? free[0];
+    const swap = replaced(free, out, data)[0] ?? free[0];
     out.endogenous = swap ? [termCode(data, swap)] : [];
     const old = out.instruments?.filter((t) => ![out.y, ...out.x].some((o) => sameTerm(o, t)));
     out.instruments = old?.length ? old : swap ? [{ ...swap, lag: (swap.lag ?? 0) + 1 }] : [];
@@ -143,6 +144,9 @@ export function tidy(c: ModelColumn, data: DataKind): ModelColumn {
 /** Эффекты, которые подходят методу: постоянные отличия стран случайные эффекты и разности учитывают сами */
 const feFor = (c: ModelColumn, data: DataKind) =>
   c.method === 'gmm' ? FE[data].filter((f) => f.id === 't') : c.method === 'qr' ? FE[data].filter((f) => QR_FE[data].includes(f.id)) : isPanel(c.method) ? FE[data].filter((f) => PANEL_FE[c.method as PanelMethod].includes(f.id)) : FE[data];
+
+/** Переменные, которые заменяют инструменты: те же, что берёт расчёт */
+const replaced = (list: Term[], c: ModelColumn, data: DataKind) => named(list.map((t) => ({ name: termCode(data, t), t })), c.endogenous, data).map((x) => x.t);
 
 /** Эффекты месяцев, тренд и события инструментами не заменяют */
 const replaceable = (t: Term, data: DataKind) => !t.by && !variable(data, t.v).fixed && !['season', 'trend', 'event'].includes(t.v) && !oneMonth(t.v);
@@ -320,11 +324,11 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
         {col.method === 'iv' && (
           <div className="terms">
             <p className="terms-name">Инструменты</p>
-            <Setting label="Что заменяем" value={col.x.filter((t) => col.endogenous?.includes(termCode(data, t))).map((t) => termLabel(data, t, names)).join(', ') || 'Нечего заменить'} width={420}>
+            <Setting label="Что заменяем" value={replaced(col.x, col, data).map((t) => termLabel(data, t, names)).join(', ') || 'Нечего заменить'} width={420}>
               {(close) => (
                 <List
                   label="Переменная, которая сама зависит от результата"
-                  value={col.endogenous?.[0] ?? ''}
+                  value={replaced(col.x, col, data).map((t) => termCode(data, t))[0] ?? ''}
                   options={col.x.filter((t) => replaceable(t, data)).map((t) => ({ id: termCode(data, t), label: termLabel(data, t, names) }))}
                   onPick={(id) => (setCol({ endogenous: [id], instruments: undefined }), close())}
                 />
@@ -443,7 +447,7 @@ export function ModelSteps({ recipe, change, live, onView }: { recipe: ModelReci
         <Title recipe={recipe} change={change} />
       </ChartStep>
       <Trail out={live.error ? null : live.out} />
-      {!check && !twin && <p className="setup-more">Каждый столбец таблицы это отдельная модель на тех же данных. Меняйте в них по одному условию и смотрите, держится ли вывод.</p>}
+      {!check && !twin && <p className="setup-more">Каждый столбец таблицы это отдельная модель по тем же странам и годам. Меняйте в них по одному условию и смотрите, держится ли вывод. Если у переменных свои пропуски, наблюдения в столбцах будут разными.</p>}
     </>
   );
 }

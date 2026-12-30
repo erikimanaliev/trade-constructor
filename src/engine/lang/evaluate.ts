@@ -64,8 +64,9 @@ function compute(n: Node, env: Env, memo: Map<Node, Val>): Val {
       const test = '<>='.includes(n.op[0]);
       const f = APPLY[n.op];
       const [ka, kb] = align(n.op, a.unit, b.unit);
-      const constant = (x: Node) => (x.t === 'num' ? x.v : undefined);
-      return zip([a, b], test ? (x, y) => (Number.isNaN(x) || Number.isNaN(y) ? NaN : f(x * ka, y * kb)) : (x, y) => f(x * ka, y * kb), test ? NUM : combine(n.op, a.unit, b.unit, constant(n.b), constant(n.a)));
+      // 100 и 50+50 это одно и то же число, в том числе если оно посчитано в отдельном блоке
+      const constant = (v: Val) => (v.axis.kind === 'none' && v.dim === 'total' ? v.y[0] : undefined);
+      return zip([a, b], test ? (x, y) => (Number.isNaN(x) || Number.isNaN(y) ? NaN : f(x * ka, y * kb)) : (x, y) => f(x * ka, y * kb), test ? NUM : combine(n.op, a.unit, b.unit, constant(b), constant(a)));
     }
     case 'call':
       return findFunction(n.f)!.run(n.args.map((x): Arg => (x.t === 'str' ? x.v : evaluate(x, env, memo))));

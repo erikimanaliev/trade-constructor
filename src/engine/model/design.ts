@@ -1,7 +1,8 @@
 import type { FeKey, ModelColumn, Term } from '../recipe';
 import type { Column } from '../stats/api';
 import { reason, values, type Frame, type Lost } from './frame';
-import { sameTerm, termCode, termLabel } from './terms';
+import { oldCode, sameTerm, termCode, termLabel } from './terms';
+import type { DataKind } from './types';
 
 /** Что подаётся в оценку: столбцы чисел без пропусков и учёт того, что ушло. */
 export interface Design {
@@ -80,6 +81,23 @@ export function design(f: Frame, col: ModelColumn, names: Record<string, string>
 }
 
 export const codeOf = (f: Frame, t: Term): string => (isSeason(t) ? `m${t.v.slice(7)}` : termCode(f.kind, t));
+
+/**
+ * Какие из переменных названы в списке. Имя столбца означает ровно этот столбец. В старых ссылках стоит код самой переменной
+ * без преобразований: он означает её саму, а если в модели есть только её логарифм, лаг или квадрат, то их.
+ */
+export function named<T extends { name: string; t: Term }>(list: T[], ids: string[] = [], kind?: DataKind): T[] {
+  const found = new Set<T>();
+  for (const id of ids) {
+    const now = list.filter((x) => x.name === id);
+    // Раньше длинные имена сокращались иначе, и в старых ссылках стоят прежние
+    const exact = now.length || !kind ? now : list.filter((x) => oldCode(kind, x.t) === id);
+    const own = exact.length ? exact : list.filter((x) => x.t.v === id && !x.t.by);
+    const plain = own.filter((x) => !x.t.ln && !x.t.sq && !x.t.d && !x.t.lag);
+    for (const x of exact.length || !plain.length ? own : plain) found.add(x);
+  }
+  return list.filter((x) => found.has(x));
+}
 
 /** Номера групп для наблюдений, которые вошли в оценку. */
 export const groupIds = (f: Frame, d: Design, key: FeKey): Int32Array => {

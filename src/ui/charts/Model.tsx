@@ -4,6 +4,7 @@ import { fmt, period } from '@/engine/format';
 import type { FitColumn, ModelResult } from '@/engine/outcome';
 import { clip, textWidth, useFonts, useWidth } from '../hooks';
 import { ChartFrame, Legend, svgProps, anchorAt, ticksOf, tickText, tickWidth, Tip, YAxis } from './common';
+import { placeOf } from './place';
 import { AXIS, BAND, CAT, GRID, INK, INK2, INK3, PAPER } from './palette';
 
 const num = (v: number) => fmt(v, Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : Math.abs(v) >= 1 ? 2 : 3);
@@ -103,22 +104,24 @@ export function PathChart({ path, svg }: { path: Path; svg?: RefObject<SVGSVGEle
   const tk = ticksOf(Math.min(...all), Math.max(...all), 4);
   const left = tickWidth(tk.ticks, tk.digits);
   const y = scaleLinear().domain(tk.domain).range([h - 28, 12]);
-  const x = (i: number) => left + 6 + (i * (w - left - 20)) / Math.max(1, n - 1);
+  const { x, mark } = placeOf(path, left + 6, w - 14);
   const edge = path.x.map((_, i) => i).filter((i) => Number.isFinite(path.lo[i]) && Number.isFinite(path.hi[i]));
   const point = (i: number, v: number) => `${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
   const band = `M${[...edge.map((i) => point(i, path.hi[i])), ...edge.toReversed().map((i) => point(i, path.lo[i]))].join('L')}Z`;
   // Там, где чисел нет, линия прерывается
   const lineOf = (v: number[]) => v.map((a, i) => (Number.isFinite(a) ? `${i && Number.isFinite(v[i - 1]) ? 'L' : 'M'}${x(i).toFixed(1)} ${y(a).toFixed(1)}` : '')).join('');
   const every = Math.max(1, Math.ceil((n * 40) / Math.max(1, w - left)));
+  // При неровном шаге подписываем годы, пока соседние подписи не налезают друг на друга
+  const clear = path.x.reduce<number[]>((a, _, i) => (!a.length || x(i) - x(a[a.length - 1]) >= 40 ? [...a, i] : a), []);
   // У месяцев подписываем январи: год читается сразу и подписи не налезают друг на друга
   const januaries = path.x.flatMap((t, i) => (/^\d{4}-01$/.test(t) ? [i] : []));
   const skip = Math.max(1, Math.ceil((januaries.length * 40) / Math.max(1, w - left)));
-  const labels = januaries.length > 1 ? januaries.filter((_, k) => k % skip === 0).map((i) => [i, path.x[i].slice(0, 4)] as const) : path.x.flatMap((t, i) => (i % every ? [] : [[i, period(t)] as const]));
+  const labels = januaries.length > 1 ? januaries.filter((_, k) => k % skip === 0).map((i) => [i, path.x[i].slice(0, 4)] as const) : path.at ? clear.map((i) => [i, period(path.x[i])] as const) : path.x.flatMap((t, i) => (i % every ? [] : [[i, period(t)] as const]));
   const at = (e: PointerEvent<SVGRectElement>) => {
     const b = e.currentTarget.ownerSVGElement!.getBoundingClientRect();
-    setHover(Math.max(0, Math.min(n - 1, Math.round(((e.clientX - b.left - left - 6) / Math.max(1, w - left - 20)) * (n - 1)))));
+    const px = e.clientX - b.left;
+    setHover(path.x.reduce((best, _, i) => (Math.abs(x(i) - px) < Math.abs(x(best) - px) ? i : best), 0));
   };
-  const m = path.mark ? path.x.indexOf(path.mark) : -1;
   return (
     <ChartFrame title={path.title} say={hover === null ? '' : `${period(path.x[hover])}: ${num([path.y, ...also.map((a) => a.y)].map((v) => v[hover]).find(Number.isFinite) ?? NaN)}`} onStep={(d) => setHover((v) => Math.max(0, Math.min(n - 1, (v ?? -1) + d)))} onLeave={() => setHover(null)}>
       <h4 className="chart-sub">{path.title}</h4>
@@ -128,7 +131,7 @@ export function PathChart({ path, svg }: { path: Path; svg?: RefObject<SVGSVGEle
           <svg ref={svg} {...svgProps(w, h)}>
             <YAxis ticks={tk.ticks} y={(v) => y(v)} x0={left} x1={w} d={tk.digits} base={far ? tk.domain[0] : 0} />
             <path d={band} fill={CAT[0]} fillOpacity={0.14} />
-            {m >= 0 && <line x1={x(m)} x2={x(m)} y1={6} y2={h - 28} stroke={INK3} strokeWidth={1.5} strokeDasharray="6 4" />}
+            {mark !== null && <line x1={mark} x2={mark} y1={6} y2={h - 28} stroke={INK3} strokeWidth={1.5} strokeDasharray="6 4" />}
             {also.map((a, k) => <path key={a.label} d={lineOf(a.y)} fill="none" stroke={CAT[k + 1]} strokeWidth={2} strokeDasharray="7 5" strokeLinejoin="round" />)}
             <path d={lineOf(path.y)} fill="none" stroke={CAT[0]} strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" />
             {n <= 16 && path.y.map((v, i) => Number.isFinite(v) && <circle key={i} cx={x(i)} cy={y(v)} r={4} fill={CAT[0]} stroke={PAPER} strokeWidth={1.5} />)}

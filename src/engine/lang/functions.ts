@@ -1,5 +1,5 @@
 import { alive, width, type Val } from '../data/grid';
-import { bare, combine, comparable, MIXED, NUM, type Unit } from '../unit';
+import { align, bare, combine, comparable, gapOf, level, MIXED, NUM, SHARE_GAP, type Unit } from '../unit';
 import { FormulaError } from './error';
 import { along, branch, collapse, joinAxis, map, NO_ITEMS_HINT, overTime, present, single, zip } from './ops';
 
@@ -72,13 +72,15 @@ const between = (v: Val, a: Arg | undefined, b: Arg | undefined, f: string, seve
 
 const sum = (x: number[]) => x.reduce((s, v) => s + v, 0);
 const mean = (x: number[]) => sum(x) / x.length;
-/** Все числа одинаковы с точностью до ошибки вычислений: разброса нет, а среднее могло сдвинуться на последний знак */
-const flat = (x: number[]) => Math.max(...x) - Math.min(...x) <= 1e-12 * Math.max(...x.map(Math.abs));
-const std = (x: number[]) => {
-  if (x.length > 1 && flat(x)) return 0;
-  const m = mean(x);
-  return Math.sqrt(sum(x.map((v) => (v - m) ** 2)) / (x.length - 1));
+/** Все числа одинаковы с точностью до нескольких последних двоичных знаков: разброса нет, а среднее могло сдвинуться */
+const flat = (x: number[]) => Math.max(...x) - Math.min(...x) <= 64 * Number.EPSILON * Math.max(...x.map(Math.abs));
+/** Отклонения от среднего. Сначала вычитается первое число: у больших чисел с малым разбросом само среднее уже неточное */
+const centred = (x: number[]) => {
+  const y = x.map((v) => v - x[0]);
+  const m = mean(y);
+  return y.map((v) => v - m);
 };
+const std = (x: number[]) => (x.length > 1 && flat(x) ? 0 : Math.sqrt(sum(centred(x).map((v) => v ** 2)) / (x.length - 1)));
 const median = (x: number[]) => {
   const s = [...x].sort((a, b) => a - b);
   const h = s.length >> 1;
@@ -104,9 +106,15 @@ const shares = (f: (s: number[], n: number) => number) => (col: number[]) => {
 export const herfindahl = (s: number[]) => sum(s.map((v) => v * v));
 export const entropy = (s: number[]) => -sum(s.map((v) => (v > 0 ? v * Math.log(v) : 0)));
 
+/** Доли рядом с процентами переводятся в проценты, как в сложении: СУММА(РОСТ(A); 5%) это РОСТ(A) + 5% */
+const leveled = (v: Val[]): Val[] => {
+  const k = level(...v.map((x) => x.unit));
+  return v.map((x, i) => (k[i] === 1 ? x : map(x, (y) => y * k[i], { k: 'percent' })));
+};
+
 /** Один аргумент сворачивает строки, несколько аргументов сравниваются поэлементно, как в Excel. */
 const pooled = (f: string, how: (x: number[]) => number, fold: typeof tally = known) => (a: Arg[]) => {
-  const v = a.map((x) => table(x, f));
+  const v = leveled(a.map((x) => table(x, f)));
   // Доллары с людьми не складывают: у такой суммы нет ни той, ни другой единицы
   const unit = v.map((x) => x.unit).reduce((p, q) => combine('+', p, q));
   return v.length > 1 ? zip(v, (...x) => (x.some(Number.isNaN) ? NaN : how(x)), unit) : v[0].dim === 'total' ? v[0] : collapse(v[0], fold(how), unit, fold === tally);
@@ -174,14 +182,26 @@ export function priceLinks(v: Val, q: Val, kind: 'L' | 'P' | 'F', cut: number): 
   });
 }
 
+/** Индекс равен 100 в первом периоде, только если там есть хоть одна поставка с известной ценой */
+export const startOf = (v: Val, q: Val): number => {
+  const w = width(priced(v, q));
+  const Q = zip([v, q], (_, b) => b, q.unit);
+  return priced(v, q).y.some((x, k) => k % w === 0 && x > 0 && Q.y[k] > 0) ? 100 : NaN;
+};
+
+/** Цена это стоимость, делённая на вес. Если блоки перепутаны или вместо веса стоит стоимость, индекс вышел бы правдоподобным, но бессмысленным */
+function valueAndWeight(a: Arg[], name: string): [Val, Val] {
+  const [v, q] = [rows(a[0], name), rows(a[1], name)];
+  const odd = (u: Unit, need: Unit['k']) => u.k !== need && !(u.k === 'num' && !u.mixed);
+  if (odd(v.unit, 'money') || odd(q.unit, 'tons')) return fail(`${name}: первым идёт блок со стоимостью в деньгах, вторым блок с весом в тоннах`);
+  return [v, q];
+}
+
 const priceIndex = (name: string, kind: 'L' | 'P' | 'F') => (a: Arg[]): Val => {
-  const v = rows(a[0], name);
-  const q = rows(a[1], name);
+  const [v, q] = valueAndWeight(a, name);
   const links = priceLinks(v, q, kind, cutoff(a[2], name));
-  const own = priced(v, q);
-  // Если за первый период нет ни одной поставки, приравнивать к 100 нечего
-  let level = own.items.some((_, i) => own.y[i * width(own)] > 0) ? 100 : NaN;
-  return single(own.axis, Float64Array.from(links, (l, t) => (t ? (level *= l.link) : level)), { k: 'index' });
+  let level = startOf(v, q);
+  return single(priced(v, q).axis, Float64Array.from(links, (l, t) => (t ? (level *= l.link) : level)), { k: 'index' });
 };
 
 const agg = (name: string, f: ReturnType<typeof tally>, unit?: Unit, all = true) => (a: Arg[]) => {
@@ -224,7 +244,9 @@ export const FUNCTIONS: Fn[] = [
     const v = table(a[0], 'ДОЛЯ');
     const of = a[1] === undefined ? null : table(a[1], 'ДОЛЯ');
     if (of && !comparable(v.unit, of.unit)) return fail('ДОЛЯ: у двух блоков разные единицы, поэтому один не может быть долей другого. Чтобы просто поделить, напишите A / B');
-    return zip([v, a[1] === undefined ? collapse(rows(v, 'ДОЛЯ'), tally(sum), v.unit, true) : of!], (x, y) => (y === 0 ? NaN : x / y), of && of.dim !== 'total' && v.dim !== 'total' ? { k: 'share', apart: true } : { k: 'share' });
+    // 31 % ВВП и 0,57 ВВП записаны в разном масштабе
+    const [ka, kb] = of ? align('/', v.unit, of.unit) : [1, 1];
+    return zip([v, a[1] === undefined ? collapse(rows(v, 'ДОЛЯ'), tally(sum), v.unit, true) : of!], (x, y) => (y === 0 ? NaN : (x * ka) / (y * kb)), of && of.dim !== 'total' ? { k: 'share', apart: true } : { k: 'share' });
   } },
   { name: 'СРЕДНЕЕ', alias: ['AVERAGE', 'СРЗНАЧ', 'MEAN'], group: 'rows', sign: 'СРЕДНЕЕ(A)', what: 'Среднее по строкам, где в этом году есть торговля. Для нескольких блоков среднее между ними.', min: 1, max: 9, run: pooled('СРЕДНЕЕ', mean) },
   { name: 'МЕДИАНА', alias: ['MEDIAN'], group: 'rows', sign: 'МЕДИАНА(A)', what: 'Середина ряда: половина строк больше, половина меньше. Строки без торговли в этом году не считаются.', min: 1, max: 9, run: pooled('МЕДИАНА', median) },
@@ -261,7 +283,7 @@ export const FUNCTIONS: Fn[] = [
   } },
   { name: 'РАЗНОСТЬ', alias: ['DIFF', 'D'], group: 'time', sign: 'РАЗНОСТЬ(A; [1])', what: 'На сколько изменилось за период, в тех же единицах.', min: 1, max: 2, run: (a) => {
     const v = table(a[0], 'РАЗНОСТЬ');
-    return change(v, whole(a[1], 1, 'РАЗНОСТЬ'), (x, was) => x - was, v.unit.k === 'percent' ? { k: 'pp' } : v.unit);
+    return change(v, whole(a[1], 1, 'РАЗНОСТЬ'), (x, was) => x - was, v.unit.k === 'percent' ? { k: 'pp' } : v.unit.k === 'share' && !gapOf(v.unit) ? SHARE_GAP : v.unit);
   } },
   { name: 'РОСТ', alias: ['GROWTH', 'ТЕМП'], group: 'time', sign: 'РОСТ(A; [1])', what: 'Прирост в процентах к прошлому году. Для месяцев по умолчанию к тому же месяцу прошлого года.', min: 1, max: 2, run: (a) => {
     const v = table(a[0], 'РОСТ');
@@ -322,8 +344,8 @@ export const FUNCTIONS: Fn[] = [
       const q = present(i < 0 ? Y.rest : Y.y.subarray(i * w, (i + 1) * w));
       if (p.length < 3) return NaN;
       if (flat(p) || flat(q)) return NaN;
-      const [mp, mq] = [mean(p), mean(q)];
-      return sum(p.map((v, n) => (v - mp) * (q[n] - mq))) / Math.sqrt(sum(p.map((v) => (v - mp) ** 2)) * sum(q.map((v) => (v - mq) ** 2)));
+      const [dp, dq] = [centred(p), centred(q)];
+      return sum(dp.map((v, n) => v * dq[n])) / Math.sqrt(sum(dp.map((v) => v ** 2)) * sum(dq.map((v) => v ** 2)));
     }, NUM);
   } },
   { name: 'ПОГОДАМ', alias: ['TO_YEARS'], group: 'time', sign: 'ПОГОДАМ(A; "сумма")', what: 'Сворачивает месяцы в годы: "сумма" для торговли, "среднее" для курса. Неполные годы остаются пустыми.', min: 1, max: 2, run: (a) => {
@@ -366,8 +388,7 @@ export const FUNCTIONS: Fn[] = [
     return along(level, (r, t) => (r[t] / r[0]) * 100);
   } },
   { name: 'СОПОСТ', alias: ['COVERAGE'], group: 'price', sign: 'СОПОСТ(V; Q; [5])', what: 'Какая часть стоимости попала в индекс цен: товары с известным весом в обоих периодах.', min: 2, max: 3, run: (a) => {
-    const v = rows(a[0], 'СОПОСТ');
-    const q = rows(a[1], 'СОПОСТ');
+    const [v, q] = valueAndWeight(a, 'СОПОСТ');
     const links = priceLinks(v, q, 'F', cutoff(a[2], 'СОПОСТ'));
     return single(priced(v, q).axis, Float64Array.from(links, (l) => l.covered), { k: 'share' });
   } },
@@ -381,13 +402,14 @@ export const FUNCTIONS: Fn[] = [
   } },
   { name: 'МОДУЛЬ', alias: ['ABS'], group: 'math', sign: 'МОДУЛЬ(A)', what: 'Число без знака минус.', min: 1, max: 1, run: math('МОДУЛЬ', Math.abs, 'same') },
   { name: 'ЕСЛИ', alias: ['IF'], group: 'math', sign: 'ЕСЛИ(A > 100; A; 0)', what: 'Если условие верно, берёт второе значение, иначе третье.', min: 3, max: 3, run: (a) => {
-    const [c, x, y] = a.map((v) => table(v, 'ЕСЛИ'));
+    const [c, ...both] = a.map((v) => table(v, 'ЕСЛИ'));
+    const [x, y] = leveled(both);
     // Годы задаёт условие. Если оно от года не зависит, годятся все годы обеих ветвей
     const axis = c.axis.kind === 'none' ? joinAxis(x.axis, y.axis, true) : (joinAxis(joinAxis(c.axis, x.axis), y.axis), c.axis);
     return branch([c, x, y], axis, ([p]) => (Number.isNaN(p) ? -1 : p ? 1 : 2), combine('+', x.unit, y.unit));
   } },
   { name: 'ЕСЛИПУСТО', alias: ['IFNA', 'IFERROR'], group: 'math', sign: 'ЕСЛИПУСТО(A; 0)', what: 'Подставляет второе значение там, где данных нет.', min: 2, max: 2, run: (a) => {
-    const [x, y] = a.map((v) => table(v, 'ЕСЛИПУСТО'));
+    const [x, y] = leveled(a.map((v) => table(v, 'ЕСЛИПУСТО')));
     return branch([x, y], joinAxis(x.axis, y.axis, true), ([p]) => (Number.isNaN(p) ? 1 : 0), combine('+', x.unit, y.unit));
   } },
   { name: 'ОКРУГЛ', alias: ['ROUND'], group: 'math', sign: 'ОКРУГЛ(A; 1)', what: 'Округляет до стольких знаков после запятой.', min: 1, max: 2, run: (a) => {

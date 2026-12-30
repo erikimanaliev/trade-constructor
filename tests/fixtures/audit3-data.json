@@ -1,0 +1,59 @@
+{
+ "TC-379": [
+  {"v":1,"view":{"chart":"line"},"mode":"indicator","id":"macro","p":{"countries":["VEN"],"years":[2005,2016],"variant":"GB.XPD.RSDV.GD.ZS"}}
+ ],
+ "TC-380": [
+  {"v":1,"view":{"chart":"line"},"mode":"indicator","id":"macro","p":{"countries":["VEN"],"years":[2009,2012],"variant":"NE.TRD.GNFS.ZS"}}
+ ],
+ "TC-420": [
+  {"v":1,"view":{"chart":"line"},"mode":"indicator","id":"tariff","p":{"countries":["CAN"],"years":[2020,2022],"variant":"applied-w"}}
+ ],
+ "TC-433": [
+  {"v":1,"view":{"chart":"line"},"mode":"indicator","id":"macro","p":{"countries":["ZWE"],"years":[2024,2025],"variant":"PA.NUS.FCRF"}}
+ ],
+ "TC-478": [
+  {"v":1,"view":{},"mode":"indicator","id":"openness","p":{"countries":["CHE"],"years":[2022,2024],"flow":"turnover"}},
+  {"v":1,"view":{},"mode":"indicator","id":"openness","p":{"countries":["FRA"],"years":[2024,2024],"flow":"turnover"}},
+  {"v":1,"view":{},"mode":"indicator","id":"openness","p":{"countries":["USA"],"years":[2024,2024],"flow":"turnover"}}
+ ],
+ "TC-485": [
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["CYP","MLT","GRC"],"years":[2020,2024],"blocks":[{"id":"A","kind":"macro","who":"this","code":"NY.GDP.MKTP.CD"},{"id":"B","kind":"macro","who":"this","code":"SP.POP.TOTL"},{"id":"C","kind":"macro","who":"this","code":"NY.GDP.PCAP.CD"}],"expr":"A*1000/B"}},
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["CYP","MLT","GRC"],"years":[2020,2024],"blocks":[{"id":"A","kind":"macro","who":"this","code":"NY.GDP.MKTP.CD"},{"id":"B","kind":"macro","who":"this","code":"SP.POP.TOTL"},{"id":"C","kind":"macro","who":"this","code":"NY.GDP.PCAP.CD"}],"expr":"C"}},
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["RUS","UKR","SDN","TZA","MAR","DEU"],"years":[1990,2025],"blocks":[{"id":"A","kind":"macro","who":"this","code":"NY.GDP.MKTP.CD"},{"id":"B","kind":"macro","who":"this","code":"SP.POP.TOTL"},{"id":"C","kind":"macro","who":"this","code":"NY.GDP.PCAP.CD"}],"expr":"A*1000/B"}},
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["SDN","UKR","TZA","CYP","RUS","DEU"],"years":[1990,2025],"blocks":[{"id":"A","kind":"macro","who":"this","code":"NY.GDP.MKTP.KD.ZG"},{"id":"B","kind":"macro","who":"this","code":"SP.POP.TOTL"},{"id":"C","kind":"macro","who":"this","code":"NY.GDP.PCAP.KD.ZG"}],"expr":"((100+A)*ЛАГ(B)/B-100)"}},
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["SDN","UKR","TZA","CYP","RUS","DEU"],"years":[1990,2025],"blocks":[{"id":"A","kind":"macro","who":"this","code":"NY.GDP.MKTP.KD.ZG"},{"id":"B","kind":"macro","who":"this","code":"SP.POP.TOTL"},{"id":"C","kind":"macro","who":"this","code":"NY.GDP.PCAP.KD.ZG"}],"expr":"C"}}
+ ],
+ "TC-486": [
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["NPL","IND","BGD"],"years":[2005,2012],"blocks":[{"id":"A","kind":"macro","who":"this","code":"TM.TAX.MRCH.WM.AR.ZS"},{"id":"B","kind":"macro","who":"this","code":"TM.TAX.MRCH.WM.FN.ZS"},{"id":"C","kind":"macro","who":"this","code":"TM.TAX.MRCH.SM.AR.ZS"},{"id":"D","kind":"macro","who":"this","code":"TM.TAX.MRCH.SM.FN.ZS"}],"expr":"A"}},
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["NPL","IND","BGD"],"years":[2005,2012],"blocks":[{"id":"A","kind":"macro","who":"this","code":"TM.TAX.MRCH.WM.AR.ZS"},{"id":"B","kind":"macro","who":"this","code":"TM.TAX.MRCH.WM.FN.ZS"},{"id":"C","kind":"macro","who":"this","code":"TM.TAX.MRCH.SM.AR.ZS"},{"id":"D","kind":"macro","who":"this","code":"TM.TAX.MRCH.SM.FN.ZS"}],"expr":"B"}},
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["NPL","IND","BGD"],"years":[2005,2012],"blocks":[{"id":"A","kind":"macro","who":"this","code":"TM.TAX.MRCH.WM.AR.ZS"},{"id":"B","kind":"macro","who":"this","code":"TM.TAX.MRCH.WM.FN.ZS"},{"id":"C","kind":"macro","who":"this","code":"TM.TAX.MRCH.SM.AR.ZS"},{"id":"D","kind":"macro","who":"this","code":"TM.TAX.MRCH.SM.FN.ZS"}],"expr":"C"}},
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["NPL","IND","BGD"],"years":[2005,2012],"blocks":[{"id":"A","kind":"macro","who":"this","code":"TM.TAX.MRCH.WM.AR.ZS"},{"id":"B","kind":"macro","who":"this","code":"TM.TAX.MRCH.WM.FN.ZS"},{"id":"C","kind":"macro","who":"this","code":"TM.TAX.MRCH.SM.AR.ZS"},{"id":"D","kind":"macro","who":"this","code":"TM.TAX.MRCH.SM.FN.ZS"}],"expr":"D"}},
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["NPL","IND","BGD"],"years":[2005,2012],"blocks":[{"id":"A","kind":"macro","who":"this","code":"TM.TAX.MRCH.WM.AR.ZS"},{"id":"B","kind":"macro","who":"this","code":"TM.TAX.MRCH.WM.FN.ZS"},{"id":"C","kind":"macro","who":"this","code":"TM.TAX.MRCH.SM.AR.ZS"},{"id":"D","kind":"macro","who":"this","code":"TM.TAX.MRCH.SM.FN.ZS"}],"expr":"РАЗНОСТЬ(A)"}}
+ ],
+ "TC-487": [
+  {"v":1,"view":{},"mode":"indicator","id":"expy","p":{"countries":["SYR","JOR","LBN"],"years":[2024,2024]}},
+  {"v":1,"view":{},"mode":"indicator","id":"prody","p":{"countries":[],"products":["4304","0711","1509"],"years":[2024,2024]}},
+  {"v":1,"view":{},"mode":"indicator","id":"expy","p":{"countries":["SYR","JOR","LBN"],"years":[2022,2022]}},
+  {"v":1,"view":{},"mode":"indicator","id":"expy","p":{"countries":["SYR","JOR","LBN"],"years":[2023,2023]}},
+  {"v":1,"view":{},"mode":"indicator","id":"prody","p":{"countries":[],"products":["4304","0711","1509"],"years":[2023,2023]}}
+ ],
+ "TC-497": [
+  {"v":1,"view":{},"mode":"indicator","id":"services-share","p":{"countries":["u:eu"],"years":[2024,2024],"flow":"x"}},
+  {"v":1,"view":{},"mode":"indicator","id":"services","p":{"countries":["u:eu"],"years":[2024,2024],"flow":"x"}}
+ ],
+ "TC-507": [
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["TUV","NRU"],"years":[2018,2021],"blocks":[{"id":"A","kind":"macro","who":"this","code":"TX.VAL.MRCH.CD.WT"}],"expr":"A"}}
+ ],
+ "TC-512": [
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["SOM","ARM","HKG","KAZ","USA","QAT","RUS","ZAF","MAC","AFG","PSE","UKR"],"years":[2025,2025],"blocks":[{"id":"A","kind":"macro","who":"this","code":"SL.UEM.TOTL.ZS"}],"expr":"A"}}
+ ],
+ "TC-516": [
+  {"v":1,"view":{"chart":"line"},"mode":"formula","sheet":{"countries":["KGZ"],"years":[2021,2021],"blocks":[{"id":"A","kind":"reported","who":"this","flow":"x","partner":"world","products":[],"by":"total","freq":"year"}],"expr":"A"}},
+  {"v":1,"view":{"chart":"line"},"mode":"indicator","id":"fresh","p":{"countries":["KGZ"],"years":[2021,2021],"flow":"x","partner":"world","by":"total","variant":"sum","products":[]}},
+  {"v":1,"view":{"chart":"bar"},"mode":"formula","sheet":{"countries":["KGZ"],"years":[2021,2021],"blocks":[{"id":"A","kind":"reported","who":"this","flow":"x","partner":"world","products":[],"by":"total","freq":"year"},{"id":"B","kind":"reported","who":"this","flow":"x","partner":"world","products":[],"by":"total","freq":"month"}],"expr":"A-СУММА_ЗА(B;\"2021-01\";\"2021-12\")"}},
+  {"v":1,"view":{"chart":"bar"},"mode":"formula","sheet":{"countries":["KGZ"],"years":[2024,2024],"blocks":[{"id":"A","kind":"reported","who":"this","flow":"x","partner":"world","products":[],"by":"total","freq":"year"},{"id":"B","kind":"reported","who":"this","flow":"x","partner":"world","products":[],"by":"total","freq":"month"}],"expr":"A-СУММА_ЗА(B;\"2024-01\";\"2024-12\")"}}
+ ],
+ "TC-417": [
+  {"data":"panel","sample":{"years":[2015,2023],"countries":["ARM","KAZ","POL","FRA","DEU","NLD","AUT","BEL","USA","CAN","MEX","CHL","GBR","ESP","ITA","SWE","FIN","DNK","NOR","CHE","CZE","SVK","HUN","ROU","BGR","BRA","ARG","COL","PER","JPN","KOR","AUS","NZL","TUR","CHN","IND","PAK","IDN","THA","MYS"]},"cols":[{"y":{"v":"NE.TRD.GNFS.ZS"},"x":[{"v":"NY.GDP.PCAP.KD.ZG"},{"v":"NE.GDI.FTOT.ZS"}],"se":"cluster","fe":[],"method":"qr","tau":0.05,"cluster":["t"]}]}
+ ]
+}

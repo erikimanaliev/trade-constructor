@@ -73,7 +73,11 @@ class Words(unittest.TestCase):
         gap = lambda say, **x: words.silent({"key": "пропуск:eci", "id": "eci", "p": {}, "say": [say], **x})[0][2]
         self.assertIsNone(gap("Беларусь: данные неполные, неизвестна торговля с Россией за 2024 год."))
         self.assertIsNone(gap("Последние данные за 2021 год: 0,28."))
-        self.assertIsNone(gap("", error="Место этих стран узнать нельзя: не отчитались ни они сами, ни партнёры."))
+        corridor = lambda years, **p: words.silent({"key": "пропуск:corridor", "id": "corridor", "p": {"countries": ["BLR"], "dest": "RUS", "years": [2019, 2024], **p}, "error": f"Ни одна из двух сторон не сообщила: Беларусь: о вывозе в Россию за {years}. Это пропуск в данных, а не нулевая торговля. Возьмите другую страну или другой период."})[0][2]
+        self.assertIsNone(corridor("2022–2024"))
+        self.assertIsNotNone(corridor("2019–2024"))
+        self.assertIsNotNone(corridor("2023–2024"))
+        self.assertIsNotNone(gap("", error="Сравнивать не с чем: внутренняя ошибка"))
         self.assertIsNotNone(gap("Беларусь на 34-м месте (ECI 0,78)."))
         self.assertIsNotNone(gap("В 2024 году 3 %. С 2021 года снижение на 2 п. п."))
 

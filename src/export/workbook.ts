@@ -1,23 +1,23 @@
 import { refLink } from '@/engine/catalog/refs';
-import { width, type Dimension, type Item } from '@/engine/data/grid';
+import { alive, width, type Dimension, type Item } from '@/engine/data/grid';
 import { date as day, fmt, period, plural } from '@/engine/format';
 import { toPlain } from '@/engine/formula';
 import { normalizeId, print, refs, type Node } from '@/engine/lang';
 import { excelFormula, excelPriceSums, HOLE, type ExcelContext, type PriceSheet, type Sheets } from '@/engine/lang/excel';
-import { CUT, priced, priceSums } from '@/engine/lang/functions';
+import { CUT, priceSums, startOf } from '@/engine/lang/functions';
 import type { ColumnsResult, Outcome, TableResult } from '@/engine/outcome';
 import type { Recipe } from '@/engine/recipe';
 import type { CountryRun, SheetRun } from '@/engine/sheetrun';
 import { scaleOf, type Unit } from '@/engine/unit';
 import { wishOf } from '@/pages/build/wish';
 import { barsOf, choose, kindOf, restOf } from '@/ui/view';
-import { gost } from './bib';
+import { checked, gost } from './bib';
 import { CODE, EMPTY, HEAD, HEAD_R, HEAD_W, LEVEL, LINK, look, MONO, numberFormat, Pen, SUB, TEXT, TITLE, type Look } from './cells';
 import { DIM, unitText } from './describe';
 import { gapText, LEVEL_SAY, paperOf, type Paper } from './paper';
 import { citeModel, type ExportMeta } from './sources';
 import { REST, SERIES } from './theme';
-import { addr, column, quoteSheet, Sheet, sheetName, type Cell, type Chart, type Series } from './xlsx';
+import { addr, column, NA, quoteSheet, Sheet, sheetName, type Cell, type Chart, type Series } from './xlsx';
 
 /**
  * Книги Excel. Ответ стоит живыми формулами к листам с данными: человек меняет число и видит, что получится.
@@ -82,8 +82,13 @@ function dataSheets(run: SheetRun, paper: Paper, used: Set<string>, cap: number)
   const order = rowOrder(runs, ids, shared);
   const rowsOf = (id: string, k: number): Item[] => order(k, env[id].dim) ?? [{ id: 'total', label: '' }];
   const groups = (id: string) => (shared(id) ? [0] : runs.map((_, k) => k));
+  // Месяцы у стран кончаются в разное время, а шапка у листа одна: в ней все периоды, какие есть хотя бы у одной
+  const labelsOf = (id: string): string[] => {
+    const all = groups(id).map((k) => runs[k].env[id].axis.labels);
+    return all.every((l) => l.join() === all[0].join()) ? all[0] : [...new Set(all.flat())].sort();
+  };
 
-  const size = ids.reduce((s, id) => s + groups(id).reduce((x, k) => x + rowsOf(id, k).length, 0) * width(env[id]), 0);
+  const size = ids.reduce((s, id) => s + groups(id).reduce((x, k) => x + rowsOf(id, k).length, 0) * labelsOf(id).length, 0);
   if (size > cap) return null;
 
   // Сначала места всех таблиц, потом числа: формулы одних листов ссылаются на другие
@@ -92,26 +97,28 @@ function dataSheets(run: SheetRun, paper: Paper, used: Set<string>, cap: number)
   for (const id of ids) {
     const v = env[id];
     const total = v.dim === 'total';
+    const labels = labelsOf(id);
     const lead = total ? 2 : shared(id) ? 2 : 3;
-    const s = newSheet(`${run.calc[id] ? 'Формула' : 'Данные'} ${id}`, used, { widths: [...(lead === 3 ? [22] : []), total ? 30 : 44, 9, ...v.axis.labels.map(() => 12)], freeze: [TOP, lead], head: TOP });
+    const s = newSheet(`${run.calc[id] ? 'Формула' : 'Данные'} ${id}`, used, { widths: [...(lead === 3 ? [22] : []), total ? 30 : 44, 9, ...labels.map(() => 12)], freeze: [TOP, lead], head: TOP });
     sheets.set(id, s);
-    const col = new Map(v.axis.labels.map((l, t) => [l, column(lead + 1 + t)]));
+    const col = new Map(labels.map((l, t) => [l, column(lead + 1 + t)]));
     const summed = !total && (!run.calc[id] || v.unit.k === 'money' || v.unit.k === 'tons');
     let row = TOP + 1;
     for (const k of groups(id)) {
       const items = rowsOf(id, k);
       const has = new Set(runs[k].env[id].items.map((i) => i.id));
-      const place = { name: s.name, first: row, last: row + items.length - 1, row: new Map(items.flatMap((x, i) => (has.has(x.id) ? [[x.id, row + i] as const] : []))), col, ...(summed ? { sum: row + items.length + 1 } : {}) };
+      const place = { name: s.name, first: row, last: row + items.length - 1, row: new Map(items.flatMap((x, i) => (has.has(x.id) ? [[x.id, row + i] as const] : []))), blank: new Map(items.flatMap((x, i) => (has.has(x.id) ? [] : [[x.id, row + i] as const]))), col, ...(summed ? { sum: row + items.length + 1 } : {}) };
       for (const j of shared(id) ? runs.keys() : [k]) places[j][id] = place;
       row += total ? 1 : items.length + (summed ? 3 : 1);
     }
   }
-  const ctx = runs.map((r, k): ExcelContext => ({ sheets: places[k], env: r.env, memo: r.memo, prices: new Map(), calc: new Set(Object.keys(run.calc)) }));
+  const ctx = runs.map((r, k): ExcelContext => ({ sheets: places[k], env: r.env, memo: r.memo, prices: new Map(), calc: run.calc }));
   const prices = priceSheet(run, ctx, used);
 
   for (const id of ids) {
     const s = sheets.get(id)!;
     const v0 = env[id];
+    const labels = labelsOf(id);
     const calc = run.calc[id];
     const line = paper.blocks.find((b) => b.id === id)!;
     const total = v0.dim === 'total';
@@ -122,25 +129,30 @@ function dataSheets(run: SheetRun, paper: Paper, used: Set<string>, cap: number)
     s.set(1, 1, { v: `${s.name}: ${calc ? line.expr : line.text}`, s: TITLE });
     s.set(2, 1, { v: [calc && line.text !== `Промежуточная формула ${id}` ? line.text : '', `Единица: ${line.unit}`].filter(Boolean).join('. '), s: SUB });
     lead.forEach((x, i) => s.set(TOP, i + 1, { v: x, s: HEAD }));
-    heading(v0.axis.labels).forEach((x, t) => s.set(TOP, lead.length + 1 + t, { v: x, s: HEAD_R }));
+    heading(labels).forEach((x, t) => s.set(TOP, lead.length + 1 + t, { v: x, s: HEAD_R }));
 
     let plain = 0;
     let grey = false;
     for (const k of groups(id)) {
       const v = runs[k].env[id];
       const w = width(v);
+      /** Какой столбец блока стоит под этим периодом шапки, -1: у этой страны периода нет */
+      const under = labels.map((l) => (v.axis.kind === 'none' ? 0 : v.axis.labels.indexOf(l)));
       const at = new Map(v.items.map((x, i) => [x.id, i]));
       const place = places[k][id];
-      const put = writer(calc, ctx[k], style, v.items.length * w * groups(id).length);
+      const put = writer(calc, ctx[k], style, v.items.length * labels.length * groups(id).length);
       rowsOf(id, k).forEach((x, i) => {
         const row = place.first + i;
         const name = total ? { label: own || runs[0].id ? runs[k].label : line.text, id: own || runs[0].id ? runs[k].id : 'total' } : x;
         [...(own && !total ? [runs[k].label] : []), name.label].forEach((t, c) => s.set(row, c + 1, { v: t }));
         s.set(row, lead.length, { v: codeText(name.id), s: CODE });
         const r = at.get(x.id);
-        for (let t = 0; t < w; t++) {
+        under.forEach((t, to) => {
+          const c = lead.length + 1 + to;
+          if (t < 0) return void s.set(row, c, { v: null, s: EMPTY });
           const y = r === undefined ? v.rest[t] : v.y[r * w + t];
-          const c = lead.length + 1 + t;
+          // Сальдо без торговли: клетка пустая, чтобы не спутать его с настоящим нулём
+          if (!calc && v.on && r !== undefined && !alive(v, r * w + t)) return;
           if (Number.isNaN(y)) {
             s.set(row, c, r === undefined ? { v: null, s: EMPTY } : calc ? { ...put(x.id, t, y), v: HOLE } : { v: HOLE, s: EMPTY });
             grey = true;
@@ -149,21 +161,21 @@ function dataSheets(run: SheetRun, paper: Paper, used: Set<string>, cap: number)
             if (calc && !cell.f) plain++;
             s.set(row, c, cell);
           }
-        }
+        });
       });
       if (place.sum) {
         const label = lead.length === 3 ? 2 : 1;
         if (label === 2) s.set(place.sum, 1, { v: runs[k].label, s: style.liveSum });
         s.set(place.sum, label, { v: 'Сумма', s: style.liveSum });
-        for (let t = 0; t < w; t++) {
-          const c = lead.length + 1 + t;
+        under.forEach((t, to) => {
+          const c = lead.length + 1 + to;
           let y = NaN;
-          for (let r = 0; r < v.items.length; r++) if (!Number.isNaN(v.y[r * w + t])) y = (Number.isNaN(y) ? 0 : y) + v.y[r * w + t];
-          s.set(place.sum, c, Number.isNaN(y) ? { v: null, s: EMPTY } : { v: y, f: `SUM(${addr(place.first, c)}:${addr(place.last, c)})`, s: style.liveSum });
-        }
+          for (let r = 0; t >= 0 && r < v.items.length; r++) if (!Number.isNaN(v.y[r * w + t])) y = (Number.isNaN(y) ? 0 : y) + v.y[r * w + t];
+          s.set(place.sum!, c, Number.isNaN(y) ? { v: null, s: EMPTY } : { v: y, f: `SUM(${addr(place.first, c)}:${addr(place.last, c)})`, s: style.liveSum });
+        });
       }
     }
-    const last = lead.length + width(v0);
+    const last = lead.length + labels.length;
     Object.assign(s.opt, { filter: `A${TOP}:${addr(s.rows.length, last)}`, texts: textCells(lead.length, last, TOP, s.rows.length) });
     const hints = [
       calc ? (plain ? `${n(plain, 'клетка записана готовым числом', 'клетки записаны готовыми числами', 'клеток записаны готовыми числами')} (синие): в Excel нет подходящей функции или пересчёт занял бы слишком много времени.` : 'Числа считаются формулами по листам с данными.') : 'Синие числа это исходные данные: их можно менять, ответ пересчитается.',
@@ -284,9 +296,7 @@ function priceBlock(pen: Pen, r: CountryRun, ctx: ExcelContext, x: Node, a: stri
     ['Доля сопоставимых товаров', 'в стоимости периода', []],
   ];
   const known = priceSums(v, q, cut);
-  // Если за первый период нет ни одной поставки с ценой, приравнивать к 100 нечего
-  const own = priced(v, q);
-  let index = own.items.some((_, i) => own.y[i * width(own)] > 0) ? 100 : NaN;
+  let index = startOf(v, q);
   labels.forEach((l, t) => {
     const c = column(3 + t);
     // «н/д» в столбце сломало бы перемножение: тогда текст в формуле заменяется нулём, а она становится формулой массива
@@ -294,7 +304,10 @@ function priceBlock(pen: Pen, r: CountryRun, ctx: ExcelContext, x: Node, a: stri
     const money = (y: number, f: string): Cell => ({ v: y, f, ...(holes ? { array: true } : {}), s: big });
     const cell = (y: number, f: string, s: Cell['s']): Cell => ({ v: Number.isFinite(y) ? y : HOLE, f: `IFERROR(${f},"${HOLE}")`, s });
     if (!t) {
-      rows.forEach(([name, , list]) => list.push(name.startsWith('Индекс,') ? { v: Number.isNaN(index) ? HOLE : index, s: look('#,##0.0').live } : { v: null }));
+      // Сто процентов стоят, только если в первом периоде есть хоть один товар с ценой: сотрут его, индексу начинаться не с чего
+      const has = (p: typeof pv) => `IF(ISNUMBER(${range(p, l)}),${range(p, l)},0)`;
+      const base: Cell = { v: Number.isNaN(index) ? HOLE : index, f: `IF(SUM((${has(pv)}>0)*(${has(pq)}>0))>0,100,"${HOLE}")`, array: true, s: look('#,##0.0').live };
+      rows.forEach(([name, , list]) => list.push(name.startsWith('Индекс,') ? base : { v: null }));
       return;
     }
     const y = known[t];
@@ -398,16 +411,27 @@ function tableChart(o: Outcome, t: TableResult, recipe: Recipe, used: Set<string
   pen.line({ v: DIM[t.dim], s: HEAD }, ...periods.map((c) => ({ v: heading([t.axis.labels[c]])[0], s: HEAD_R })));
   const from = (i: number, c: number) => `${quoteSheet(a.sheet.name)}!${addr(a.row + i, a.col + c)}`;
   const over = scale.div === 1 ? '' : `/${scale.div}`;
+  // Точки нет сейчас, но после правки данных она появится: #Н/Д на графике остаётся разрывом. На карте такая ошибка сломала бы раскраску
+  const gap = (known: string, f: string): Cell => (kind === 'heat' ? { v: null, s: EMPTY } : { v: NA, f: `IF(${known},${f},NA())`, s: { ...style.live, ...EMPTY } });
   for (const i of chosen.rows)
-    pen.line({ v: t.rows[i].label }, ...periods.map((c): Cell => (Number.isNaN(t.y[i * w + c]) || (log && !(t.y[i * w + c] > 0)) ? { v: null, s: EMPTY } : { v: t.y[i * w + c] / scale.div, f: from(i, c) + over, s: style.live })));
+    pen.line({ v: t.rows[i].label }, ...periods.map((c): Cell => {
+      const y = t.y[i * w + c];
+      const f = from(i, c);
+      if (Number.isNaN(y) || (log && !(y > 0))) return gap(log ? `IF(ISNUMBER(${f}),${f}>0,FALSE)` : `ISNUMBER(${f})`, f + over);
+      return { v: y / scale.div, f: f + over, s: style.live };
+    }));
   const first = head + 1;
   const last = pen.row;
   const colours = chosen.rows.map((_, i) => ({ color: SERIES[i % SERIES.length], dash: i >= SERIES.length }));
 
   const rest = kind === 'area' || kind === 'share' ? restOf(t, chosen.rows) : null;
   if (rest) {
-    const all = (c: number) => `SUM(${from(0, c)}:${addr(a.row + t.rows.length - 1, a.col + c)})`;
-    pen.line({ v: 'Прочие' }, ...periods.map((c, k): Cell => (Number.isNaN(rest[c]) ? { v: null, s: EMPTY } : { v: rest[c] / scale.div, f: `${all(c)}${over}-SUM(${addr(first, 2 + k)}:${addr(last, 2 + k)})`, s: style.live })));
+    const all = (c: number) => `${from(0, c)}:${addr(a.row + t.rows.length - 1, a.col + c)}`;
+    const top = (c: number) => chosen.rows.map((i) => from(i, c)).join(',');
+    pen.line({ v: 'Прочие' }, ...periods.map((c): Cell => {
+      const [known, f] = [`COUNT(${all(c)})>COUNT(${top(c)})`, `(SUM(${all(c)})-SUM(${top(c)}))${over}`];
+      return Number.isNaN(rest[c]) ? gap(known, f) : { v: rest[c] / scale.div, f, s: style.live };
+    }));
     colours.push({ color: REST, dash: false });
   }
   // Пороги из статей рисуем, только если график до них дотягивается
@@ -474,6 +498,10 @@ export function aboutSheet(s: Sheet, o: Outcome, p: Paper, meta: ExportMeta, she
     const link = refLink(r);
     return [gost(r, meta.date), link ? { v: 'Открыть', link } : undefined];
   }));
+  part('Как сверены формулы', p.refs.map((r): [string, Cell?] => {
+    const c = checked(r);
+    return [`${r.authors}${r.authors.endsWith('.') ? '' : '.'} ${r.year}. ${c.t}`, c.link ? { v: 'Открыть', link: c.link } : undefined];
+  }));
   part('Как сослаться', [[citeModel(o.title, meta), { v: 'Открыть расчёт', link: meta.link }]]);
   part('Листы книги', sheets.map((x): [Cell] => [{ v: x.name, link: to(x.name), s: LINK }]));
 }
@@ -511,7 +539,11 @@ export function sheetBook(o: Outcome, run: SheetRun, recipe: Recipe, meta: Expor
     used,
     split ? ['Страна', DIM[run.runs[0].value.dim], 'Код'] : [DIM[t.dim], 'Код'],
     (i) => (split ? [run.runs[whose[i]].label, labels[whose[i]].get(t.rows[i].item!), codeText(t.rows[i].item!)] : [t.rows[i].label, codeText(t.rows[i].item ?? t.rows[i].id)]),
-    (i, c, v) => put[whose[i]](t.rows[i].item ?? 'total', c, v),
+    (i, c, v) => {
+      const own = run.runs[whose[i]].value.axis;
+      const at = own.kind === 'none' ? c : own.labels.indexOf(t.axis.labels[c]);
+      return at < 0 ? { v: null, s: EMPTY } : put[whose[i]](t.rows[i].item ?? 'total', at, v);
+    },
     data ? undefined : 'Числа записаны без формул: данные не поместились в книгу.',
   );
   const chart = tableChart(o, t, recipe, used, a);

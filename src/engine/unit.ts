@@ -1,5 +1,5 @@
 import { en } from '@/i18n/t';
-import { fmt, NBSP, NO_DATA, pickScale, type Currency, type Scale } from './format';
+import { fmt, NBSP, NO_DATA, pickScale, sci, type Currency, type Scale } from './format';
 
 /**
  * Единица измерения. Деньги внутри расчётов всегда в тысячах, доля лежит от 0 до 1 и показывается в процентах.
@@ -22,6 +22,8 @@ export type UnitKind =
 export interface Unit {
   k: UnitKind;
   cur?: Currency;
+  /** Деньги в постоянных ценах этого года. С деньгами в ценах другого года их не складывают */
+  base?: number;
   /** Своя подпись вместо обычной: «рублей за доллар» */
   label?: string;
   digits?: number;
@@ -79,6 +81,8 @@ export function scaleOf(values: ArrayLike<number>, u: Unit): Scale {
 
 export const digitsOf = (u: Unit) => u.digits ?? DIGITS[u.k];
 
+/** Меньше этого числа обычная запись с восемью знаками уже теряет цифры */
+export const TINY = 1e-7;
 /** Малые числа показываем с двумя значащими знаками, иначе 0,003 превратится в 0. */
 function enough(v: number, digits: number): number {
   const a = Math.abs(v);
@@ -90,7 +94,7 @@ function enough(v: number, digits: number): number {
 export function show(v: number, u: Unit, scale: Scale = scaleOf([v], u)): string {
   if (!Number.isFinite(v)) return NO_DATA;
   const x = v / scale.div;
-  const s = fmt(x, enough(x, u.k === 'money' && Math.abs(x) < 10 ? 2 : digitsOf(u)));
+  const s = x && Math.abs(x) < TINY ? sci(x) : fmt(x, enough(x, u.k === 'money' && Math.abs(x) < 10 ? 2 : digitsOf(u)));
   if (u.k === 'index' || u.k === 'hhi' || !scale.label) return s;
   return withUnit(s, scale.label);
 }
@@ -117,12 +121,23 @@ export const bare = (u: Unit) => plain(u) || u.k === 'ratio' || u.k === 'share' 
  */
 export function align(op: string, a: Unit, b: Unit): [number, number] {
   if (op === '*' || op === '^') return [1, 1];
-  return [a.k === 'share' && inPercent(b) ? 100 : 1, b.k === 'share' && inPercent(a) ? 100 : 1];
+  // Прирост, делённый на отношение, остаётся приростом: переводить здесь можно только долю
+  if (op === '/') return [a.k === 'share' && inPercent(b) ? 100 : 1, b.k === 'share' && inPercent(a) ? 100 : 1];
+  return level(a, b) as [number, number];
+}
+
+/**
+ * Множители для величин, которые складывают, сравнивают или подставляют одну вместо другой. Если среди них есть проценты,
+ * доли и отношения (A / B, 1,11 значит 111 %) переводятся в проценты.
+ */
+export function level(...u: Unit[]): number[] {
+  const percents = u.some(inPercent);
+  return u.map((x) => (percents && (x.k === 'share' || x.k === 'ratio') ? 100 : 1));
 }
 
 /** Разница двух долей: на экране те же сотые, но это процентные пункты, а не проценты */
 export const SHARE_GAP: Unit = { k: 'share', label: 'п. п.' };
-const gapOf = (u: Unit) => u.k === 'share' && u.label === SHARE_GAP.label;
+export const gapOf = (u: Unit) => u.k === 'share' && u.label === SHARE_GAP.label;
 
 /** Единица результата арифметического действия. ca и cb: значения частей, если это просто числа. */
 export function combine(op: string, a: Unit, b: Unit, cb?: number, ca?: number): Unit {
@@ -130,8 +145,10 @@ export function combine(op: string, a: Unit, b: Unit, cb?: number, ca?: number):
   if (op === '+' || op === '-') {
     if (a.k === 'share' && b.k === 'share') return op === '-' ? (gapOf(b) && !gapOf(a) ? a : SHARE_GAP) : gapOf(a) ? b : a;
     if (op === '-' && a.k === 'percent' && b.k === 'percent') return { k: 'pp' };
-    if (same(a, b)) return a;
-    if ((inPercent(a) || a.k === 'share') && (inPercent(b) || b.k === 'share')) return { k: 'percent' };
+    // Доллары 2015 года и текущие доллары это разные величины
+    if (same(a, b)) return a.base === b.base ? a : MIXED;
+    // Ряд из процентов, в котором пропуски заполнены процентами, это те же проценты, а не разница двух приростов
+    if ([a, b].some(inPercent) && [a, b].every((u) => inPercent(u) || u.k === 'share' || u.k === 'ratio')) return { k: 'percent' };
     return plain(b) ? a : plain(a) ? b : lost;
   }
   if (op === '/') {

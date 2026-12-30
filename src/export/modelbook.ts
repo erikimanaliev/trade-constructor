@@ -5,7 +5,7 @@ import type { Recipe } from '@/engine/recipe';
 import { aboutSheet, axis as axisFormat, columnsSheet, gapsSheet, newSheet, type Book } from './workbook';
 import { CODE, EMPTY, HEAD, HEAD_R, HEAD_W, LEVEL, MONO, Pen, SUB, TEXT, TITLE } from './cells';
 import { paperOf } from './paper';
-import { critText, regTable, starsOf } from './regtable';
+import { critText, DIGITS_MAX, regTable, starsOf } from './regtable';
 import type { ExportMeta } from './sources';
 import { INK, LINE, REST, SERIES } from './theme';
 import { addr, Sheet, type Cell, type Style } from './xlsx';
@@ -38,14 +38,17 @@ export function modelBook(o: Outcome, recipe: Recipe, meta: ExportMeta): Book {
 /** Знаков столько, чтобы у самого мелкого важного числа осталось не меньше трёх значащих: −0,0000587 не должно стать нулём */
 const fine = (values: number[], least: number): string => {
   const small = Math.min(...values.map(Math.abs).filter((v) => v > 0 && Number.isFinite(v)));
-  const d = Number.isFinite(small) ? Math.min(10, Math.max(least, Math.ceil(-Math.log10(small)) + 2)) : least;
+  const d = Number.isFinite(small) ? Math.max(least, Math.ceil(-Math.log10(small)) + 2) : least;
+  // Такие длинные хвосты нулей Excel показывает не полностью
+  if (d > 10) return '0.000E+00';
   return `#,##0.${'0'.repeat(d)}`;
 };
 
 const RIGHT: Style = { h: 'right', wrap: true, v: 'top' };
 /** Звёздочки и скобки живут в числовом формате: в ячейке остаётся число, с ним можно считать */
-const beta = (d: number, stars: number): string => `#,##0${d ? `.${'0'.repeat(d)}` : ''}${stars ? `"${'*'.repeat(stars)}"` : ''}${'_*'.repeat(3 - stars)}`;
-const error = (d: number): string => `"("#,##0${d ? `.${'0'.repeat(d)}` : ''}")"_*_*`;
+const zeros = (d: number) => (d > DIGITS_MAX ? '0.00E+00' : `#,##0${d ? `.${'0'.repeat(d)}` : ''}`);
+const beta = (d: number, stars: number): string => `${zeros(d)}${stars ? `"${'*'.repeat(stars)}"` : ''}${'_*'.repeat(3 - stars)}`;
+const error = (d: number): string => `"("${zeros(d)}")"_*_*`;
 const known = (v: number, s: Style): Cell => (Number.isFinite(v) ? { v, s } : { v: null, s: EMPTY });
 /** Текст справа от столбца чисел: без отступа он прилипает к ним */
 const BESIDE: Style = { ...TEXT, h: 'left', indent: 1 };
@@ -138,7 +141,7 @@ function pathsSheet(paths: NonNullable<ModelResult['paths']>, used: Set<string>)
 function fitSheet(title: string, f: NonNullable<ModelResult['fit']>, used: Set<string>): Sheet {
   const s = newSheet('Факт и модель', used, { widths: [36, 24, 24, 4, 20, 16], freeze: [4, 0], head: 4 });
   s.set(1, 1, { v: title, s: TITLE });
-  s.set(2, 1, { v: f.log ? 'Обе оси логарифмические. На серой линии модель угадала точно.' : 'На серой линии модель угадала точно.', s: SUB });
+  s.set(2, 1, { v: `${f.log ? 'Обе оси логарифмические. На серой линии модель угадала точно.' : 'На серой линии модель угадала точно.'}${f.hidden ? ` Наблюдений с нулём, которых на такой шкале не видно, ${fmt(f.hidden, 0)}. В самом расчёте они есть.` : ''}`, s: SUB });
   [{ v: 'Наблюдение', s: HEAD_W }, { v: f.xLabel, s: HEAD_W }, { v: f.yLabel, s: HEAD_W }].forEach((c, i) => s.set(4, i + 1, c));
   f.x.forEach((x, i) => {
     s.set(5 + i, 1, { v: f.label[i] });

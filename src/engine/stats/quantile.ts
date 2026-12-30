@@ -20,6 +20,8 @@ export interface QuantileOut extends FitOut {
   X: Vec[];
   /** Коэффициенты, для которых наименьшую сумму отклонений даёт целый отрезок значений: ошибки и значимость не определены */
   loose: string[];
+  /** Эффекты можно сдвинуть, не меняя суммы отклонений: сами коэффициенты единственные, а их ошибки зависят от того, какое решение взято */
+  vague: boolean;
 }
 
 export type QuantileInput = Omit<FitInput, 'method' | 'endog' | 'z' | 'start'> & { tau: number };
@@ -58,7 +60,8 @@ export function quantile({ tau, ...rest }: QuantileInput): QuantileOut {
     cov.kind === 'cluster'
       ? covariance({ X: clean, u: psi, bread, fe: s.fe, rows: s.used }, cov, false)
       : { vcov: times(times(bread, cross(clean, clean)), bread).map((row) => row.map((v) => v * tau * (1 - tau))), df: n - k };
-  const loose = slack(m.resid, X, s.fe, zero).flatMap((range, a) => (range > 0.25 * Math.sqrt(c.vcov[a][a]) ? [a] : []));
+  const room = slack(m.resid, X, s.fe, zero);
+  const loose = room.range.flatMap((range, a) => (range > 0.25 * Math.sqrt(c.vcov[a][a]) ? [a] : []));
   c.vcov = c.vcov.map((row, a) => row.map((v, b) => (loose.includes(a) || loose.includes(b) ? NaN : v)));
   const loss = check(m.resid, tau);
   const base = check(centre(s.y, tau), tau);
@@ -93,6 +96,8 @@ export function quantile({ tau, ...rest }: QuantileInput): QuantileOut {
     factor: cov.kind === 'cluster' ? clusterFactor(cov, s.fe, n, k, s.used).f : 1,
     X: clean,
     loose: loose.map((a) => names[a]),
+    // Плотность ошибок меряется в окне шириной h: сдвиг эффекта заметно меньше окна на ошибки почти не влияет
+    vague: room.effect > 0.1 * h,
   };
 }
 
@@ -104,7 +109,7 @@ const DENSE = 500;
  * множества решений, поэтому через наблюдения с нулевым остатком проходит любое решение. Двигаться можно вдоль направлений,
  * которые эти наблюдения не меняют, пока ещё один остаток не станет нулём.
  */
-function slack(resid: Vec, X: Vec[], fe: Groups[], zero: number): number[] {
+function slack(resid: Vec, X: Vec[], fe: Groups[], zero: number): { range: number[]; effect: number } {
   const at: number[] = [];
   let P = X.length;
   fe.forEach((f, q) => {
@@ -112,7 +117,8 @@ function slack(resid: Vec, X: Vec[], fe: Groups[], zero: number): number[] {
     P += f.size - (q ? 1 : 0);
   });
   const range = new Array<number>(X.length).fill(0);
-  if (P > DENSE) return range;
+  let effect = 0;
+  if (P > DENSE) return { range, effect };
   const size = X.map((x) => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length) || 1);
   const on = [...resid.keys()].filter((r) => Math.abs(resid[r]) <= zero);
   const M = on.map((r) => {
@@ -137,14 +143,13 @@ function slack(resid: Vec, X: Vec[], fe: Groups[], zero: number): number[] {
     }
     lead.push(c);
   }
-  if (lead.length === P) return range;
+  if (lead.length === P) return { range, effect };
   const bound = new Set(lead);
   for (let c = 0; c < P; c++) {
     if (bound.has(c)) continue;
     const d = new Float64Array(P);
     d[c] = 1;
     lead.forEach((q, k) => (d[q] = -M[k][c]));
-    if (!X.some((_, a) => Math.abs(d[a]) > 1e-9)) continue;
     let [up, down] = [Infinity, Infinity];
     for (let r = 0; r < resid.length; r++) {
       if (Math.abs(resid[r]) <= zero) continue;
@@ -157,8 +162,9 @@ function slack(resid: Vec, X: Vec[], fe: Groups[], zero: number): number[] {
       else down = Math.min(down, -t);
     }
     X.forEach((_, a) => (range[a] = Math.max(range[a], (Math.abs(d[a]) * (up + down)) / size[a] || 0)));
+    if (fe.length && Number.isFinite(up + down)) for (let q = X.length; q < P; q++) effect = Math.max(effect, Math.abs(d[q]) * (up + down));
   }
-  return range;
+  return { range, effect };
 }
 
 const check = (u: Vec, tau: number) => u.reduce((s, v) => s + v * (tau - (v < 0 ? 1 : 0)), 0);

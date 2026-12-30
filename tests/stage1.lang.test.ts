@@ -9,6 +9,7 @@ const years = { kind: 'year' as const, labels: ['2020', '2021', '2022', '2023'] 
 const months = { kind: 'month' as const, labels: Array.from({ length: 24 }, (_, t) => `${2020 + Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`) };
 const row = (y: number[], unit: Val['unit'] = { k: 'money', cur: 'usd' }, axis: Val['axis'] = years): Val => ({ axis, dim: 'total', items: [{ id: 'total', label: '' }], y: Float64Array.from(y), rest: Float64Array.from(y), unit });
 const byPartner = (rows: Record<string, number[]>): Val => ({ axis: years, dim: 'partner', items: Object.keys(rows).map((id) => ({ id, label: id })), y: Float64Array.from(Object.values(rows).flat()), rest: new Float64Array(4), unit: { k: 'money', cur: 'usd' } });
+const tons = (rows: Record<string, number[]>): Val => ({ ...byPartner(rows), unit: { k: 'tons' } });
 const env: Env = {
   A: row([10e6, 20e6, 40e6, 60e6]),
   B: row([1e6, 2e6, 3e6, 4e6]),
@@ -16,6 +17,7 @@ const env: Env = {
   /** Россия и Беларусь: с 2022 года неизвестно */
   G: row([10, 20, NaN, NaN]),
   P: byPartner({ CHN: [1, 2, 3, 0], DEU: [1, 2, 3, 0] }),
+  Q: tons({ CHN: [1, 2, 3, 0], DEU: [1, 2, 3, 0] }),
   M: row(months.labels.map((_, t) => 100 + t), { k: 'num' }, months),
 };
 const plain = (s: string) => s.replace(/[\u00a0\u202f]/g, ' ');
@@ -45,9 +47,9 @@ describe('пропуск не становится числом', () => {
     expect(value('СУММА_ЗА(G; 2020; 2021)')).toEqual([30]);
   });
   test('индекс цен не равен 100 за год, о котором ничего не известно', () => {
-    const [v, q] = [byPartner({ CHN: [NaN, 2, 3, 4] }), byPartner({ CHN: [NaN, 1, 1, 1] })];
+    const [v, q] = [byPartner({ CHN: [NaN, 2, 3, 4] }), tons({ CHN: [NaN, 1, 1, 1] })];
     expect([...evaluate(parse('ФИШЕР(V; Q)'), { V: v, Q: q }).y]).toEqual([NaN, NaN, NaN, NaN]);
-    expect(value('ФИШЕР(P; P)')[0]).toBe(100);
+    expect(value('ФИШЕР(P; Q)')[0]).toBe(100);
   });
   test('среднее за годы пропуск не считает нулём', () => expect(value('СРЕДНЕЕ_ЗА(G)')).toEqual([15]));
 });
@@ -88,7 +90,7 @@ describe('неподходящие аргументы дают понятное 
     ['CR(P; 1,5)', /число строк/],
     ['ОКРУГЛ(A; 0,5)', /целым/],
     ['ПОГОДАМ(M; "медиана")', /"сумма" или "среднее"/],
-    ['ФИШЕР(P; P; 0,5)', /больше 1/],
+    ['ФИШЕР(P; Q; 0,5)', /больше 1/],
   ])('%s', (e, message) => expect(() => value(e)).toThrow(message));
   test('верные слова работают как раньше', () => {
     expect(value('ПОГОДАМ(M; "среднее")')).toEqual([105.5, 117.5]);

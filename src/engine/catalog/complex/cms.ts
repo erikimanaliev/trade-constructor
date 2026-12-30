@@ -1,13 +1,16 @@
 import { addParts, constantShare, type Cell, type ConstantShare, type Parts } from '../../calc/cms';
+import { others } from '../../calc/margins';
 import { NotAvailable, type Store } from '../../data/store';
 import { readMeta, readReporting, silentPair } from '../../data/trade';
 import { and, count, NBSP } from '../../format';
+import { HOSTS } from '../../long';
 import { eq, id, op, paren, row, sub, sum } from '../../formula';
 import type { Row } from '../../outcome';
 import { makeProductFilter, type ProductFilter } from '../../products';
 import type { Params } from '../../recipe';
 import { BROADS, BY_CODE, country, countryLabel, expandCountries, productLabel } from '../../refs';
 import { value } from '../../say';
+import { better } from '../../swap';
 import { BIG } from '../../unseen';
 import { USD } from '../../unit';
 import type { Indicator } from '../types';
@@ -91,6 +94,10 @@ async function growthOf(store: Store, iso: string, goods: Goods, world: Map<stri
   // Страна ещё не вела отдельной статистики: её экспорт за этот год записан за другой страной, и весь он выглядел бы приростом
   const hidden = p.years.filter((y) => reporting.within?.(iso, y));
   if (hidden.length) throw new NotAvailable(`За ${and(hidden.map(String))} год торговля ${countryLabel(iso, 'g')} входила в статистику другой страны, поэтому сравнить годы нельзя.`, 'Возьмите более поздний первый год.');
+  // Наоборот: в первом году вместе со страной записаны соседи, а во втором их уже считают отдельно. Их уход вышел бы потерей конкурентоспособности
+  const host = p.long ? HOSTS[iso] : undefined;
+  if (host && p.years[0] <= host.to && p.years[1] > host.to)
+    throw new NotAvailable(`По ${host.to} год под этой страной записана общая торговля: ${host.what}. Сравнивать её с более поздними годами нельзя: уход соседей из статистики выглядел бы потерей рынка.`, `Начните с ${host.to + 1} года.`, better(p.years, Array.from({ length: host.to - p.years[0] + 1 }, (_, n) => p.years[0] + n)));
   const me = country(iso).c;
   const { cells, records } = await ownCells(store, iso, goods, t);
   // О торговле с рынком в один из двух лет не сообщил никто: сравнивать нечего, убираем его из обоих лет
@@ -113,7 +120,7 @@ async function growthOf(store: Store, iso: string, goods: Goods, world: Map<stri
       continue;
     }
     const own = p.variant === 'rivals' ? v : [0, 0];
-    list.push({ i, k, v0: v[0], v1: v[1], w0: Math.max(0, w[0] - own[0]), w1: Math.max(0, w[1] - own[1]) });
+    list.push({ i, k, v0: v[0], v1: v[1], w0: others(w[0], own[0]), w1: others(w[1], own[1]) });
   }
   return { iso, list, r: constantShare(list), records, gone: { codes: [...lost].sort((a, b) => b[1] - a[1]).map(([k]) => k), part: [cut[0] / all[0] || 0, cut[1] / all[1] || 0] } };
 }

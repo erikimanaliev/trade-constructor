@@ -1,7 +1,7 @@
 import { alive, width, type Val } from '../data/grid';
 import { eq, frac, id, num, op, paren, row, sub, sum, sup, text, type F } from '../formula';
 import { fmt, NBSP } from '../format';
-import { show, type Unit } from '../unit';
+import { align, show, type Unit } from '../unit';
 import { evaluate, type Env } from './evaluate';
 import { print, type Node } from './parse';
 
@@ -25,7 +25,8 @@ export interface Explained {
   unit: Unit;
   formula: F;
   steps: Step[];
-  parts?: { of: string; unit: Unit; list: Part[] };
+  /** when: период, если строки взяты не из того же периода, что и ответ */
+  parts?: { of: string; unit: Unit; list: Part[]; when?: string };
 }
 
 /** Число в клетке (строка, период). NaN, если такой строки нет; null, если в таблице много строк, а нужна одна. */
@@ -80,7 +81,9 @@ export function explain(n: Node, env: Env, item: string, t: number, memo: Map<No
         // У доллара на человека своего масштаба нет: ответ в единицах счёта, поэтому и числа внутри нужны в них
         const lost = !!memo.get(x)?.unit.mixed;
         const own = raw || (x.op === '^' ? ua : x.op === '*' ? ua && ub || lost : x.op === '/' ? lost : ua !== ub);
-        const [a, b] = [numeric(x.a, own), numeric(x.b, own)];
+        // Долю сравнивают и складывают с процентами в одном масштабе. Если она записана дробью, без знака процента, множитель надо показать
+        const scale = align(x.op, memo.get(x.a)!.unit, memo.get(x.b)!.unit);
+        const [a, b] = [x.a, x.b].map((y, i) => (scale[i] === 1 || (!own && percents(y)) ? numeric(y, own) : row(low(y, '*') ? paren(numeric(y, own)) : numeric(y, own), op('·'), num('100'))));
         return x.op === '/' ? frac(a, b) : x.op === '^' ? sup(paren(a), b) : row(low(x.a, x.op) ? paren(a) : a, op(SIGN[x.op] ?? x.op), low(x.b, x.op, true) ? paren(b) : b);
       }
       case 'call': {
@@ -107,14 +110,23 @@ export function explain(n: Node, env: Env, item: string, t: number, memo: Map<No
     }
   };
 
+  /** Записана ли доля сразу со знаком процента, а не дробью */
+  function percents(x: Node): boolean {
+    if (x.t === 'neg') return percents(x.a);
+    if (x.t === 'bin') return [x.a, x.b].some((y) => memo.get(y)?.unit.k === 'share' && percents(y));
+    if (x.t === 'call' && x.f === 'ДОЛЯ') return get(x.args[1] ?? x.args[0]) === null;
+    return x.t !== 'num' && x.t !== 'str';
+  }
+
   const steps: Step[] = [];
   const seen = new Set<string>();
   let parts: Explained['parts'];
-  const walk = (x: Node) => {
+  /** at: периоды, из которых часть формулы берёт строки. У ЛАГ и БАЗА они не те, что у ответа */
+  const walk = (x: Node, at: string[]) => {
     if (x.t === 'num' || x.t === 'str') return;
-    if (x.t === 'call') x.args.forEach(walk);
-    else if (x.t === 'bin') (walk(x.a), walk(x.b));
-    else if (x.t === 'neg' || x.t === 'pct') walk(x.a);
+    if (x.t === 'call') x.args.forEach((y, i) => walk(y, i ? at : source(x, at)));
+    else if (x.t === 'bin') (walk(x.a, at), walk(x.b, at));
+    else if (x.t === 'neg' || x.t === 'pct') walk(x.a, at);
     const xv = memo.get(x);
     const s = print(x);
     if (!xv || seen.has(s)) return;
@@ -122,15 +134,27 @@ export function explain(n: Node, env: Env, item: string, t: number, memo: Map<No
     const a = get(x);
     if (a !== null) steps.push({ text: s, value: a, unit: xv.unit });
     // Самая внешняя таблица, которую свернули в одно число: её строки и есть слагаемые ответа
-    else if (item === 'total') parts = { of: s, unit: xv.unit, list: listParts(xv, label) };
+    else if (item === 'total') parts = { of: s, unit: xv.unit, list: listParts(xv, at), ...(at.join() === label ? {} : { when: at.length > 1 ? at[0].slice(0, 4) : at[0] }) };
   };
-  walk(n);
+  const source = (x: Extract<Node, { t: 'call' }>, at: string[]): string[] => {
+    const v = memo.get(x.args[0]);
+    if (!v || v.axis.kind === 'none') return at;
+    const list = v.axis.labels;
+    if (x.f === 'ЛАГ') return at.map((l) => list[list.indexOf(l) - lagSize(x, v, memo)] ?? '');
+    if (x.f !== 'БАЗА') return at;
+    const b = x.args[1];
+    const want = b.t === 'str' ? b.v : String(memo.get(b)!.y[0]);
+    return list.filter((l) => l === want || l.startsWith(`${want}-`));
+  };
+  walk(n, [label]);
   return { value, unit: v.unit, formula: eq(numeric(n), num(show(value, v.unit))), steps, parts };
 }
 
-function listParts(v: Val, label: string): Part[] {
-  const c = v.axis.kind === 'none' ? 0 : v.axis.labels.indexOf(label);
-  const list = v.items.map((i, r) => ({ id: i.id, label: i.label, value: counts(v, r * width(v) + c) ? v.y[r * width(v) + c] : 0 })).filter((x) => x.value);
+/** Строки, из которых сложилось число. Если периодов несколько, берётся среднее по ним, как у БАЗА */
+function listParts(v: Val, at: string[]): Part[] {
+  const cols = v.axis.kind === 'none' ? [0] : at.map((l) => v.axis.labels.indexOf(l));
+  const one = (k: number) => (counts(v, k) ? v.y[k] : 0);
+  const list = v.items.map((i, r) => ({ id: i.id, label: i.label, value: cols.reduce((s, c) => s + one(r * width(v) + c), 0) / cols.length })).filter((x) => x.value);
   const all = list.reduce((s, x) => s + (Number.isNaN(x.value) ? 0 : x.value), 0);
   return list.filter((x) => !Number.isNaN(x.value)).map((x) => ({ ...x, share: x.value / all })).sort((a, b) => b.value - a.value);
 }
@@ -166,10 +190,12 @@ function columnSum(v: Val, label: string): number {
   return y.length ? y.reduce((s, k) => s + k, 0) : col.length ? NaN : 0 * v.rest[c];
 }
 
+/** Эти функции сворачивают месяцы в годы или весь ряд в одно число: дальше по месяцам ничего не идёт */
+const FOLDED = /^ПОГОДАМ$|^CAGR$|^КОРРЕЛ$|_ЗА$/;
 /** Считается ли часть формулы по месяцам. */
 const monthly = (n: Node, env: Env): boolean => {
   if (n.t === 'ref') return env[n.id]?.axis.kind === 'month';
-  if (n.t === 'call') return n.f !== 'ПОГОДАМ' && n.args.some((x) => monthly(x, env));
+  if (n.t === 'call') return !FOLDED.test(n.f) && n.args.some((x) => monthly(x, env));
   return n.t === 'bin' ? monthly(n.a, env) || monthly(n.b, env) : (n.t === 'neg' || n.t === 'pct') && monthly(n.a, env);
 };
 /** Год пишется слитно: 2021, а не 2 021 */
@@ -200,7 +226,7 @@ export function symbolic(n: Node, env: Env): F {
       const [a, b] = n.args;
       const total = (x: Node) => sum(id('i'), low(x, '*') || x.t === 'neg' ? paren(s(x)) : s(x));
       /** То же значение раньше: шаг по умолчанию у РОСТ для месяцев двенадцать, у остальных один */
-      const past = () => sub(paren(s(a)), text(`t−${b ? (b.t === 'num' ? b.v : print(b)) : n.f === 'РОСТ' && monthly(a, env) ? 12 : 1}`));
+      const past = () => sub(paren(s(a)), text(`t−${b ? (b.t === 'num' ? b.v : b.t === 'bin' || b.t === 'neg' ? `(${print(b)})` : print(b)) : n.f === 'РОСТ' && monthly(a, env) ? 12 : 1}`));
       if (n.f === 'СУММА' && n.args.length === 1) return total(a);
       if (n.f === 'ДОЛЯ') return frac(s(a), b ? s(b) : total(a));
       if (n.f === 'HHI') return row(num('10 000'), op('·'), sum(id('i'), sup(paren(frac(s(a), total(a))), num('2'))));

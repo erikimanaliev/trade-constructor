@@ -16,6 +16,13 @@ export function fmt(v: number | null | undefined, digits = 1, keep = false): str
   return s.replace(/[\s\u00a0]/g, THIN).replace(/^-(?=.)/, '−').replace(/^−0(,0*)?$/, '0$1');
 }
 
+const UP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+/** Очень маленькое число: «3,41·10⁻¹¹». Обычной записью оно превратилось бы в ноль */
+export function sci(v: number, digits = 3): string {
+  const [m, e] = v.toExponential(Math.max(0, digits - 1)).split('e-');
+  return e ? `${fmt(Number(m), digits - 1)}·10⁻${[...e].map((d) => UP[Number(d)]).join('')}` : fmt(v, digits);
+}
+
 export interface Scale {
   div: number;
   label: string;

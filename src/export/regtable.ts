@@ -23,8 +23,10 @@ export const STARS = 'В скобках стандартные ошибки. * p
 export const critText = (t: TestResult) => (t.crit ?? []).map((c) => `${fmt(c.level * (c.level < 1 ? 100 : 1), 1)}${NBSP}%: ${fmt(c.value, 2, true)}`).join('; ');
 
 const isConst = (c: Coef) => c.label === 'Константа';
+/** Если знаков нужно больше, число пишут со степенью десяти: 2,73·10⁻¹⁴ */
+export const DIGITS_MAX = 8;
 /** Не меньше двух значащих знаков у ошибки, иначе малый эффект выглядит нулём */
-const digitsFor = (se: number) => (!(se > 0) || !Number.isFinite(se) ? 3 : se >= 100 ? 0 : se >= 10 ? 1 : se >= 1 ? 2 : Math.min(10, Math.max(3, Math.ceil(-Math.log10(se)) + 1)));
+const digitsFor = (se: number) => (!(se > 0) || !Number.isFinite(se) ? 3 : se >= 100 ? 0 : se >= 10 ? 1 : se >= 1 ? 2 : Math.max(3, Math.ceil(-Math.log10(se)) + 1));
 
 export function regTable(cols: FitColumn[]): RegTable {
   const all = cols.flatMap((c) => c.coefs);

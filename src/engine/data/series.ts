@@ -114,6 +114,13 @@ export function monthGrid(r: MonthRow, years: [number, number], unit: Unit, what
   return { axis: { kind: 'month', labels: Array.from(y, (_, t) => monthLabel(a + t)) }, dim: 'total', items: TOTAL, y, unit, rest: y, gaps: [], rows: y.length };
 }
 
+/** Месяцы выбранных лет, о которых ряд ничего не знает: для формулы, где такой пропуск заполняет другой блок */
+export function blankSeries(code: string, [from, to]: [number, number]): Grid {
+  const s = SERIES_BY_ID.get(code)!;
+  const y = new Float64Array((to - from + 1) * 12).fill(NaN);
+  return { axis: { kind: 'month', labels: Array.from(y, (_, t) => monthLabel(from * 12 + t)) }, dim: 'total', items: TOTAL, y, unit: s.unit, rest: y, gaps: [], rows: 0 };
+}
+
 export async function loadSeries(store: Store, code: string, years: [number, number]): Promise<Grid> {
   const r = await readSeries(store, code);
   const s = SERIES_BY_ID.get(code)!;

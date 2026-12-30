@@ -16,7 +16,7 @@ export interface Line {
 /** Несколько листов на одном графике: экспорт и импорт, две стороны одного потока, стоимость, цена и объём. */
 export async function several(store: Store, lines: Line[]): Promise<Special> {
   const runs = await Promise.all(lines.map((l) => runSheet(store, l.sheet)));
-  const notes = (await Promise.all(runs.map((r, i) => sheetNotes(store, lines[i].sheet, r)))).flat();
+  const notes = (await Promise.all(runs.map((r, i) => sheetNotes(store, lines[i].sheet, r, new Set(lines.map((l) => l.sheet.countries.join())).size > 1)))).flat();
   // Месячные ряды могут кончаться в разные месяцы: ось общая, где ряда нет, там пропуск
   const labels = [...new Set(runs.flatMap((r) => r.table.axis.labels))].sort();
   const rows: Row[] = [];

@@ -1,6 +1,6 @@
 import { makeProductFilter, parentsOf, type Level, type ProductFilter } from '../products';
 import type { TradeBlock } from '../recipe';
-import { BROADS, BY_CODE, BY_ISO, country, countryLabel, expandCountries, FOCUS, productLabel } from '../refs';
+import { BROADS, BY_CODE, BY_ISO, country, countryLabel, expandCountries, FOCUS, isProduct, productLabel } from '../refs';
 import { USD } from '../unit';
 import { width, yearAxis, type Dimension, type Gap, type Grid } from './grid';
 import { heard, type Reporting } from './reporting';
@@ -296,6 +296,8 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
   let rows = 0;
   let counted = true;
 
+  /** Сальдо может быть нулём и при живой торговле: вывезли столько же, сколько ввезли. Поэтому клетки с торговлей помним отдельно */
+  const traded = q.flow === 'balance' ? new Map<string, Uint8Array>() : null;
   const flows: [OneFlow, number][] = q.flow === 'turnover' ? [['x', 1], ['m', 1]] : q.flow === 'balance' ? [['x', 1], ['m', -1]] : [[q.flow, 1]];
   await Promise.all(
     flows.map(async ([flow, sign]) => {
@@ -348,6 +350,7 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
           let a = cells.get(id);
           if (!a) cells.set(id, (a = new Float64Array(size)));
           a[t] += sign * v;
+          if (v && traded) (traded.get(id) ?? traded.set(id, new Uint8Array(size)).get(id)!)[t] = 1;
           if (v) rows += c.n ? c.n[r] : 1;
         }
       });
@@ -359,6 +362,10 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
   const kin = (me: string) => neighbours(me, q).flatMap((i) => (silent(me, i).length ? [{ partner: i, years: silent(me, i) }] : []));
   // Партнёр, которого назвали или о котором нет отчётности, остаётся в таблице, даже если торговли с ним не было
   if (q.by === 'partner') for (const i of picked.length ? picked : kin(q.reporter).map((g) => g.partner)) if (!cells.has(i)) cells.set(i, new Float64Array(size));
+  // Товар, который назвали тем же числом знаков, что и разбивка, тоже остаётся: ноль торговли это ответ, а не пропажа строки
+  const asked = q.by === 'product' && level < 6 && !(q.exceptProducts ?? []).length ? [...new Set(q.products ?? [])].filter((k) => k.length === level && isProduct(k)) : [];
+  for (const k of asked) if (!cells.has(k)) cells.set(k, new Float64Array(size));
+  const named = q.by === 'partner' ? picked.length > 0 : asked.length > 0 && asked.length === new Set(q.products).size;
   if (q.by === 'total' && !cells.size) cells.set('total', new Float64Array(size));
   // Товар привезли, а веса нет ни у одной поставки: это неизвестный вес, а не ноль тонн
   for (const [id, m] of worth ?? []) m.forEach((v, t) => v > 0 && !heavy.get(id)![t] && (cells.get(id)![t] = NaN));
@@ -380,6 +387,7 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
 
   const y = new Float64Array(ids.length * size);
   ids.forEach((id, n) => y.set(cells.get(id)!, n * size));
+  const on = traded && Uint8Array.from(y, (v, k) => (Number.isNaN(v) ? 1 : (traded.get(ids[Math.floor(k / size)])?.[k % size] ?? 0)));
   // Годы, которых в BACI ещё или уже нет, и годы, когда страна не вела отдельной статистики
   const outside = (t: number) => from + t < meta.years[0] || from + t > meta.years[1] || !!reporting.within?.(q.reporter, from + t);
   for (let i = 0; i < y.length; i++) if (outside(i % size)) y[i] = NaN;
@@ -388,7 +396,7 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
   const rest = q.by === 'total' ? y : Float64Array.from({ length: size }, (_, t) => (outside(t) || mute(t) ? NaN : 0));
   const label = (id: string) => (q.by === 'partner' ? (BY_ISO.get(id)?.n ?? id) : q.by === 'product' ? productLabel(id) : 'Всего');
   const unit = q.weight ? { k: 'tons' as const } : USD;
-  return { axis: yearAxis(from, to), dim: q.by, items: ids.map((id) => ({ id, label: label(id) })), y, unit, rest, gaps, rows, counted, ...(q.by === 'partner' && picked.length ? { named: true } : {}), ...(cover ? { cover } : {}) };
+  return { axis: yearAxis(from, to), dim: q.by, items: ids.map((id) => ({ id, label: label(id) })), y, unit, rest, ...(on && q.by !== 'total' ? { on } : {}), gaps, rows, counted, ...(named ? { named: true } : {}), ...(cover ? { cover } : {}) };
 }
 
 /** Мировая торговля за вычетом потоков между странами названных пар. */
@@ -434,6 +442,12 @@ function addGrids(parts: Grid[]): Grid {
         if (!Number.isNaN(v)) y[c] = (Number.isNaN(y[c]) ? 0 : y[c]) + v;
       }
     });
+  // Строки у страны нет, но её торговля за этот год известна: значит, такого потока не было, и это ноль, а не пропуск
+  if (first.dim !== 'total')
+    for (const g of parts) {
+      const own = new Set(g.items.map((i) => i.id));
+      for (const [id, n] of at) if (!own.has(id)) for (let t = 0; t < w; t++) if (Number.isNaN(y[n * w + t]) && !Number.isNaN(g.rest[t])) y[n * w + t] = 0;
+    }
   const rest = first.dim === 'total' ? y : first.rest.map((_, t) => (parts.some((g) => !Number.isNaN(g.rest[t])) ? 0 : NaN));
   const cover = first.cover && ([0, 1] as const).map((k) => first.cover![k].map((_, t) => parts.reduce((s, g) => s + g.cover![k][t], 0))) as Grid['cover'];
   return { ...first, items: [...items.values()], y, rest, ...(cover ? { cover } : {}), gaps: parts.flatMap((g) => g.gaps), rows: parts.reduce((s, g) => s + g.rows, 0), counted: parts.every((g) => g.counted) };
@@ -466,7 +480,7 @@ export async function loadTrade(store: Store, b: TradeBlock, ctx: Ctx): Promise<
 
 /** Партнёр «u:cis» это СНГ одной строкой: складываем строки участников. Страна входит только в одну строку: названная отдельно в группу уже не входит. */
 function mergeUnions(g: Grid, partners: string[]): Grid {
-  const unions = partners.filter((p) => p.startsWith('u:'));
+  const unions = [...new Set(partners.filter((p) => p.startsWith('u:')))];
   if (!unions.length) return g;
   const own = new Set(expandCountries(partners.filter((p) => !p.startsWith('u:'))));
   const taken = new Set(own);

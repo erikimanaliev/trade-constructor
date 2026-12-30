@@ -11,6 +11,8 @@ export interface Passport {
   released?: string;
   checked?: string;
   period?: [string, string];
+  /** У ООН месячные отчёты за одни годы, а годовые за другие: period о месяцах, years о годах */
+  years?: [string, string];
   records?: number;
 }
 
@@ -130,12 +132,12 @@ const CBR: [RegExp, string, string][] = [
   [/^cbr\./, 'cbr-trade', 'экспорт и импорт'],
 ];
 
-/** Коды месячных рядов, которые взял расчёт: у Банка России три разных набора с разными датами. */
+/** Коды месячных рядов, которые взял расчёт: у Банка России три разных набора с разными датами. un.year и un.month это отчёты ООН. */
 export function seriesCodes(r: Recipe, blocks?: Block[]): string[] {
   if (r.mode === 'model') return r.model.data === 'series' ? r.model.cols.flatMap((c) => [c.y, ...c.x, ...(c.instruments ?? [])].flatMap((t) => [t.v, ...(t.by ? [t.by.v] : [])])) : [];
   const used = blocks ?? (r.mode === 'formula' ? r.sheet.blocks : INDICATOR.get(r.id)?.sheet?.(r.p).blocks);
   if (!used && r.mode === 'indicator') return { 'ru-trade-month': ['cbr.x'], settlement: ['set.x'] }[r.id] ?? [];
-  return (used ?? []).flatMap((b) => (b.kind === 'series' ? [b.code] : []));
+  return (used ?? []).flatMap((b) => (b.kind === 'series' ? [b.code] : b.kind === 'reported' ? [`un.${b.freq}`] : []));
 }
 
 export interface SourceLine extends Card {
@@ -147,18 +149,24 @@ export interface SourceLine extends Card {
 
 /** Источники расчёта с версиями и датами. long: расчёт шёл по длинному ряду BACI */
 export function sourceLines(ids: SourceId[], p: Passports, codes: string[] = [], long = false): SourceLine[] {
+  const ours = codes.filter((c) => !c.startsWith('un.'));
   return ids.flatMap((id): SourceLine[] => {
     const card = CARDS[id];
     if (id === 'baci') {
       const m = p.baci && { ...p.baci, ...(long ? p.baci.long : {}) };
       return [{ ...card, version: m ? `версия ${m.version}, ${m.hs}` : '', period: m ? m.years.join('–') : '', checked: '' }];
     }
-    const keys: [string, string][] = id === 'cbr' ? CBR.filter(([re]) => !codes.length || codes.some((c) => re.test(c))).map(([, k, name]) => [k, name]) : [[id, '']];
+    const keys: [string, string][] = id === 'cbr' ? CBR.filter(([re]) => !ours.length || ours.some((c) => re.test(c))).map(([, k, name]) => [k, name]) : [[id, '']];
     return keys.map(([k, name]) => {
       const s = p.sources[k] ?? {};
       const version = [s.version && `версия ${s.version}`, s.released && `выпуск ${day(s.released)}`].filter(Boolean).join(', ');
       let span = s.period ? (s.period[0] === s.period[1] ? s.period[0] : `${period(s.period[0])}–${period(s.period[1])}`) : '';
       if (id === 'gravity' && span) span = `признаки пар ${span}, соглашения и членство в ВТО и ЕС 1995–${span}`;
+      if (s.years) {
+        const [byYear, byMonth] = [codes.includes('un.year'), codes.includes('un.month')];
+        const whole = s.years.join('–');
+        span = byYear === byMonth ? `по годам ${whole}, по месяцам ${span}` : byYear ? whole : span;
+      }
       return { ...card, name: name ? `${card.name}: ${name}` : card.name, version, period: span, checked: s.checked ? day(s.checked) : '' };
     });
   });

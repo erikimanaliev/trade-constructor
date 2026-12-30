@@ -1,7 +1,7 @@
 import { width, type Gap, type Grid, type Item, type Val } from './data/grid';
 import { loadMacro } from './data/macro';
 import { loadReported } from './data/reported';
-import { loadSeries, SERIES_BY_ID } from './data/series';
+import { blankSeries, loadSeries, SERIES_BY_ID } from './data/series';
 import { NotAvailable, type Store } from './data/store';
 import { loadTrade, SelfTrade, type Ctx, type Pair } from './data/trade';
 import { evaluate, FormulaError, normalizeId, parse, refs, type Env, type Node } from './lang';
@@ -55,6 +55,9 @@ interface Plan {
 export function planSheet(sheet: Sheet): Plan {
   const root = parse(sheet.expr);
   const byId = new Map(sheet.blocks.map((b) => [normalizeId(b.id), b]));
+  // Два блока с одной буквой: непонятно, какой из них имела в виду формула
+  const twice = sheet.blocks.map((b) => normalizeId(b.id)).find((id, i, all) => all.indexOf(id) !== i);
+  if (twice) throw new FormulaError(`Два блока с одним именем ${twice}. Удалите лишний`);
   const calc: Record<string, Node> = {};
   const order: string[] = [];
   const data = new Map<string, DataBlock>();
@@ -84,6 +87,26 @@ export function planSheet(sheet: Sheet): Plan {
   };
   visit(root);
   return { root, calc, order, data: [...data.values()] };
+}
+
+/** Блоки, которые стоят только первой частью ЕСЛИПУСТО: если данных в них нет, ответ даёт вторая часть */
+function spared(plan: Plan): Set<string> {
+  const needed = new Set<string>();
+  const seen = new Set<string>();
+  const visit = (n: Node, soft: boolean): void => {
+    if (n.t === 'ref') {
+      const calc = plan.calc[n.id];
+      const key = `${n.id}|${soft}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (calc) visit(calc, soft);
+      else if (!soft) needed.add(n.id);
+    } else if (n.t === 'call') n.args.forEach((x, i) => visit(x, soft || (n.f === 'ЕСЛИПУСТО' && !i)));
+    else if (n.t === 'bin') (visit(n.a, soft), visit(n.b, soft));
+    else if (n.t === 'neg' || n.t === 'pct') visit(n.a, soft);
+  };
+  visit(plan.root, false);
+  return new Set(plan.data.map((b) => b.id).filter((id) => !needed.has(id)));
 }
 
 /** Где в тексте стоит ссылка на блок. */
@@ -118,10 +141,19 @@ export async function runSheet(store: Store, sheet: Sheet, progress?: (text: str
   const wanted = perCountry ? sheetCountries(sheet.countries) : [''];
   if (!wanted.length) throw new NotAvailable('Не выбрана ни одна страна.', 'Добавьте страну в первом шаге.');
 
+  const soft = spared(plan);
+  // Ряд начинается позже выбранных лет: в ЕСЛИПУСТО это просто пропуск, а не отказ считать
+  const orBlank = (b: DataBlock, g: Promise<Grid>) =>
+    b.kind === 'series' && soft.has(b.id)
+      ? g.catch((e) => {
+          if (e instanceof NotAvailable) return blankSeries(b.code, sheet.years);
+          throw e;
+        })
+      : g;
   const shared = new Map<DataBlock, Promise<Grid>>();
   const fetch = (b: DataBlock, me: string) => {
     if (usesThis(b)) return load(store, b, { me, years: sheet.years, many: wanted.length, without });
-    if (!shared.has(b)) shared.set(b, load(store, b, { me, years: sheet.years, without }));
+    if (!shared.has(b)) shared.set(b, orBlank(b, load(store, b, { me, years: sheet.years, without })));
     return shared.get(b)!;
   };
 
@@ -163,7 +195,12 @@ export async function runSheet(store: Store, sheet: Sheet, progress?: (text: str
       const key = `${usesThis(b) ? me : ''}|${JSON.stringify(what)}`;
       records.set(key, Math.max(records.get(key) ?? 0, g.rows));
       if (g.counted === false) counted = false;
-      for (const x of g.gaps) addGap(gaps, wanted.length > 1 && usesThis(b) ? { ...x, who: x.who ?? me } : x);
+      // Блок может быть и не о выбранной стране: «весь импорт России» в расчёте для Казахстана. Пропуски в нём российские
+      // Торговля всего мира с одной страной это её собственная торговля
+      const whose = b.kind !== 'trade' ? 'this' : b.who === 'world' && b.partners.length === 1 ? b.partners[0] : b.who;
+      const owner = whose === 'this' ? me : whose;
+      const alone = wanted.length === 1 && owner === me;
+      for (const x of g.gaps) addGap(gaps, alone || (b.kind !== 'trade' && !usesThis(b)) ? x : { ...x, who: x.who ?? owner });
     });
     const memo = new Map<Node, Val>();
     for (const id of plan.order) env[id] = named(id, () => evaluate(plan.calc[id], env, memo));
@@ -180,7 +217,7 @@ export async function runSheet(store: Store, sheet: Sheet, progress?: (text: str
     root: plan.root,
     calc: plan.calc,
     runs,
-    table: assemble(runs, wanted.length > 1, sheet),
+    table: assemble(runs, wanted.length > 1, sheet, [plan.root, ...Object.values(plan.calc)]),
     gaps: [...gaps.values()],
     // Ноль значит «неизвестно»: часть чисел взята из готовых сумм
     records: counted ? [...records.values()].reduce((s, n) => s + n, 0) : 0,
@@ -195,8 +232,23 @@ function addGap(all: Map<string, Gap>, g: Gap): void {
   all.set(key, old ? { ...old, years: [...new Set([...old.years, ...g.years])].sort((a, b) => a - b) } : g);
 }
 
+/** Своё ли целое у каждой страны: доля Китая в экспорте России и доля Китая в экспорте Армении вместе ничего не дают */
+function manyWholes(runs: CountryRun[], nodes: Node[]): boolean {
+  const differs = (n: Node): boolean => {
+    if (n.t === 'bin') return differs(n.a) || differs(n.b);
+    if (n.t === 'neg' || n.t === 'pct') return differs(n.a);
+    if (n.t !== 'call') return false;
+    if (n.args.some(differs)) return true;
+    if (n.f !== 'ДОЛЯ') return false;
+    // Общий для всех стран блок загружается один раз, поэтому и таблица у них одна и та же
+    const [first, ...rest] = runs.map((r) => r.memo.get(n.args[1] ?? n.args[0]));
+    return rest.some((v) => v !== first);
+  };
+  return nodes.some(differs);
+}
+
 /** Одна таблица из результатов по странам: строка это страна, партнёр (товар) или их сочетание. */
-function assemble(runs: CountryRun[], several: boolean, sheet: Sheet): TableResult {
+function assemble(runs: CountryRun[], several: boolean, sheet: Sheet, nodes: Node[]): TableResult {
   const first = runs[0].value;
   // Месяцы у стран кончаются в разное время: ось общая, где страна ещё не отчиталась, там пропуск
   const same = runs.every((r) => width(r.value) === width(first) && r.value.axis.labels[0] === first.axis.labels[0]);
@@ -231,5 +283,7 @@ function assemble(runs: CountryRun[], several: boolean, sheet: Sheet): TableResu
   }
   const y = new Float64Array(rows.length * w);
   rows.forEach((r, i) => y.set(r.y, i * w));
-  return { axis, dim, rows: rows.map((r) => r.row), y, unit: sheet.unit ?? first.unit };
+  const unit = sheet.unit ?? first.unit;
+  const apart = unit.k === 'share' && first.dim !== 'total' && runs.length > 1 && manyWholes(runs, nodes);
+  return { axis, dim, rows: rows.map((r) => r.row), y, unit: apart ? { ...unit, apart } : unit };
 }

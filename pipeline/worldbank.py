@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import csv
+import math
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -86,6 +87,13 @@ BROKEN_APPLIED = {("RUS", 2010), ("RUS", 2015), ("UZB", 2015)}
 # Бывшие республики СССР, кроме Балтии: с начала 1990-х торгуют между собой без пошлин, поэтому льготы у них есть всегда
 FREE_TRADE = "RUS KAZ BLR KGZ ARM TJK UZB MDA UKR AZE GEO TKM".split()
 
+# Доли ВВП, в которых ноль значит не «ничего», а потерянное число: торговля, вложения и производство есть у всех.
+# У Венесуэлы с 1991 по 2011 год так во всех семи рядах, хотя по национальным счетам ООН оборот к ВВП в 2011 году 49,6 %.
+NO_ZEROS = {"NE.EXP.GNFS.ZS", "NE.IMP.GNFS.ZS", "NE.TRD.GNFS.ZS", "NE.CON.GOVT.ZS", "NE.GDI.FTOT.ZS", "NV.AGR.TOTL.ZS", "NV.IND.MANF.ZS"}
+# Расходы на исследования нигде не доходят и до 10 % ВВП. У Венесуэлы за 2005–2016 годы в источнике миллиарды процентов,
+# по ЮНЕСКО в 2006 году 0,32 %. Делить на степень десяти нельзя: в разные годы масштаб сбит по-разному.
+MOST = {"GB.XPD.RSDV.GD.ZS": 100}
+
 # На них держатся доли в ВВП, расчёты на душу и модели: здесь не должно пропасть ни одно число по нашим странам
 CORE = {"NY.GDP.MKTP.CD", "NY.GDP.MKTP.KD", "NY.GDP.PCAP.CD", "NY.GDP.PCAP.PP.KD", "SP.POP.TOTL"}
 
@@ -104,17 +112,37 @@ def parse(body: list[dict], known: set[str], names: dict[str, str]) -> dict[str,
     for r in body:
         iso = r["countryiso3code"] or names.get(r["country"]["value"], "")
         if r["value"] is not None and iso in known and int(r["date"]) >= FROM:
-            out.setdefault(iso, {})[int(r["date"])] = sig(r["value"])
+            year, value = int(r["date"]), r["value"]
+            ensure(not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value), f"{iso}, {year} год: вместо числа {value!r}")
+            row = out.setdefault(iso, {})
+            # Строка на страну и год одна. Если их две и числа разные, верного мы не знаем
+            ensure(row.get(year, sig(value)) == sig(value), f"{iso}, {year} год: в ответе два разных числа, {row.get(year)} и {sig(value)}")
+            row[year] = sig(value)
     return out
 
 
-def drop_broken(ind: str, got: dict[str, dict[int, float]]) -> dict[str, dict[int, float]]:
-    """Пошлины без лет, в которых ошибся источник."""
+def fault(ind: str, iso: str, year: int, row: dict[int, float]) -> str | None:
+    """Почему число источника на сайт не идёт. Причину сайт называет рядом с пропуском, поэтому она записывается."""
+    if row[year] == 0 and ind in NO_ZEROS:
+        return "zero"
+    if row[year] > MOST.get(ind, math.inf):
+        return "scale"
     if not ind.startswith(TARIFFS):
-        return got
+        return None
     # Ошибка 2019 года завышает ставки. Ноль между двумя нулями она не задела: Гонконг и Макао пошлин не берут вовсе
-    free = lambda row, y: row[y] == 0 and row.get(y - 1) == 0 and row.get(y + 1) == 0
-    kept = {iso: {y: v for y, v in row.items() if (y not in BROKEN_YEARS or free(row, y)) and (iso, y) not in BROKEN and not (ind in APPLIED and (iso, y) in BROKEN_APPLIED)} for iso, row in got.items()}
+    free = row[year] == 0 and row.get(year - 1) == 0 and row.get(year + 1) == 0
+    if (year in BROKEN_YEARS and not free) or (iso, year) in BROKEN:
+        return "year"
+    if ind in APPLIED and (iso, year) in BROKEN_APPLIED:
+        return "wits" if iso == "RUS" else "lost"
+    return None
+
+
+def drop_broken(ind: str, got: dict[str, dict[int, float]]) -> dict[str, dict[int, float]]:
+    """Ряд без чисел, которые в источнике сломаны."""
+    if ind not in NO_ZEROS and ind not in MOST and not ind.startswith(TARIFFS):
+        return got
+    kept = {iso: {y: v for y, v in row.items() if not fault(ind, iso, y, row)} for iso, row in got.items()}
     return {iso: row for iso, row in kept.items() if row}
 
 
@@ -225,11 +253,19 @@ def update() -> bool:
 
     # Сначала проверяем всё, потом пишем: половина новых файлов хуже, чем все старые
     index, files, released = {}, {}, ""
+    # Что убрано: {показатель: {страна: {год: [число источника, причина]}}}
+    gone: dict[str, dict[str, dict[str, list]]] = {}
+    drop = lambda ind, iso, y, v, why: gone.setdefault(ind, {}).setdefault(iso, {}).__setitem__(str(y), [v, why])
     for ind, (name, unit, group, need) in INDICATORS.items():
         body, updated = answers[ind]
         ensure(bool(body), f"{ind}: пустой ответ")
         same_base(ind, body[0]["indicator"]["value"], unit)
-        got = drop_broken(ind, parse(body, known, names))
+        raw = parse(body, known, names)
+        got = drop_broken(ind, raw)
+        for iso, row in raw.items():
+            for y, v in row.items():
+                if why := fault(ind, iso, y, row):
+                    drop(ind, iso, y, v, why)
         check(ind, need, got, previous(DATA / "wb" / f"{ind}.json"), focus)
         years = [y for v in got.values() for y in v]
         start, end = min(years), max(years)
@@ -244,12 +280,15 @@ def update() -> bool:
         doc = files[ind]
         for iso, y in lost:
             if iso in doc["v"] and doc["from"] <= y <= doc["to"]:
+                if (v := doc["v"][iso][y - doc["from"]]) is not None:
+                    drop(ind, iso, y, v, "lost")
                 doc["v"][iso][y - doc["from"]] = None
         # Страна, от которой после этого ничего не осталось, в счёт не идёт
         doc["v"] = {iso: row for iso, row in doc["v"].items() if any(v is not None for v in row)}
         index[ind]["countries"] = len(doc["v"])
 
     changed = [write_json(DATA / "wb" / f"{ind}.json", doc) for ind, doc in files.items()]
+    changed.append(write_json(DATA / "wb" / "dropped.json", {ind: {iso: dict(sorted(gone[ind][iso].items())) for iso in sorted(gone[ind])} for ind in sorted(gone)}))
     changed.append(write_json(DATA / "wb" / "index.json", index, compact=False))
     top = max(v["to"] for v in index.values())
     update_passport("wb", released=released, period=[str(FROM), str(top)],

@@ -150,6 +150,13 @@ export const SPECIAL_INDICATORS: Indicator[] = [
     refs: ['lafay1992', 'zaghini2003', 'laursen2015'],
     formula: r(v('LFI', 'k'), op('='), num('100'), paren(frac(r(v('x', 'k'), minus, v('m', 'k')), r(v('x', 'k'), plus, v('m', 'k'))), minus, frac(r(total('k', v('x', 'k')), minus, total('k', v('m', 'k'))), r(total('k', v('x', 'k')), plus, total('k', v('m', 'k'))))), frac(r(v('x', 'k'), plus, v('m', 'k')), r(total('k', v('x', 'k')), plus, total('k', v('m', 'k'))))),
     where: [['x_k, m_k', 'экспорт и импорт товара k'], ['LFI_k', 'в процентных пунктах'], ['индекс Михаэли', '100 · (x_k/Σx_k − m_k/Σm_k), тоже в процентных пунктах']],
+    formulaFor: (p) =>
+      p.variant === 'michaely'
+        ? {
+            formula: r(v('MI', 'k'), op('='), num('100'), paren(frac(v('x', 'k'), total('k', v('x', 'k'))), minus, frac(v('m', 'k'), total('k', v('m', 'k'))))),
+            where: [['x_k, m_k', 'экспорт и импорт товара k'], ['MI_k', 'индекс Михаэли в процентных пунктах: доля товара в экспорте минус его доля в импорте']],
+          }
+        : undefined,
     controls: [...controls, { k: 'variant', step: 'calc', label: 'Какой индекс', options: [{ id: 'lafay', label: 'Лафея', what: 'Учитывает вес товара и общий баланс страны' }, { id: 'michaely', label: 'Михаэли', what: 'Проще: доля товара в экспорте минус его доля в импорте' }] }],
     defaults: { ...defaults, countries: ['RUS'], level: 2, variant: 'lafay' },
     bands: [{ from: -100, to: 0, label: 'зависимость от ввоза' }, { from: 0, to: 100, label: 'специализация' }],
@@ -160,7 +167,7 @@ export const SPECIAL_INDICATORS: Indicator[] = [
       of(
         p,
         [trade('X', { flow: 'x', by: 'product', level: p.level ?? 2, ...goods(p) }), trade('M', { flow: 'm', by: 'product', level: p.level ?? 2, ...goods(p) }), trade('T', { flow: 'x' }), trade('N', { flow: 'm' })],
-        p.variant === 'michaely' ? '100*(X/T - M/N)' : '100*((X - M)/(X + M) - (T - N)/(T + N))*(X + M)/(T + N)',
+        p.variant === 'michaely' ? '100*(X/T - M/N)' : '100*(X - M - (X + M)*(T - N)/(T + N))/(T + N)',
         { k: 'num', digits: 2 },
       ),
   },

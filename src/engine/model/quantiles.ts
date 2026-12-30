@@ -15,13 +15,15 @@ const at = (tau: number) => fmt(tau, 2);
 const plain = (t: Term) => !t.sq && !t.by && !t.d && !oneMonth(t.v);
 
 /** Один коэффициент на одном квантиле. Слов «в среднем» здесь быть не может: это не среднее. */
-export function sayQuantile(c: SayContext, t: Term, e: Estimate, tau: number): string {
+export function sayQuantile(c: SayContext, t: Term, e: Estimate, tau: number, joint = false): string {
   if (!Number.isFinite(e.beta) || !Number.isFinite(e.p)) return '';
   if (e.p >= 0.1) return `Квантиль ${at(tau)}: связь не доказана, коэффициент нельзя отличить от нуля (${pText(e.p)}).`;
   const v = variable(c.data, t.v);
   const Y = low(termLabel(c.data, { ...c.y, ln: undefined }, c.names));
   const x = low(termLabel(c.data, { ...t, ln: undefined }, c.names));
   const weak = e.p >= 0.05 ? ' Значимо только на уровне 10 %.' : '';
+  // Рядом стоит квадрат, логарифм или произведение этой же переменной: её коэффициент один на все уровни уже не эффект
+  if (joint) return `Квантиль ${at(tau)}: коэффициент ${sig(e.beta)} читается вместе с квадратом, логарифмом или произведением этой же переменной, а не сам по себе.${weak}`;
   if (!plain(t) || c.y.d) return `Квантиль ${at(tau)}: коэффициент ${sig(e.beta)}.${weak}`;
   if (v.dummy) return c.y.ln ? `Квантиль ${at(tau)}: если есть «${v.label}», ${Y} ${shiftText(e.beta)} при прочих равных.${weak}` : `Квантиль ${at(tau)}: если есть «${v.label}», ${Y} отличается на ${sig(e.beta)} при прочих равных.${weak}`;
   if (c.y.ln && t.ln) return `Квантиль ${at(tau)}: если ${x} больше на 1${NBSP}%, ${Y} ${e.beta > 0 ? 'больше' : 'меньше'} на ${sig(Math.abs(e.beta))}${NBSP}% при прочих равных.${weak}`;
@@ -95,7 +97,7 @@ export function process(f: Frame, m: Fitted, coefs: Coef[]): NonNullable<ModelRe
   return coefs.filter((x) => !m.quant!.loose.includes(x.name)).map((x) => {
     const own = runs.filter(({ o }) => o.names.includes(x.name) && !o.loose.includes(x.name));
     const k = (o: (typeof runs)[number]['o']) => o.names.indexOf(x.name);
-    return { title: `${x.label}: коэффициент на разных квантилях`, over: 'Квантиль', x: own.map(({ tau }) => at(tau)), y: own.map(({ o }) => o.beta[k(o)]), lo: own.map(({ o }) => o.ci[k(o)][0]), hi: own.map(({ o }) => o.ci[k(o)][1]) };
+    return { title: `${x.label}: коэффициент на разных квантилях`, over: 'Квантиль', x: own.map(({ tau }) => at(tau)), at: own.map(({ tau }) => tau), y: own.map(({ o }) => o.beta[k(o)]), lo: own.map(({ o }) => o.ci[k(o)][0]), hi: own.map(({ o }) => o.ci[k(o)][1]) };
   });
 }
 
@@ -111,6 +113,8 @@ export function quantileNotes(f: Frame, fits: Fitted[]): Note[] {
   ];
   const loose = [...new Set(list.flatMap((m) => m.quant!.loose.map((x) => m.d.labels.get(x) ?? 'Константа')))];
   if (loose.length) out.push({ level: 'stop', title: 'Оценка не единственная', text: `${and(loose.map((x) => `«${x}»`))}: одинаково хорошо подходит целый отрезок коэффициентов, поэтому число в таблице лишь одно из многих, а ошибок и значимости у него нет. Так бывает, когда показатель принимает мало разных значений. Возьмите другой квантиль или обычную регрессию.` });
+  const vague = list.filter((m) => m.quant!.vague);
+  if (vague.length) out.push({ level: 'warn', title: 'Ошибки зависят от выбора решения', text: `Квантиль ${and(vague.map((m) => at(m.quant!.tau)))}: коэффициенты в таблице единственные, а эффекты можно немного сдвинуть, и подгонка не изменится. Ошибки считаются по остаткам, поэтому у другого, столь же хорошего решения они и значимость были бы другими. Уровень значимости у границы 5 или 10${NBSP}% здесь ненадёжен.` });
   const few = list.filter((m) => Math.min(m.quant!.tau, 1 - m.quant!.tau) * m.out.n < 10 * m.out.k);
   if (few.length) out.push({ level: 'warn', title: 'На краю мало наблюдений', text: `Квантиль ${and(few.map((m) => at(m.quant!.tau)))}: по одну сторону от него меньше 10 наблюдений на каждый из ${count(Math.max(...few.map((m) => m.out.k)), 'параметра', 'параметров', 'параметров')}. Ошибки там ненадёжны, возьмите квантиль ближе к середине.` });
   return out;

@@ -51,7 +51,7 @@ export function ResultChart({ out, kind, view, marks, at, onAt, svg, height }: P
     return (
       <Suspense fallback={<div className="chart-wait" style={{ height: 320 }} />}>
         {kind === 'fit' && m.fit ? (
-          <ScatterChart svg={svg} title="Факт и модель" diagonal dots={m.fit.x.map((x, i) => ({ id: String(i), label: m.fit!.label[i], x, y: m.fit!.y[i] }))} x={{ label: m.fit.xLabel, unit: { k: 'num' }, log: m.fit.log }} y={{ label: m.fit.yLabel, unit: { k: 'num' }, log: m.fit.log }} named={0} />
+          <ScatterChart svg={svg} title="Факт и модель" diagonal hidden={m.fit.hidden} dots={m.fit.x.map((x, i) => ({ id: String(i), label: m.fit!.label[i], x, y: m.fit!.y[i] }))} x={{ label: m.fit.xLabel, unit: { k: 'num' }, log: m.fit.log }} y={{ label: m.fit.yLabel, unit: { k: 'num' }, log: m.fit.log }} named={0} />
         ) : kind === 'irf' && m.paths ? (
           <div className="paths">
             {m.paths.map((p, i) => (
@@ -92,5 +92,5 @@ export function ResultChart({ out, kind, view, marks, at, onAt, svg, height }: P
     return <HeatChart svg={svg} title={out.title} axis={t.axis} series={series} unit={t.unit} middle={near1 ? 1 : undefined} at={at} onAt={onAt} />;
   }
   const mode = kind === 'area' || kind === 'share' ? kind : 'line';
-  return <TimeChart svg={svg} title={out.title} axis={t.axis} series={series} unit={t.unit} kind={mode} log={view.log && mode === 'line'} marks={marks} bands={out.bands} at={at} onAt={(p) => p.row !== 'other' && onAt?.(p)} height={height} />;
+  return <TimeChart svg={svg} title={out.title} axis={t.axis} series={series} unit={t.unit} kind={mode} log={view.log && mode === 'line' && series.some((s) => Array.from(s.y).some((v) => v > 0))} marks={marks} bands={out.bands} at={at} onAt={(p) => p.row !== 'other' && onAt?.(p)} height={height} />;
 }

@@ -78,7 +78,7 @@ export function inputPeriod(run: SheetRun): string {
   const edge = (a: Node | undefined, whole: string | undefined) => (a?.t === 'num' ? String(a.v) : a?.t === 'str' ? a.v : whole);
   const walk = (x: Node): void => {
     if (x.t === 'call') {
-      if (x.f.endsWith('_ЗА')) {
+      if (x.f.endsWith('_ЗА') || x.f === 'CAGR') {
         bounds.push(...[edge(x.args[1], all[0]), edge(x.args[2], all.at(-1))].flatMap((b) => (b ? [b] : [])));
       }
       x.args.forEach(walk);

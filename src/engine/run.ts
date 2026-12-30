@@ -61,7 +61,7 @@ export async function runRecipe(store: Store, r: Recipe, progress?: Progress): P
   const long = longStore(store);
   const d = await calculate(long, r, progress);
   if (!d.outcome.sources.includes('baci')) return d;
-  const notes = [...d.outcome.notes, ...(await longNotes(long, r, d.outcome.sources))];
+  const notes = [...d.outcome.notes, ...(await longNotes(long, r, d.outcome.sources, store))];
   const rank = { stop: 0, warn: 1, info: 2 };
   return { ...d, outcome: { ...d.outcome, long: true, notes: offerOnce(notes.sort((a, b) => rank[a.level] - rank[b.level])) } };
 }
@@ -80,7 +80,7 @@ async function calculate(store: Store, r: Recipe, progress?: Progress): Promise<
     const year = yearMissing(e);
     throw year ? new NotAvailable(`Данных о мировой торговле за ${year} год нет.`, 'Выберите годы, за которые есть данные BACI.') : e;
   });
-  const none = s.table ? s.table.y.every(Number.isNaN) : !!s.columns && !s.columns.rows.length;
+  const none = s.table ? s.table.y.every(Number.isNaN) : !!s.columns && !s.columns.rows.length && !s.nothing;
   const own = none ? ['За выбранные годы данных нет.'] : [...(ind.say?.(s, p) ?? []), ...(s.blind ?? [])];
   const said = own.length || !s.table ? own : sayTable(s.table, s.broken);
   return {

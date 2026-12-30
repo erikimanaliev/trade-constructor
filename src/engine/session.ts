@@ -4,7 +4,7 @@ import { httpStore } from './data/store';
 import type { Explained } from './lang/explain';
 import { storeOf } from './long';
 import type { Outcome } from './outcome';
-import type { Recipe } from './recipe';
+import { runKey, type Recipe } from './recipe';
 import { explainPoint, runRecipe, type Done } from './run';
 import type { Swap } from './swap';
 
@@ -47,7 +47,6 @@ export function faultOf(e: unknown): Fail {
   return { name: x?.name ?? 'Error', message: x?.message ?? String(e), what: x?.what, hint: x?.hint, status: x?.status, path: x?.path, at: x?.at, len: x?.len, block: x?.block, swap: x?.swap };
 }
 
-const keyOf = (r: Recipe) => JSON.stringify(r.mode === 'indicator' ? [r.id, r.p] : r.mode === 'formula' ? r.sheet : r.model);
 /** Столько последних расчётов держим готовыми: для объяснений, выгрузки и шага назад */
 const KEEP = 8;
 
@@ -55,7 +54,7 @@ export function open(base: string) {
   const store = httpStore(base);
   const done = new Map<string, Promise<Done>>();
   const get = (r: Recipe, progress?: (t: string) => void): Promise<Done> => {
-    const key = keyOf(r);
+    const key = runKey(r);
     let d = done.get(key);
     if (d) done.delete(key);
     else {

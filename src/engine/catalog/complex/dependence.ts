@@ -140,6 +140,24 @@ export const dependence: Indicator = {
     ['M_k', 'весь ввоз товара k'],
     ['HHI_k', 'концентрация поставщиков товара k: 10 000, если поставщик один'],
   ],
+  formulaFor: (p) =>
+    p.variant === 'ec'
+      ? {
+          formula: row(
+            eq(id('D'), frac(row(sum(row(id('k'), op(':'), sub(id('HHI'), id('k')), op('>'), text(fmt(EC, 0)), text(', '), sub(id('M'), id('k')), op('>'), sub(id('X'), id('k'))), sub(id('M'), id('k')))), sum(id('k'), sub(id('M'), id('k'))))),
+            op(','),
+            text(' '),
+            eq(sub(id('HHI'), id('k')), row(text('10 000 · '), sum(id('i'), sup(sub(id('s'), id('ik')), text('2'))))),
+          ),
+          where: [
+            ['D', 'доля ввоза, которая приходится на товары, зависимые по правилу Еврокомиссии'],
+            ['s_ik', 'доля страны i во ввозе товара k'],
+            ['M_k', 'весь ввоз товара k'],
+            ['X_k', 'весь собственный вывоз товара k'],
+            ['HHI_k', 'концентрация поставщиков товара k: 10 000, если поставщик один'],
+          ],
+        }
+      : undefined,
   controls: [
     { k: 'countries', step: 'data', label: 'Кто ввозит', max: 5, unions: false },
     { k: 'partner', step: 'data', label: 'Главный поставщик (весь мир значит любой)', world: true },

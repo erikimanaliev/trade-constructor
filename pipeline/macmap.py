@@ -66,15 +66,32 @@ def latest() -> str:
     return m[1]
 
 
+TABLE = "create table avg_t(e varchar, i varchar, y integer, t double, n integer, full_n integer, y0 integer, y1 integer, codes integer, low double, strange integer)"
+
+
 def average(con, archive: Path, year: int) -> None:
     """Простое среднее по товарам. Файл года весит 3,6 ГБ, поэтому читаем его прямо из архива."""
     with subprocess.Popen(["unzip", "-p", str(archive), f"Tariffs_2001_2019/mmhs6_{year}.csv"], stdout=subprocess.PIPE) as p:
         con.execute(f"""
-            insert into avg_t select e, i, {year}, avg(adv), count(*), count(adv), min(y), max(y), count(distinct hs6)
+            insert into avg_t select e, i, {year}, avg(adv), count(*), count(adv), min(y), max(y), count(distinct hs6), min(adv),
+                   count(*) filter (not regexp_full_match(lpad(hs6, 6, '0'), '(0[1-9]|[1-68][0-9]|7[0-689]|9[0-7])[0-9]{{4}}'))
             from read_csv('/dev/fd/{p.stdout.fileno()}', header=true, auto_detect=false, parallel=false, delim=',',
                           columns={{'i':'VARCHAR','e':'VARCHAR','hs6':'VARCHAR','y':'INTEGER','adv':'DOUBLE'}})
-            group by e, i""")
+            group by grouping sets ((e, i), ())""")
     ensure(p.returncode == 0, f"MAcMap: файл за {year} год не распаковался")
+
+
+def every_row(con) -> None:
+    """Каждая строка исходного файла: код товара настоящий, пошлина не меньше нуля, у всех пар один список товаров."""
+    # Строка без стран это итог по всему файлу: у всех пар список товаров один, поэтому и всего кодов столько же.
+    # Незнакомый код в одной паре число её строк не меняет, а здесь он лишний
+    for y in YEARS:
+        codes, low, strange = con.execute("select codes, low, strange from avg_t where y=? and e is null and i is null", [y]).fetchone()
+        ensure(codes == PRODUCTS and strange == 0, f"MAcMap {y}: кодов товаров {codes}, а должно быть {PRODUCTS}, непохожих на коды ГС {strange}")
+        ensure(low >= 0, f"MAcMap {y}: есть отрицательная пошлина {low}")
+    con.execute("delete from avg_t where e is null and i is null")
+    odd = con.execute(f"select count(*) from avg_t where n<>{PRODUCTS} or codes<>n or full_n<>n or y0<>y or y1<>y or not (t between 0 and 1) or low<0").fetchone()[0]
+    ensure(odd == 0, f"MAcMap: странных пар {odd}")
 
 
 def check(con) -> None:
@@ -82,8 +99,7 @@ def check(con) -> None:
     def rate(e: str, i: str, y: int) -> float:
         return con.execute("select 100*t from avg_t where e=? and i=? and y=?", [e, i, y]).fetchone()[0]
 
-    odd = con.execute(f"select count(*) from avg_t where n<>{PRODUCTS} or codes<>n or full_n<>n or y0<>y or y1<>y or not (t between 0 and 1)").fetchone()[0]
-    ensure(odd == 0, f"MAcMap: странных пар {odd}")
+    every_row(con)
     for y in YEARS:
         rows, imp, exp = con.execute("select count(*), count(distinct i), count(distinct e) from avg_t where y=?", [y]).fetchone()
         ensure((rows, imp, exp) == (152 * 188, 152, 189), f"MAcMap {y}: пар {rows}, импортёров {imp}, экспортёров {exp}")
@@ -100,7 +116,7 @@ def main() -> None:
     a = ap.parse_args()
 
     con = duckdb.connect()
-    con.execute("create table avg_t(e varchar, i varchar, y integer, t double, n integer, full_n integer, y0 integer, y1 integer, codes integer)")
+    con.execute(TABLE)
     with tempfile.TemporaryDirectory() as tmp:
         archive = a.zip or Path(tmp) / "macmap.zip"
         if not a.zip:

@@ -1,5 +1,6 @@
 import { and, capital, count, fmt, monthGen, period, plural } from '../format';
 import { NotAvailable, type Store } from '../data/store';
+import { caveats, type Use } from '../data/caveats';
 import { monthLabel } from '../data/series';
 import type { FitColumn, ModelResult, Note, Outcome, StepInfo, TestResult } from '../outcome';
 import type { ModelColumn, ModelSpec, Term } from '../recipe';
@@ -26,7 +27,9 @@ import { breuschGodfrey } from '../stats/series';
 import { checkOf, lines, runCheck, spurious, wholeShares, type Check } from './tasks';
 import { low, parts, reach, sameTerm, termLabel } from './terms';
 
-export { VARS, variable } from './vars';
+import { VARS, variable } from './vars';
+
+export { VARS, variable };
 export { termCode, termLabel } from './terms';
 
 type Progress = (text: string) => void;
@@ -48,6 +51,7 @@ export async function loadFrame(store: Store, spec: ModelSpec, progress?: Progre
 export function checkSpec(spec: ModelSpec): void {
   for (const c of spec.cols) {
     if (!c.x.length) throw new NotAvailable('В модели нет объясняющих переменных.', 'Добавьте хотя бы одну: без них оценивать нечего.');
+    if (c.y.sq || c.y.by || c.y.lag) throw new NotAvailable('Слева может стоять сам показатель, его логарифм или изменение, но не квадрат, не произведение и не прошлое значение.', 'Уберите это преобразование у зависимой переменной.');
     if (c.x.some((t) => sameTerm(t, c.y))) throw new NotAvailable(`«${termLabel(spec.data, c.y)}» стоит и слева, и справа.`, 'Уберите её из объясняющих переменных.');
     if (spec.data === 'series') wholeShares(c);
     if (c.method === 'ppml' && (c.y.ln || c.y.d)) throw new NotAvailable('PPML берёт саму величину, а не её логарифм или изменение.', 'Уберите преобразование у зависимой переменной или выберите МНК.');
@@ -69,9 +73,25 @@ export function checkSpec(spec: ModelSpec): void {
   }
 }
 
+/** Какие числа Всемирного банка вошли в выборку панели: по ним видно, о чём предупредить. */
+function usesOf(f: Frame, spec: ModelSpec): Use[] {
+  const terms = spec.task === 'synth' ? [spec.cols[0].y] : spec.cols.flatMap(every);
+  return [...new Set(terms.flatMap(parts))].flatMap((v) => {
+    if (!VARS.panel.some((q) => q.id === v && q.source === 'wb')) return [];
+    const by = new Map<string, number[]>();
+    for (let r = 0; r < f.n; r++) {
+      if (!f.inside[r]) continue;
+      const iso = String(f.keys[0].at(r));
+      by.set(iso, [...(by.get(iso) ?? []), f.time[r]]);
+    }
+    return [...by].map(([iso, years]) => ({ code: v, iso, years }));
+  });
+}
+
 /** Считает модель целиком: таблицу, проверки, слова, предупреждения, код и данные. */
 export async function runModel(store: Store, spec: ModelSpec, progress?: Progress): Promise<Outcome> {
   const f = await loadFrame(store, spec, progress);
+  if (f.kind === 'panel') f.late = [...(f.late ?? []), ...(await caveats(store, usesOf(f, spec)))];
   const names: Record<string, string> = spec.event ? { event: spec.event.label } : {};
   const check = f.kind === 'series' ? checkOf(spec.task) : null;
   if (check) return checked(f, spec, check, progress);
@@ -110,8 +130,9 @@ export async function runModel(store: Store, spec: ModelSpec, progress?: Progres
   const random = [...fits].reverse().find((m) => m.col.method === 're');
   const chosen = random && hausmanTests(f, random);
   if (chosen) tests.push(...chosen.tests.map((t) => own(random!, t)));
-  const gmm = [...fits].reverse().find((m) => m.gmm);
-  if (gmm) tests.push(...gmmTests(gmm).map((t) => own(gmm, t)));
+  // Проверки нужны каждому столбцу с GMM: у системного и разностного метода они разные
+  const gmm = fits.filter((m) => m.gmm);
+  for (const m of gmm) tests.push(...gmmTests(m).map((t) => own(m, m === gmm[gmm.length - 1] ? t : { ...t, id: `${t.id}-${fits.indexOf(m) + 1}` })));
   const quantiles = compare(f, fits, cols);
   if (quantiles) tests.push(...quantiles.tests);
   if (last.quant) {
@@ -129,7 +150,7 @@ export async function runModel(store: Store, spec: ModelSpec, progress?: Progres
     ...(chosen?.notes ?? []),
     ...gmmNotes(fits),
     ...quantileNotes(f, fits),
-    ...modelNotes(f, spec, fits, { vif: fits.flatMap((m) => vifOf(f, m)) }),
+    ...modelNotes(f, fits, { vif: fits.flatMap((m) => vifOf(f, m)) }),
   ];
   const model: ModelResult = {
     cols,
@@ -224,7 +245,7 @@ function twin(f: Frame, spec: ModelSpec, progress?: Progress): Outcome {
   return {
     title: c.title,
     say: c.say,
-    notes: c.notes,
+    notes: [...c.notes, ...(f.late ?? [])],
     steps: {
       data: { text: `${c.span[0]}–${c.span[1]}: ${count(c.rows.length / years, 'страна', 'страны', 'стран')} по годам` },
       filter: { text: c.lost ? `Не вошло из-за пропусков: ${count(c.lost, 'страна', 'страны', 'стран')}` : 'Все страны вошли в расчёт' },
@@ -251,7 +272,10 @@ function title(f: Frame, spec: ModelSpec): string {
 function headline(cols: FitColumn[], fits: Fitted[], f: Frame, held: Held[], study?: EventStudy | null): string[] {
   const m = fits[fits.length - 1];
   const c = cols[cols.length - 1];
-  const out = main(f, m, c).map((x) => (x.say!.startsWith('Связь не видна') ? `«${x.label}»: ${low(x.say!)}` : x.say!));
+  const out = main(f, m, c).map((x) => x.say!);
+  // Все переменные читаются только вместе: так и говорим, а не молчим
+  const joint = out.length ? undefined : c.coefs.find((x) => x.joint);
+  if (joint) out.push(`«${joint.label}»: ${low(joint.say!)}`);
   for (const { m: of, h } of held) if (of === m && h.breaks) out.push(sayHinge(f, m, h));
   if (study?.test && !study.test.ok) out.push(study.against ? `Расхождения были ещё до события (${pText(study.test.p!)}), поэтому всё изменение событию приписывать нельзя.` : `Показатель менялся ещё до события (${pText(study.test.p!)}), поэтому всё изменение событию приписывать нельзя.`);
   if (cols.length > 1 && out.length) out.push(`Это по последнему столбцу (${c.method}${m.fe.length ? ' с эффектами' : ''}${new Set(cols.map((x) => x.y)).size > 1 ? `, зависимая переменная «${c.y}»` : ''}).`);
@@ -282,7 +306,7 @@ function stepInfo(f: Frame, spec: ModelSpec, fits: Fitted[]): Outcome['steps'] {
     calc: {
       text: `${count(fits.length, 'столбец', 'столбца', 'столбцов')}: ${and([...new Set(fits.map((m) => METHOD[m.col.method]))])}, ${lo === hi ? fmt(lo, 0) : `от ${fmt(lo, 0)} до ${fmt(hi, 0)}`} ${plural(hi, 'наблюдение', 'наблюдения', 'наблюдений')}`,
     },
-    view: { text: spec.event ? 'Таблица коэффициентов и отклонения по годам' : 'Таблица коэффициентов' },
+    view: { text: spec.event && spec.cols.some((c) => c.x.some((t) => parts(t).includes('event'))) ? 'Таблица коэффициентов и отклонения по годам' : 'Таблица коэффициентов' },
   };
 }
 

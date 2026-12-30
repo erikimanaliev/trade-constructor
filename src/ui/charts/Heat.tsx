@@ -35,7 +35,9 @@ export function HeatChart({ title, axis, series, unit, middle, at, onAt, svg }: 
   const scroll = useRef<HTMLDivElement>(null);
   const names = useRef<SVGGElement>(null);
   const gone = scroll.current?.scrollLeft ?? 0;
-  const h = series.length * row + 28;
+  // Единица стоит отдельной строкой внизу: у выбранных строк она может быть не такой, как у всей таблицы
+  const foot = 18;
+  const h = series.length * row + 28 + foot;
   const { sc, colour, text } = useMemo(() => {
     const all = series.flatMap((s) => Array.from(s.y)).filter(Number.isFinite);
     const sorted = [...all].sort((a, b) => a - b);
@@ -98,12 +100,17 @@ export function HeatChart({ title, axis, series, unit, middle, at, onAt, svg }: 
                 </g>
               ))}
               {timeTicks(axis, Math.max(w, full) - label).map(({ i, text: t }) => (
-                <text key={i} x={label + (i + 0.5) * cw} y={h - 8} textAnchor="middle" fill={INK3}>
+                <text key={i} x={label + (i + 0.5) * cw} y={h - foot - 8} textAnchor="middle" fill={INK3}>
                   {t}
                 </text>
               ))}
               <g ref={names} className="chart-names">
                 {wide && !narrow && <rect width={label} height={h} fill={PAPER} />}
+                {sc.label && unit.k !== 'index' && (
+                  <text x={0} y={h - 5} fill={INK2}>
+                    {`Числа в клетках: ${sc.label}`}
+                  </text>
+                )}
                 {series.map((s, r) => (
                   <text key={s.id} x={0} y={r * row + (narrow ? 14 : row / 2)} dy={narrow ? 0 : '0.34em'} fontSize={14} fill={now?.r === r ? INK : INK2}>
                     {clip(s.label, narrow ? w : label - 12, 14)}

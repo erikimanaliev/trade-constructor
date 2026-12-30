@@ -1,5 +1,5 @@
 import { fmt, NBSP } from '../format';
-import { eq, frac, id, num, op, paren, row, sup } from '../formula';
+import { eq, frac, id, num, op, paren, row, sub, sup, text } from '../formula';
 import type { Params, Sheet } from '../recipe';
 import { countryLabel } from '../refs';
 import { about, ALL, BY, calc, flowOf, FLOWS, goods, LEVEL, mates, ONE_SHEET, PARTNERS, PRODUCTS, r, times, total, trade, v, whose, YEARS } from './build';
@@ -152,6 +152,18 @@ export const PRICE_INDICATORS: Indicator[] = [
     refs: ['xpi2009', 'silver2009', 'unctadtot'],
     formula: eq(id('ToT'), row(frac(v('P', 'x'), v('P', 'm')), times, num('100'))),
     where: [['P_x, P_m', 'индексы цен Фишера для экспорта и импорта'], ['покупательная способность', 'индекс стоимости экспорта, делённый на P_m'], ['валовые условия', 'индекс объёма импорта, делённый на индекс объёма экспорта']],
+    formulaFor: (p) =>
+      p.variant === 'income'
+        ? {
+            formula: eq(id('ITT'), row(frac(v('V', 'x'), v('P', 'm')), times, num('100'))),
+            where: [['V_x', 'индекс стоимости экспорта, первый год равен 100'], ['P_m', 'индекс цен Фишера для импорта']],
+          }
+        : p.variant === 'gross'
+          ? {
+              formula: eq(id('GBTT'), row(frac(row(v('V', 'm'), op('/'), v('P', 'm')), row(v('V', 'x'), op('/'), v('P', 'x'))), times, num('100'))),
+              where: [['V_m, V_x', 'индексы стоимости импорта и экспорта, первый год равен 100'], ['P_m, P_x', 'индексы цен Фишера для импорта и экспорта. Стоимость, делённая на цены, это физический объём']],
+            }
+          : undefined,
     controls: [ONE_SHEET('Страны', 11), YEARS, PARTNERS, PRODUCTS, CUT, { k: 'variant', step: 'calc', label: 'Какой индекс', options: [{ id: 'price', label: 'ценовые', what: 'Цены экспорта к ценам импорта' }, { id: 'income', label: 'покупательная способность экспорта', what: 'Сколько импорта можно купить на всю выручку от экспорта: её индекс делится на цены импорта' }, { id: 'gross', label: 'валовые', what: 'Физический объём импорта к физическому объёму экспорта' }] }],
     defaults: { countries: ['RUS', 'KAZ', 'UZB', 'CHN'], years: ALL, cut: 5, variant: 'price' },
     chart: 'line',
@@ -182,6 +194,13 @@ export const PRICE_INDICATORS: Indicator[] = [
     refs: ['chupilkin2025', 'silver2009'],
     formula: r(v('G', 'ij'), op('='), frac(total('k', v('p', 'ijk'), v('q', 'ijk')), total('k', v('p', 'iok'), v('q', 'ijk'))), times, num('100')),
     where: [['p_ijk', 'цена товара k из страны i для партнёра j'], ['p_iok', 'цена того же товара для всех остальных покупателей'], ['q_ijk', 'вес поставок партнёру']],
+    formulaFor: (p) =>
+      p.variant === 'sum'
+        ? undefined
+        : {
+            formula: r(v('G', 'ij'), op('='), sub(text('Med'), id('k')), op('('), frac(v('p', 'ijk'), v('p', 'iok')), op(')'), times, num('100')),
+            where: [['Med_k', 'медиана по товарам k: у половины товаров отношение цен больше, у половины меньше'], ['p_ijk', 'цена товара k из страны i для партнёра j'], ['p_iok', 'цена того же товара для всех остальных покупателей']],
+          },
     controls: [ONE_SHEET('Кто продаёт', 11), { k: 'partner', step: 'data', label: 'Кто покупает' }, YEARS, PRODUCTS, { k: 'variant', step: 'calc', label: 'Как усреднить', options: [{ id: 'sum', label: 'по весу покупок', what: 'Крупные товары важнее' }, { id: 'median', label: 'медиана по товарам', what: 'Меньше боится выбросов' }] }],
     defaults: { countries: ['CHN'], years: ALL, partner: 'RUS', variant: 'median' },
     bands: [{ from: 0, to: 100, label: 'дешевле, чем другим' }, { from: 100, to: 1e9, label: 'дороже, чем другим' }],

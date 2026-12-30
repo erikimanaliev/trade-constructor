@@ -1,6 +1,6 @@
 import type { ExportMatrix } from '../../calc/complexity';
 import { prody as prodyOf } from '../../calc/prody';
-import { known, loadWorldYear, RULE, type ComplexYear, type Macro } from '../../calc/worldyear';
+import { knownAt, loadWorldYear, RULE, type ComplexYear, type Macro } from '../../calc/worldyear';
 import { width, yearAxis } from '../../data/grid';
 import { NotAvailable, type Store } from '../../data/store';
 import { loadGrid } from '../../data/trade';
@@ -11,7 +11,8 @@ import { notSameFor, sameFor } from '../../say';
 import { USD } from '../../unit';
 import { blindFor, unevenYears } from '../../unseen';
 import type { Indicator } from '../types';
-import { cell, columnsOf, COUNT, during, fourDigits, info, listed, mirrored, pct, PPP, preliminary, SHARE, span } from './common';
+import type { Note } from '../../outcome';
+import { cell, columnsOf, COUNT, during, fourDigits, info, listed, mirrored, pct, PPP, preliminary, SHARE, span, warn } from './common';
 
 const INCOME = 'wb/NY.GDP.PCAP.PP.KD.json';
 const RULES = `Берём страны, где живёт не меньше ${fmt(RULE.people / 1e6, 0)}${NBSP}млн человек, экспорт не меньше ${fmt(RULE.exports / 1e6, 0)}${NBSP}млрд долларов и Всемирный банк знает ВВП на душу по ППС.`;
@@ -19,7 +20,10 @@ const heading = (k: number) => String(k).padStart(4, '0');
 
 interface Basket {
   w: ComplexYear;
-  countries: { iso: string; code: number; income: number; total: number; expy: number }[];
+  /** at: за какой год взят доход. Если за нужный его нет, это последний известный */
+  countries: { iso: string; code: number; income: number; at: number; total: number; expy: number }[];
+  /** Какую часть PRODY товара дают страны с доходом за более ранний год */
+  late: Map<number, { part: number; who: string[] }>;
   prody: Map<number, number>;
 }
 
@@ -30,17 +34,35 @@ async function basket(store: Store, year: number): Promise<Basket> {
   const use = w.big.flatMap((i) => {
     const code = w.all.countries[i];
     const iso = BY_CODE.get(code)?.i ?? '';
-    const y = known(income, iso, year);
-    return y > 0 ? [{ i, iso, code, income: y, total: w.total[i] }] : [];
+    const at = knownAt(income, iso, year);
+    const y = at === null ? NaN : income.v[iso][at - income.from]!;
+    return y > 0 ? [{ i, iso, code, income: y, at: at!, total: w.total[i] }] : [];
   });
   const m: ExportMatrix = { countries: use.map((u) => u.code), products: w.all.products, x: new Float64Array(use.length * np) };
   use.forEach((u, n) => m.x.set(w.all.x.subarray(u.i * np, (u.i + 1) * np), n * np));
+  const late: Basket['late'] = new Map();
+  if (use.some((u) => u.at < year))
+    w.all.products.forEach((k, p) => {
+      // Вес страны в PRODY это доля товара в её экспорте, делённая на сумму таких долей
+      const part = use.map((u, n) => ({ u, s: m.x[n * np + p] / u.total }));
+      const all = part.reduce((s, x) => s + x.s, 0);
+      const old = part.filter((x) => x.u.at < year && x.s > 0).sort((a, b) => b.s - a.s);
+      if (all && old.length) late.set(k, { part: old.reduce((s, x) => s + x.s, 0) / all, who: old.map((x) => x.u.iso) });
+    });
   const r = prodyOf(m, Float64Array.from(use, (u) => u.income));
   return {
     w,
-    countries: use.map((u, n) => ({ iso: u.iso, code: u.code, income: u.income, total: u.total, expy: r.expy[n] })),
+    countries: use.map((u, n) => ({ iso: u.iso, code: u.code, income: u.income, at: u.at, total: u.total, expy: r.expy[n] })),
+    late,
     prody: new Map(w.all.products.flatMap((k, p) => (Number.isNaN(r.prody[p]) ? [] : [[k, r.prody[p]] as const]))),
   };
+}
+
+/** Доход за более ранний год: называем страну и год, иначе число выглядит как доход выбранного года. */
+function carried(b: Basket, year: number, shown: (iso: string) => boolean): Note[] {
+  const list = b.countries.filter((c) => c.at < year && shown(c.iso));
+  if (!list.length) return [];
+  return [warn('Доход взят за более ранний год', `За ${year} год ВВП на душу по ППС у Всемирного банка ещё нет, поэтому взят последний известный: ${listed(list.map((c) => `${countryLabel(c.iso)} (${c.at})`), 8)}. Цены те же, 2021 года, но сам доход за это время мог измениться.`)];
 }
 
 /** Прямая ln EXPY = a + b·ln дохода по всем странам: сколько обычно «стоит» набор экспорта при таком доходе. */
@@ -117,12 +139,13 @@ export const expy: Indicator = {
           { id: 'x', label: 'Экспорт', unit: USD, get: (c) => c.total },
         ],
         'expy',
-        { scatter: { x: 'income', y: 'expy', size: 'x' } },
+        { scatter: { x: 'income', y: 'expy', size: 'x' }, ...(list.some((c) => c.at < year) ? { texts: [{ id: 'at', label: 'Год дохода', get: (c) => String(c.at) }] } : {}) },
       ),
       blind: await blindFor(store, list.map((c) => c.iso), year),
       notes: [
         ...(await preliminary(store, year)),
         ...(await mirrored(store, list.map((c) => c.iso), [year, year])),
+        ...carried(b, year, (iso) => list.some((c) => c.iso === iso)),
         ...(lost.length ? [info('Не все страны попали в расчёт', `${RULES} Поэтому здесь нет: ${listed(lost.map((i) => countryLabel(i)), 8)}.`)] : []),
       ],
       records: b.w.records,
@@ -194,7 +217,7 @@ export const expyYears: Indicator = {
     return {
       table: { axis: yearAxis(from, to), dim: 'country', rows: chosen.map((iso) => ({ id: iso, label: countryLabel(iso), country: iso })), y, unit: PPP },
       broken: await unevenYears(store, chosen, p.years, {}),
-      notes: [...(await preliminary(store, to)), ...(await mirrored(store, chosen, p.years))],
+      notes: [...(await preliminary(store, to)), ...(await mirrored(store, chosen, p.years)), ...carried(b, base, () => true)],
       records: b.w.records + grids.reduce((s, g) => s + g.rows, 0),
       steps: {
         data: { text: `Экспорт ${count(chosen.length, 'страны', 'стран', 'стран')} по товарам за ${span(p.years)} и мировая торговля за ${base} год` },
@@ -217,6 +240,19 @@ export const expyYears: Indicator = {
     return [...(d.length === 1 ? [`EXPY ${tell(d[0])}.`] : [`${d[0].b > d[0].a ? 'Сильнее всех корзина сдвинулась к «богатым» товарам' : 'Ни у кого корзина не сдвинулась к «богатым» товарам, меньше всего снизилась'} у ${tell(d[0])}.`, `На другом конце ${tell(d[d.length - 1])}.`]), ...told];
   },
 };
+
+/** Товары, цену которых заметно определяет доход, взятый за более ранний год */
+function leaning(b: Basket, year: number, list: number[]): Note[] {
+  const hit = list.flatMap((k) => ((l) => (l && l.part >= 0.1 ? [{ k, ...l }] : []))(b.late.get(k))).sort((x, y) => y.part - x.part);
+  if (!hit.length) return [];
+  const at = new Map(b.countries.map((c) => [c.iso, c.at]));
+  return [
+    warn(
+      'Доход взят за более ранний год',
+      `За ${year} год ВВП на душу по ППС есть не у всех стран, взят последний известный. Заметно на нём держатся: ${listed(hit.map((x) => `${productLabel(heading(x.k))} (${countryLabel(x.who[0])}, доход за ${at.get(x.who[0])} год, ${pct(x.part, 0)} веса)`), 3)}. Если доход этих стран изменился, PRODY таких товаров тоже другой.`,
+    ),
+  ];
+}
 
 export const prody: Indicator = {
   id: 'prody',
@@ -261,7 +297,7 @@ export const prody: Indicator = {
         ],
         'prody',
       ),
-      notes: [...(await preliminary(store, year))],
+      notes: [...(await preliminary(store, year)), ...leaning(b, year, list)],
       records: b.w.records,
       steps: {
         data: { text: `BACI, ${year} год: ${count(b.w.records, 'запись', 'записи', 'записей')} «страна и товар». ВВП на душу из данных Всемирного банка` },

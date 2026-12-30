@@ -12,7 +12,7 @@ import csv
 import io
 import zipfile
 
-from common import DATA, fetch, write_json
+from common import DATA, ensure, fetch, read_json, write_json
 
 WITS = "https://wits.worldbank.org/data/public/concordance/Concordance_{}_to_{}.zip"
 # Редакции ГС, в которых на сайте лежит BACI
@@ -67,7 +67,26 @@ def parse(raw: bytes) -> dict[str, str]:
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         name = next(n for n in z.namelist() if n.lower().endswith(".csv"))
         lines = list(csv.reader(io.StringIO(z.read(name).decode("latin-1"))))
-    return {r[0].zfill(6): r[2].strip() for r in lines[1:] if r}
+    out: dict[str, str] = {}
+    for r in lines[1:]:
+        if r:
+            code, to = r[0].zfill(6), r[2].strip()
+            ensure(out.get(code, to) == to, f"{name}: у кода {code} два разных соответствия, {out.get(code)} и {to}")
+            out[code] = to
+    return out
+
+
+def goods(year: str) -> set[str]:
+    """Все шестизначные коды, которые есть в торговле на сайте, для этой редакции ГС."""
+    lists = read_json(DATA / "refs" / "products.json")
+    return {head + tail[n : n + 2] for head, _, tail in lists["headings" if year == "2012" else "long"] for n in range(0, len(tail), 2)} - {"999999"}
+
+
+def whole(year: str, of: dict[str, dict[str, str]], need: set[str]) -> None:
+    """Код, которого нет в ключе, сайт молча отнёс бы к прочему. Так из капитальных товаров выпали бы телефоны."""
+    for name, got in of.items():
+        lost = sorted(need - set(got))
+        ensure(not lost, f"классы ГС {year}, {name}: в ключе WITS нет кодов {', '.join(lost[:5])}, всего {len(lost)}")
 
 
 def group(sitc: dict[str, str], bec: dict[str, str]) -> dict[str, dict[str, str]]:
@@ -103,6 +122,7 @@ def build() -> None:
     result = {}
     for year, code in HS.items():
         of = group(parse(fetch(WITS.format(code, "S3"))), parse(fetch(WITS.format(code, "BE"))))
+        whole(year, of, goods(year))
         result[year] = {name: squeeze(m, ORDER[name]) for name, m in of.items()}
     write_json(DATA / "refs" / "classes.json", result)
 

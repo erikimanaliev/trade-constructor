@@ -1,7 +1,7 @@
 import { alive, width, type Val } from '../data/grid';
 import type { Env } from './evaluate';
 import { lagSize, pick } from './explain';
-import { align } from '../unit';
+import { align, level } from '../unit';
 import { EDGE, findFunction, yearHow, type PriceSums } from './functions';
 import { refs, type Node } from './parse';
 
@@ -10,7 +10,7 @@ export const HOLE = 'н/д';
 
 /** Где на листах Excel лежат блоки данных. Строки всех блоков с одной разбивкой идут в одном порядке. */
 export interface Sheets {
-  [block: string]: { name: string; row: Map<string, number>; first: number; last: number; col: Map<string, string>; /** Строка, где уже лежит сумма */ sum?: number };
+  [block: string]: { name: string; row: Map<string, number>; first: number; last: number; col: Map<string, string>; /** Строка, где уже лежит сумма */ sum?: number; /** Строки, которые на листе есть, а в самом блоке нет: пустые клетки, торговли не было */ blank?: Map<string, number> };
 }
 
 /** Индекс цен цепной, в одну ячейку он не помещается: его шаги лежат на отдельном листе. */
@@ -28,7 +28,7 @@ export interface ExcelContext {
   memo: Map<Node, Val>;
   prices?: Map<Node, PriceSheet>;
   /** Блоки-формулы: в них после правки данных могут появиться отрицательные числа */
-  calc?: Set<string>;
+  calc?: Record<string, Node>;
 }
 
 export interface ExcelFormula {
@@ -126,7 +126,7 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
   /** Функция от нескольких периодов одной строки. strict: если хоть один период неизвестен, ответа нет. Иначе такие периоды пропускаются. */
   function many(f: string, x: Node, list: string[], strict = true): S {
     if (!list.length || list.length > 250) return no();
-    if (x.t === 'ref' && has(x) && (list.length > 2 || !strict)) {
+    if (x.t === 'ref' && has(x) && (list.length > 2 || !strict) && !list.some((l) => idle(x, l))) {
       const r = line(x, list);
       return atom(strict ? `IF(COUNT(${r})=${list.length},${f}(${r}),NA())` : `${f}(${r})`);
     }
@@ -136,12 +136,19 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
     return list.some((l) => Number.isNaN(pick(c.memo.get(x)!, item, l) ?? NaN)) ? no() : atom(`${f}(${all.map((y) => y.s).join(',')})`);
   }
 
+  /** Торговли в клетке не было, и она пустая. В сумме это ноль, но сам Excel пустую клетку числом не считает */
+  function idle(x: Ref, at: string): boolean {
+    const v = c.env[x.id];
+    const r = v.dim === 'total' || c.calc?.[x.id] ? -1 : v.items.findIndex((i) => i.id === item);
+    return r >= 0 && !!v.on && !alive(v, r * width(v) + slot(v, at));
+  }
+
   function has(x: Ref): boolean {
     return c.env[x.id].dim === 'total' || !!c.sheets[x.id]?.row.has(item);
   }
 
   function line(x: Node, list: string[]): string {
-    if (x.t !== 'ref' || !has(x)) return no();
+    if (x.t !== 'ref' || !has(x) || list.some((l) => idle(x, l))) return no();
     const last = cell(x, list[list.length - 1]).s;
     return `${cell(x, list[0]).s}:${last.slice(last.lastIndexOf('!') + 1)}`;
   }
@@ -161,9 +168,13 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
         // Строки нет в этом блоке: торговли не было, это ноль
         if (r === undefined) {
           const none = v.rest[slot(v, at)] ?? NaN;
-          return Number.isNaN(none) ? no() : atom(NUMBER(none));
+          if (Number.isNaN(none)) return no();
+          // Строка на листе есть, просто пустая: ссылка на неё оживёт, когда число впишут
+          const empty = s.blank?.get(item);
+          return empty && k && !none ? { s: `${quoteSheet(s.name)}!${k}${empty}+0`, p: 1 } : atom(NUMBER(none));
         }
-        return k ? atom(`${quoteSheet(s.name)}!${k}${r}`) : no();
+        if (!k) return no();
+        return idle(x, at) ? { s: `${quoteSheet(s.name)}!${k}${r}+0`, p: 1 } : atom(`${quoteSheet(s.name)}!${k}${r}`);
       }
       case 'neg':
         return { s: `-${wrap(cell(x.a, at), 9)}`, p: 2 };
@@ -182,37 +193,37 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
   function call(x: Extract<Node, { t: 'call' }>, at: string): S {
     const [a, b] = x.args;
     const v = c.memo.get(a)!;
-    const each = (f: string) => atom(`${f}(${x.args.map((y) => known(cell(y, at)).s).join(',')})`);
+    const k = even(x.f === 'ЕСЛИ' ? x.args.slice(1) : x.args);
+    const each = (f: string) => atom(`${f}(${x.args.map((y, i) => known(times(cell(y, at), k[i])).s).join(',')})`);
     if (SIMPLE[x.f]) return atom(`${SIMPLE[x.f]}(${cell(a, at).s})`);
     /** Число позиций меньше числа строк это ошибка в данных: ответа нет */
     const sized = (s: S): S => (b ? atom(`IF(${cell(b, at).s}>=${counted(a, at).s},${s.s},NA())`) : s);
     if (FOLD[x.f]) return x.args.length > 1 ? each(FOLD[x.f]) : v.dim === 'total' ? cell(a, at) : x.f === 'СУММА' ? total(a, at) : fold(FOLD[x.f], a, at);
     switch (x.f) {
       case 'ДОЛЯ':
-        return bin(cell(a, at), '/', b ? cell(b, at) : total(a, at));
+        return b ? bin(times(cell(a, at), scale(x)[0]), '/', times(cell(b, at), scale(x)[1])) : bin(cell(a, at), '/', total(a, at));
       case 'СЧЁТ':
         return counted(a, at);
       case 'РАНГ': {
         // У строки без торговли места нет
         if (Number.isNaN(pick(c.memo.get(x)!, item, at) ?? NaN)) return no();
-        // Нулевые строки без торговли в месте не участвуют. Мешают они, только если есть отрицательные
-        if (column(a, at).some((y) => y < 0) && living(a, at, true).length) return no();
-        if (a.t === 'ref') return atom(`RANK(${cell(a, at).s},${area(a, at)})`);
+        // Строки без торговли в месте не участвуют. Среди неотрицательных чисел они и так ниже всех
+        if (a.t === 'ref' && (!signed(a, at) || !living(a, at, true).length)) return own(a, at, atom(`RANK(${cell(a, at).s},${area(a, at)})`));
         const mine = wrap(cell(a, at), 1);
-        return { s: `1+SUM(${masked(a, at, (r) => `IF(${wrap(r, 1)}>${mine},1,0)`)})`, p: 1 };
+        return own(a, at, { s: `1+SUM(${masked(a, at, (r) => `IF(${wrap(r, 1)}>${mine},1,0)`, false, true)})`, p: 1 });
       }
       case 'НОРМ':
-        return { s: `(${bin(cell(a, at), '-', fold('AVERAGE', a, at)).s})/${fold('STDEV', a, at).s}`, p: 2 };
+        return own(a, at, { s: `(${bin(cell(a, at), '-', fold('AVERAGE', a, at)).s})/${fold('STDEV', a, at).s}`, p: 2 });
       case 'МИНМАКС':
-        return { s: `(${bin(cell(a, at), '-', fold('MIN', a, at)).s})/(${fold('MAX', a, at).s}-${fold('MIN', a, at).s})`, p: 2 };
+        return own(a, at, { s: `(${bin(cell(a, at), '-', fold('MIN', a, at)).s})/(${fold('MAX', a, at).s}-${fold('MIN', a, at).s})`, p: 2 });
 
       case 'ЛАГ':
-        return cell(a, moved(a, at, lagSize(x, v, c.memo)));
+        return past(x, at);
       case 'РАЗНОСТЬ':
-        return bin(cell(a, at), '-', cell(a, moved(a, at, lagSize(x, v, c.memo))));
+        return bin(cell(a, at), '-', past(x, at));
       case 'РОСТ': {
-        const past = cell(a, moved(a, at, lagSize(x, v, c.memo)));
-        return atom(`IF(${known(past).s}>0,(${bin(cell(a, at), '/', past).s}-1)*100,NA())`);
+        const was = past(x, at);
+        return atom(`IF(${known(was).s}>0,(${bin(cell(a, at), '/', was).s}-1)*100,NA())`);
       }
       case 'ИНДЕКС': {
         const past = base(a, b);
@@ -249,6 +260,8 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
         return atom(`IF(SUMPRODUCT(ISNUMBER(${p})*ISNUMBER(${q}))<3,NA(),CORREL(${p},${q}))`);
       }
       case 'ПОГОДАМ':
+        // Год без всех двенадцати месяцев сайт не считает: неизвестный месяц не ноль
+        if (v.axis.kind === 'month' && v.axis.labels.filter((l) => l.startsWith(`${at}-`)).length < 12) return atom('NA()');
         return v.axis.kind === 'month' ? many(b?.t === 'str' && yearHow(b.v) === 'mean' ? 'AVERAGE' : 'SUM', a, v.axis.labels.filter((l) => l.startsWith(`${at}-`))) : cell(a, at);
 
       case 'HHI':
@@ -290,19 +303,42 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
       }
 
       case 'ЕСЛИ':
-        return atom(`IF(${test(a, (y) => known(cell(y, at))).s},${cell(b, at).s},${cell(x.args[2], at).s})`);
+        return atom(`IF(${test(a, (y) => known(cell(y, at))).s},${times(cell(b, at), k[0]).s},${times(cell(x.args[2], at), k[1]).s})`);
       case 'ОКРУГЛ': {
         return atom(`ROUND(${known(cell(a, at)).s},${b ? (b.t === 'num' ? b.v : no()) : 0})`);
       }
-      case 'ЕСЛИПУСТО':
-        if (a.t === 'ref' && has(a)) return atom(`IF(ISNUMBER(${cell(a, at).s}),${cell(a, at).s},${cell(b, at).s})`);
+      case 'ЕСЛИПУСТО': {
+        const or = () => times(cell(b, at), k[1]);
+        if (a.t === 'ref' && has(a)) return atom(`IF(ISNUMBER(${cell(a, at).s}),${times(cell(a, at), k[0]).s},${or().s})`);
         // Периода нет в первой части совсем: остаётся вторая
-        if (slot(v, at) < 0) return cell(b, at);
+        if (slot(v, at) < 0) return or();
         if (folds(a) && Number.isNaN(pick(v, item, at) ?? NaN)) return no();
-        return atom(`IFERROR(${known(cell(a, at)).s},${cell(b, at).s})`);
+        return atom(`IFERROR(${known(times(cell(a, at), k[0])).s},${or().s})`);
+      }
       default:
         return no();
     }
+  }
+
+  /** Прошлое значение. Если число периодов само считается по данным, его правка должна менять ответ: период выбирает ВЫБОР */
+  function past(x: Extract<Node, { t: 'call' }>, at: string): S {
+    const [a, b] = x.args;
+    const v = c.memo.get(a)!;
+    if (!b || !refs(b).size) return cell(a, moved(a, at, lagSize(x, v, c.memo)));
+    const all = v.axis.labels.slice(0, v.axis.labels.indexOf(at)).reverse().slice(0, 250);
+    if (!all.length) return no();
+    const k = cell(b, at).s;
+    return atom(`CHOOSE(IF(${k}=INT(${k}),${k},0),${all.map((l) => known(cell(a, l)).s).join(',')})`);
+  }
+
+  /** Множители частей, которые складывают или подставляют одну вместо другой: доля рядом с процентами переводится в проценты */
+  function even(args: Node[]): number[] {
+    return level(...args.map((y) => c.memo.get(y)?.unit ?? { k: 'num' as const }));
+  }
+
+  /** Множители двух частей ДОЛЯ: проценты и доля от 0 до 1 приводятся к одному масштабу */
+  function scale(x: Extract<Node, { t: 'call' }>): [number, number] {
+    return align('/', c.memo.get(x.args[0])!.unit, c.memo.get(x.args[1])!.unit);
   }
 
   function base(a: Node, b: Node): S {
@@ -335,8 +371,32 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
     return v.items.map((_, i) => v.y[i * width(v) + k]);
   }
 
+  /** Блоки с данными, из которых собрано выражение: промежуточные формулы раскрыты. null: в них есть лаги или средние за отрезок */
+  function sources(x: Node): Ref[] | null {
+    const out: Ref[] = [];
+    const visit = (y: Node): boolean =>
+      steady(y) &&
+      [...refs(y)].every((id) => {
+        if (c.env[id].dim === 'total') return true;
+        const calc = c.calc?.[id];
+        if (calc) return c.memo.has(calc) && visit(calc);
+        if (!out.some((r) => r.id === id)) out.push({ t: 'ref', id, at: 0, len: 0 });
+        return true;
+      });
+    return visit(x) ? out : null;
+  }
+
+  /** Условие «торговля в строке есть» для блока данных. У сальдо пустая клетка и ноль это разные вещи, у остальных ноль и есть её отсутствие */
+  function traded(r: Ref, where: string): string {
+    return c.env[r.id].on ? `ISNUMBER(${where})` : `${where}<>0`;
+  }
+  function any(test: string[]): string {
+    return test.length > 1 ? `${test.map((y) => `(${y})`).join('+')}>0` : test[0];
+  }
+
   /**
-   * Строка без торговли в свёртки не входит. Если её значение изменило бы ответ, добавляем условие: хотя бы на одном листе не ноль.
+   * Строка без торговли в свёртки не входит. Она может быть в данных сейчас или появиться после правки, поэтому условие
+   * стоит в формуле всегда, когда такая строка меняет ответ: хотя бы на одном листе не ноль.
    * zero: ответ меняет и нулевая строка (среднее, медиана, минимум), а не только ненулевая (сумма).
    */
   function living(x: Node, at: string, zero = false): string[] {
@@ -348,11 +408,25 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
       const n = i * width(v) + k;
       return !alive(v, n) && !Number.isNaN(v.y[n]) && (zero || v.y[n] !== 0);
     });
-    if (!harm) return [];
-    const ids = [...refs(x)].filter((id) => c.env[id].dim !== 'total');
-    if (!steady(x) || ids.some((id) => c.env[id].on)) return no();
-    const test = ids.map((id) => `${area({ t: 'ref', id, at: 0, len: 0 }, at)}<>0`);
-    return [test.length > 1 ? `${test.map((y) => `(${y})`).join('+')}>0` : test[0]];
+    const from = sources(x);
+    if (!from) return harm ? no() : [];
+    // У показателей, где нет числа, стоит пропуск: в них живая любая строка
+    if (from.some((r) => Number.isNaN(c.env[r.id].rest[slot(c.env[r.id], at)] ?? NaN))) return harm ? no() : [];
+    if (!harm && !zero && !v.rest[k]) return [];
+    // Пустые клетки самого блока функции Excel пропускают и без условия
+    if (x.t === 'ref' && !c.calc?.[x.id] && c.env[x.id].on) return [];
+    try {
+      return [any(from.map((r) => traded(r, area(r, at))))];
+    } catch (e) {
+      if (harm || !(e instanceof NoExcel)) throw e;
+      return [];
+    }
+  }
+
+  /** Место и шкала есть только у строки с торговлей */
+  function own(x: Node, at: string, s: S): S {
+    const from = x.t === 'ref' && c.env[x.id].on && !c.calc?.[x.id] ? [x] : living(x, at, true).length ? sources(x)! : [];
+    return from.length ? atom(`IF(${any(from.map((r) => traded(r, cell(r, at).s)))},${s.s},NA())`) : s;
   }
 
   /** Выражение берёт только один и тот же период: без лагов, приростов и средних за отрезок */
@@ -396,11 +470,13 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
 
   /** Могут ли в таблице быть отрицательные числа: они есть сейчас или появятся, когда поменяют данные */
   function signed(x: Node, at: string): boolean {
-    return x.t !== 'ref' || !!c.calc?.has(x.id) || column(x, at).some((v) => v < 0);
+    return x.t !== 'ref' || !!c.calc?.[x.id] || column(x, at).some((v) => v < 0);
   }
 
   function fold(f: string, x: Node, at: string, positive = false): S {
     if (f === 'SUM' && x.t === 'ref' && !(positive && signed(x, at))) return total(x, at);
+    // Среднее по торгующим строкам обходится без формулы массива
+    if (f === 'AVERAGE' && x.t === 'ref' && !positive && living(x, at, true)[0] === `${area(x, at)}<>0`) return atom(`AVERAGEIF(${area(x, at)},"<>0")`);
     return atom(`${f}(${list(x, at, positive)})`);
   }
 
@@ -447,7 +523,7 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
       case 'ref': {
         const s = c.sheets[x.id] ?? no();
         const r = area(x, at);
-        const absent = v.items.length <= s.last - s.first;
+        const absent = v.items.length <= s.last - s.first || (!!v.on && !c.calc?.[x.id] && v.items.some((_, i) => !alive(v, i * width(v) + slot(v, at))));
         areas.add(r);
         // Пустая ячейка в арифметике Excel это ноль. Для торговли так и надо, а строку с пропуском исключаем
         if (absent && !Number.isNaN(v.rest[slot(v, at)])) return plain(atom(r), [`ISNONTEXT(${r})`]);
@@ -478,12 +554,12 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
     const [a, b] = x.args;
     const av = c.memo.get(a)!;
     const r = range(a, at);
-    const was = () => range(a, moved(a, at, lagSize(x, av, c.memo)));
+    const was = () => (b && refs(b).size ? no() : range(a, moved(a, at, lagSize(x, av, c.memo))));
     switch (x.f) {
       case 'ДОЛЯ': {
         if (!b) return plain(bin(r, '/', total(a, at)), r.ok);
         const d = range(b, at);
-        return plain(bin(r, '/', d), r.ok, d.ok, c.memo.get(b)!.dim === 'total' ? [] : [`${wrap(d, 1)}<>0`]);
+        return plain(bin(times(r, scale(x)[0]), '/', times(d, scale(x)[1])), r.ok, d.ok, c.memo.get(b)!.dim === 'total' ? [] : [`${wrap(d, 1)}<>0`]);
       }
       case 'LN':
       case 'LOG10':
@@ -491,7 +567,8 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
       case 'КОРЕНЬ':
         return plain(atom(`SQRT(${r.s})`), r.ok, [`${wrap(r, 1)}>=0`]);
       case 'EXP':
-        return plain(atom(`EXP(${r.s})`), r.ok);
+        // Число, которого Excel не вмещает, выпадает, как и на сайте
+        return plain(atom(`EXP(${r.s})`), r.ok, [`ISNUMBER(EXP(${r.s}))`]);
       case 'МОДУЛЬ':
         return plain(atom(`ABS(${r.s})`), r.ok);
       case 'ЛАГ':
@@ -503,8 +580,9 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
       case 'МИН':
       case 'МАКС': {
         if (x.args.length !== 2) return no();
-        const q = range(b, at);
-        return plain({ s: `(${r.s}+${q.s}${x.f === 'МИН' ? '-' : '+'}ABS(${bin(r, '-', q).s}))/2`, p: 2 }, r.ok, q.ok);
+        const other = range(b, at);
+        const [m, q] = [times(r, even(x.args)[0]), times(other, even(x.args)[1])];
+        return plain({ s: `(${m.s}+${q.s}${x.f === 'МИН' ? '-' : '+'}ABS(${bin(m, '-', q).s}))/2`, p: 2 }, r.ok, other.ok);
       }
       case 'ЕСЛИ': {
         const p = test(a, (y) => range(y, at));
@@ -514,7 +592,8 @@ export function excelFormula(n: Node, c: ExcelContext, item: string, t: number):
         // Строка входит, если известна выбранная ветвь
         const live = (y: R) => (y.ok.length ? y.ok.reduceRight((s, w) => `IF(${w},${s},FALSE)`, 'TRUE') : 'TRUE');
         const both = yes.ok.length || not.ok.length ? [`IF(${p.s},${live(yes)},${live(not)})`] : [];
-        return plain(atom(`IF(${p.s},${yes.s},${not.s})`), ok, both);
+        const [ky, kn] = even(x.args.slice(1));
+        return plain(atom(`IF(${p.s},${times(yes, ky).s},${times(not, kn).s})`), ok, both);
       }
       default:
         return no();

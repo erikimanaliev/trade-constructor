@@ -109,6 +109,9 @@ export function countryLabel(token: string, form: Form = 'n'): string {
 }
 
 /** Короткое имя товара любого уровня. Для шести знаков имя подгружается отдельно, до этого показываем код. */
+/** Есть ли в справочнике такая группа или позиция */
+export const isProduct = (code: string): boolean => CHAPTER_NAME.has(code) || HEADING_NAME.has(code);
+
 export function productLabel(token: string): string {
   if (token.startsWith('b:')) return BROADS.find((b) => b.id === token.slice(2))?.name ?? token;
   if (token.length === 2) return CHAPTER_NAME.get(token) ?? `Группа ${token}`;

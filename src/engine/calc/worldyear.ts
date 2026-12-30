@@ -11,10 +11,15 @@ export interface Macro {
 
 /** Значение за год, а если его ещё нет, последнее известное до этого года. */
 export function known(m: Macro, iso: string, year: number): number {
+  const at = knownAt(m, iso, year);
+  return at === null ? NaN : m.v[iso][at - m.from]!;
+}
+
+/** За какой год это значение на самом деле */
+export function knownAt(m: Macro, iso: string, year: number): number | null {
   const row = m.v[iso];
-  if (!row) return NaN;
-  for (let t = Math.min(year, m.to) - m.from; t >= 0; t--) if (row[t] !== null && row[t] !== undefined) return row[t]!;
-  return NaN;
+  for (let t = Math.min(year, m.to) - m.from; row && t >= 0; t--) if (row[t] !== null && row[t] !== undefined) return m.from + t;
+  return null;
 }
 
 /** Кого берём в расчёт сложности: жителей не меньше, экспорт страны и мировой экспорт товара не меньше (тыс. долларов). */

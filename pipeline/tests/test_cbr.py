@@ -85,6 +85,42 @@ class Rates(unittest.TestCase):
         with self.assertRaisesRegex(CheckError, "курс CNY пересмотрен задним числом: 2013-05"):
             cbr.fx_doc(self.points, "2014-03", self.old)
 
+    def test_cut_tail(self):
+        """Файл оборвался внутри последнего месяца: среднее взяло бы курс 18 марта за весь остаток месяца."""
+        self.points["USD"] = [p for p in self.points["USD"] if p[0] <= "2014-03-18"]
+        with self.assertRaisesRegex(CheckError, "курс USD: ряд обрезан, последнее значение за 2014-03-18"):
+            cbr.fx_doc(self.points, "2014-03", self.old)
+        # Длинные выходные в конце месяца это не обрыв: в эти дни нет ни одного курса
+        self.points["USD"] = workdays("1996-12-02", "2014-03-31", lambda d: 30 + d.month / 10)
+        self.points = {code: [p for p in pts if p[0] <= "2014-03-27"] for code, pts in self.points.items()}
+        cbr.fx_doc(self.points, "2014-03", self.old)
+
+    def test_days_lost(self):
+        """Старый TC362: пропали дни внутри месяца или конец месяца сразу у всех валют. Пауза короткая, и прежняя проверка её не видела."""
+        good = copy.deepcopy(self.points)
+        some = lambda keep: {code: [p for p in pts if keep(p[0])] for code, pts in good.items()}
+        # Осталась неделя декабря: по три дня подряд, паузы короче допустимых
+        with self.assertRaisesRegex(CheckError, "за 2013-12 только 7 значений на 22 будних дней"):
+            cbr.fx_doc(some(lambda d: not d.startswith("2013-12") or d[-2:] in ("02", "06", "12", "18", "20", "26", "31")), "2014-03", self.old)
+        # Четыре последних рабочих дня месяца
+        with self.assertRaisesRegex(CheckError, "последнее значение за 2014-02-24, до конца месяца ещё 4 будних дня"):
+            cbr.fx_doc(some(lambda d: d <= "2014-02-24"), "2014-02", None)
+        # Один день у одной валюты
+        self.points["KZT"] = [p for p in good["KZT"] if p[0] != "2014-02-11"]
+        with self.assertRaisesRegex(CheckError, "курс KZT: нет значений за дни, когда другие курсы есть: 2014-02-11"):
+            cbr.fx_doc(self.points, "2014-03", self.old)
+        # Январские каникулы это не пропажа
+        cbr.fx_doc(some(lambda d: not "2014-01-01" <= d <= "2014-01-09"), "2014-03", None)
+
+    def test_last_month_corrected(self):
+        """Сомнительный последний месяц прошлого выпуска полный ряд исправляет, а более старые месяцы закрыты."""
+        good = self.old["cur"]["USD"]["m"][-1]
+        self.old["cur"]["USD"]["m"][-1] = good * 1.0885
+        self.assertEqual(cbr.fx_doc(self.points, "2014-03", self.old)["cur"]["USD"]["m"][-2], good)
+        self.old["cur"]["USD"]["m"][-2] *= 1.0885
+        with self.assertRaisesRegex(CheckError, "курс USD пересмотрен задним числом: 2014-01"):
+            cbr.fx_doc(self.points, "2014-03", self.old)
+
     def test_cut(self):
         self.points["KZT"] = [p for p in self.points["KZT"] if p[0] < "2014-03-01"]
         with self.assertRaisesRegex(CheckError, "курс KZT: между 2014-02-28 и 2014-03-31"):
@@ -156,6 +192,23 @@ class Settlement(unittest.TestCase):
         del self.data["Азия"]
         self.stops("пропали регионы")
 
+    def test_region_values_lost(self):
+        """Регион остался, а числа из него пропали: итог «Всего» этого не видит."""
+        for kind in ("rub", "unf", "oth"):
+            self.data["Азия"][kind] = [None] * len(self.months)
+        self.stops("Азия, 2024-01: нет долей")
+
+    def test_region_swapped(self):
+        """Рубли и недружественные валюты поменялись местами только в регионе: сумма долей та же."""
+        self.data["Азия"]["rub"], self.data["Азия"]["unf"] = self.data["Азия"]["unf"], self.data["Азия"]["rub"]
+        self.stops("Азия: доли за старые месяцы сильно изменились")
+
+    def test_region_revised(self):
+        """Обычное уточнение региона проходит."""
+        self.data["Азия"]["rub"][1] += 2
+        self.data["Азия"]["oth"][1] -= 2
+        cbr.settlement_doc(structure(self.months, self.data), self.old)
+
     def test_month_lost(self):
         self.stops("месяцы идут с пропуском", months=self.months[:3] + self.months[4:])
 
@@ -213,6 +266,23 @@ class Trade(unittest.TestCase):
         # Экспорт и импорт поменялись местами: суммы за год те же, а сальдо нет
         self.month[-2] = [*self.month[-2][:2], 25_000.0, *[""] * 5, 40_000.0, *[""] * 5, 15_000.0]
         self.stops("за 1998-12 сальдо не равно")
+
+    def test_no_balance(self):
+        """Старый TC357: сальдо в файле ещё нет, стоит «…». Верные столбцы проходят, переставленные нет."""
+        row = self.month[-2]
+        self.month[-2] = [*row[:14], "…"]
+        self.assertEqual(self.read(self.old)[0]["x"][-1], 40_000.0)
+        self.month[-2] = [*row[:2], 25_000.0, *[""] * 5, 40_000.0, *[""] * 5, "…"]
+        self.stops("за 1998-12 нет сальдо, а экспорт и импорт похожи на переставленные")
+
+    def test_month_twice(self):
+        """Две строки за один месяц. Одинаковые ничего не меняют, а разные значат, что верной мы не знаем."""
+        row = self.month[-2]
+        self.month.insert(-1, list(row))
+        doc, _ = self.read(self.old)
+        self.assertEqual(doc["x"][-1], 40_000.0)
+        self.month[-2] = [*row[:2], 1_000_000.0, *row[3:14], 975_000.0]
+        self.stops("за 1998-12 две разные строки")
 
     def test_year_gone(self):
         self.year.pop()

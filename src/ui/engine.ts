@@ -4,14 +4,13 @@ import { INDICATOR } from '@/engine/catalog';
 import { connect } from '@/engine/client';
 import type { Explained } from '@/engine/lang/explain';
 import type { Outcome } from '@/engine/outcome';
-import type { Recipe } from '@/engine/recipe';
+import { runKey, type Recipe } from '@/engine/recipe';
 import type { Swap } from '@/engine/swap';
 
 export const engine = connect(DATA);
 export const indicator = (id: string) => INDICATOR.get(id);
 
-/** Что нужно пересчитать: внешний вид и название на числа не влияют. */
-export const runKey = (r: Recipe) => JSON.stringify(r.mode === 'indicator' ? [r.id, r.p] : r.mode === 'formula' ? r.sheet : r.model);
+export { runKey };
 
 export interface Fault {
   title: string;

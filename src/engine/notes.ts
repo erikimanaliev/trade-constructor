@@ -1,6 +1,8 @@
 import { width, type Gap, type Grid, type Val } from './data/grid';
 import { NET_FDI, readMacroIndex } from './data/macro';
-import type { Store } from './data/store';
+import { caveats, type Use } from './data/caveats';
+import { loadReported } from './data/reported';
+import { NotAvailable, type Store } from './data/store';
 import { absentNote, oldCodes, silentYears, type Reporting } from './data/reporting';
 import { readMeta, readReporting, type OneFlow } from './data/trade';
 import { and, count, NBSP, years as spans } from './format';
@@ -13,8 +15,8 @@ import { BY_CODE, BY_ISO, countryLabel, expandCountries, FOCUS } from './refs';
 import { value } from './say';
 import type { SheetRun } from './sheetrun';
 import { better, betterFor, type Swap } from './swap';
-import { show } from './unit';
-import { BIG, lostPairs } from './unseen';
+import { show, USD } from './unit';
+import { BIG, lostPairs, uncheckedFor } from './unseen';
 
 /**
  * Предупреждения к расчёту. Каждое говорит об этих данных и этих странах, а не «вообще»:
@@ -38,11 +40,13 @@ interface Input {
   trade: TradeBlock[];
   /** Все формулы листа */
   nodes: Node[];
+  /** Рядом стоит такой же расчёт для другой страны: без имени непонятно, о чьей торговле речь */
+  named?: boolean;
 }
 
-const NOTES: ((x: Input) => Note[] | Promise<Note[]>)[] = [vanished, revisions, empty, missing, mirrored, inOldCodes, holes, incomplete, versions, smallBase, reexport, macroHoles, belowZero, few, mixedPrices, unitPrices, halfWeighed, weightCover, priceCover, unions, sides, lastIsPreliminary];
+const NOTES: ((x: Input) => Note[] | Promise<Note[]>)[] = [vanished, revisions, empty, missing, mirrored, inOldCodes, holes, incomplete, unchecked, versions, smallBase, reexport, macroHoles, sources, monthsAndYears, belowZero, few, mixedPrices, unitPrices, halfWeighed, weightCover, priceCover, unions, sides, lastIsPreliminary];
 
-export async function sheetNotes(store: Store, sheet: Sheet, run: SheetRun): Promise<Note[]> {
+export async function sheetNotes(store: Store, sheet: Sheet, run: SheetRun, named = false): Promise<Note[]> {
   const trade = run.blocks.filter((b): b is TradeBlock => b.kind === 'trade' && run.runs[0]?.env[b.id.toUpperCase()] !== undefined);
   // Показателям Всемирного банка и рядам ЦБ сведения о выпуске BACI не нужны: если файл не открылся, считаем без него
   const [meta, reporting] = await Promise.all([readMeta(store), readReporting(store)]).catch((e) => {
@@ -51,7 +55,7 @@ export async function sheetNotes(store: Store, sheet: Sheet, run: SheetRun): Pro
   });
   const [from, to] = sheet.years;
   const span = Array.from({ length: to - from + 1 }, (_, t) => from + t).filter((y) => y >= meta.years[0] && y <= meta.years[1]);
-  const x: Input = { store, sheet, run, span, lastYear: meta.years[1], reporting, trade, nodes: [run.root, ...Object.values(run.calc)] };
+  const x: Input = { store, sheet, run, span, lastYear: meta.years[1], reporting, trade, nodes: [run.root, ...Object.values(run.calc)], named };
   const out = (await Promise.all(NOTES.map((f) => f(x)))).flat();
   const rank = { stop: 0, warn: 1, info: 2 };
   return offerOnce(out.sort((a, b) => rank[a.level] - rank[b.level]));
@@ -172,28 +176,45 @@ function weightOf(x: Input, partner: string): number {
 }
 
 function holes(x: Input): Note[] {
-  const list = x.run.gaps.filter((g) => !g.hidden);
-  if (!list.length) return [];
+  const all = x.run.gaps.filter((g) => !g.hidden);
+  // Территорию в этом году ещё не считали отдельно: молчание сторон тут ни при чём, отчёт мог быть у обеих
+  const apart = (g: Gap, y: number) => !!x.reporting.within?.(g.partner, y);
+  const early = new Map<string, Set<number>>();
+  for (const g of all) for (const y of g.years) if (apart(g, y)) early.set(g.partner, (early.get(g.partner) ?? new Set()).add(y));
+  const list = all.map((g) => ({ ...g, years: g.years.filter((y) => !apart(g, y)) })).filter((g) => g.years.length);
+  // О партнёре, названном в расчёте, говорит своё предупреждение: там написано, чья это была статистика
+  const before = [...early].filter(([p]) => !named(x).includes(p)).map(([p, y]) => ({ p, y: [...y] }));
+  const old = before.length
+    ? [warn('Партнёра ещё не считали отдельно', `Отдельной статистики по этой территории за эти годы нет: ${before.slice(0, 4).map((g) => `${countryLabel(g.p)} (${spans(g.y)})`).join(', ')}${more(before.length - 4, 'партнёр', 'партнёра', 'партнёров')}. Это пропуск, а не ноль: торговля записана на соседнюю страну или в BACI её нет.`, better(x.sheet.years, before.flatMap((g) => g.y)))]
+    : [];
+  if (!list.length) return old;
   const byPartner = new Map<string, Set<number>>();
   for (const g of list) for (const y of g.years) byPartner.set(g.partner, (byPartner.get(g.partner) ?? new Set()).add(y));
   const sorted = [...byPartner].map(([p, y]) => ({ p, y: [...y], w: weightOf(x, p) })).sort((a, b) => b.w - a.w);
   const names = sorted.slice(0, 4).map((g) => `${countryLabel(g.p)} (${spans(g.y)})`);
   const rest = more(sorted.length - 4, 'партнёр', 'партнёра', 'партнёров');
-  return [warn('Пропуски вместо чисел', `Ни одна сторона не отчиталась: ${rest ? names.join(', ') : and(names)}${rest}. Это не нули: о торговле просто ничего не известно, и в суммы и доли она не вошла.`, better(x.sheet.years, sorted.filter((g) => g.w >= sorted[0].w / 10).flatMap((g) => g.y)))];
+  return [...old, warn('Пропуски вместо чисел', `Ни одна сторона не отчиталась: ${rest ? names.join(', ') : and(names)}${rest}. Это не нули: о торговле просто ничего не известно, и в суммы и доли она не вошла.`, better(x.sheet.years, sorted.filter((g) => g.w >= sorted[0].w / 10).flatMap((g) => g.y)))];
 }
 
 /** Сумма по всем партнёрам, в которую не попала торговля молчащих соседей. */
 async function incomplete(x: Input): Promise<Note[]> {
-  const list = x.run.gaps.filter((g) => g.hidden);
-  if (!list.length) return [];
+  const found = x.run.gaps.filter((g) => g.hidden);
+  if (!found.length) return [];
+  // Пропуски второй страны (партнёра) подписаны, пропуски самой выбранной нет. Если есть и те, и другие, подписываем все
+  const me = x.run.runs[0]?.id;
+  const list = found.some((g) => g.who) && me ? found.map((g) => ({ ...g, who: g.who ?? me })) : found;
   const title = 'Итог неполный';
   const single = !list.some((g) => g.who);
   const b = x.trade.find((t) => t.partners.length === 0) ?? x.trade[0];
   if (single) {
-    const names = list.slice(0, 3).map((g) => countryLabel(g.partner, 'w'));
+    // У каждого партнёра свои годы пропуска: называем вместе только тех, у кого они одни и те же
+    const same = new Map<string, Gap[]>();
+    for (const g of list.slice(0, 3)) same.set(forYears(g.years), [...(same.get(forYears(g.years)) ?? []), g]);
+    const names = [...same].map(([when, l]) => `${and(l.map((g) => countryLabel(g.partner, 'w')))} ${when}`);
     const all = [...new Set(list.flatMap((g) => g.years))];
     const was = b ? await before(x, b, list) : null;
-    return [warn(title, `Нет данных о торговле ${and(names)}${more(list.length - 3, 'страной', 'странами', 'странами')} ${forYears(all)}: не отчиталась ни одна сторона.${was ?? ''}`, better(x.sheet.years, all))];
+    const rest = more(list.length - 3, 'страной', 'странами', 'странами');
+    return [warn(title, x.named && me ? `Нет данных о торговле ${countryLabel(me, 'g')} ${names.join(', ')}${rest}: не отчиталась ни одна сторона.${was ?? ''}` : `Нет данных о торговле ${names.join(', ')}${rest}: не отчиталась ни одна сторона.${was ?? ''}`, better(x.sheet.years, all))];
   }
   // Пара «Россия и Беларусь» встречается с обеих сторон, называем её один раз
   const pairs = new Map<string, { a: string; b: string; years: Set<number> }>();
@@ -206,6 +227,21 @@ async function incomplete(x: Input): Promise<Note[]> {
   }
   const names = [...pairs.values()].slice(0, 3).map((p) => `${countryLabel(p.a)} ${countryLabel(p.b, 'w')} (${spans([...p.years])})`);
   return [warn(title, `В суммы не вошла торговля, о которой не сообщила ни одна сторона: ${and(names)}${more(pairs.size - 3, 'пара', 'пары', 'пар')}.`, better(x.sheet.years, list.flatMap((g) => g.years)))];
+}
+
+/** Разбивки этих товаров по партнёрам на сайте нет, поэтому не видно, чья торговля пропала из части лет. */
+async function unchecked(x: Input): Promise<Note[]> {
+  if (x.span.length < 2) return [];
+  const list = (await Promise.all(x.trade.flatMap((b) => [...new Set(x.run.runs.map((r) => r.id))].map((me) => uncheckedFor(x.store, b, me, x.span))))).filter((u) => u !== null);
+  const seen = [...new Map(list.map((u) => [u.who, u])).values()];
+  if (!seen.length) return [];
+  const u = seen[0];
+  return [
+    warn(
+      'Сравнимость лет не проверена',
+      `${countryLabel(u.who)} не ${told(countryLabel(u.who))} в ООН данные ${forYears(u.years)}, а разбивки выбранных товаров по партнёрам на сайте для ${countryLabel(u.who, 'g')} нет. Торговля с теми, кто за эти годы тоже молчал, в сумму не попала, и сколько её было, отсюда не видно. Рост или падение между годами может быть следствием этого пропуска.${seen.length > 1 ? ` То же относится ещё к ${count(seen.length - 1, 'стране', 'странам', 'странам')}.` : ''}`,
+    ),
+  ];
 }
 
 /** Сколько приходилось на выпавших партнёров в ближайший год, когда о них ещё было известно. */
@@ -244,10 +280,12 @@ async function versions(x: Input): Promise<Note[]> {
         const [m12, m17] = [at(old), at(fresh)];
         // Ряд в кодах 2017 года начинается позже: в другие годы сравнивать не с чем
         if (!m17.size) continue;
+        // Итоги по кодам 2017 года в старых файлах округлены до тысячи долларов: расхождение внутри округления не считаем
+        const slack = Array.from(fresh.v).some((v) => v % 1) ? 0 : 0.5;
         const all = [...m12.values()].reduce((s, v) => s + v, 0);
         for (const p of new Set([...m12.keys(), ...m17.keys()])) {
           const [v12, v17] = [m12.get(p) ?? 0, m17.get(p) ?? 0];
-          const d = Math.abs(v17 - v12);
+          const d = Math.max(0, Math.abs(v17 - v12) - slack);
           if (never.has(p) || (only.size ? !only.has(p) : d < all * 0.01)) continue;
           if (d > 0.1 * Math.max(v12, 1)) found.set(`${iso}|${flow}|${p}`, { who: iso, flow, p: BY_CODE.get(p)?.i ?? '', a: v12, b: v17 });
         }
@@ -258,12 +296,13 @@ async function versions(x: Input): Promise<Note[]> {
   const f = list[0];
   const usd = (v: number) => value(v, { k: 'money', cur: 'usd' });
   const pair = f.flow === 'x' ? `экспорт ${countryLabel(f.who, 'g')} ${countryLabel(f.p, 'to')}` : `импорт ${countryLabel(f.who, 'g')} из ${countryLabel(f.p, 'g')}`;
+  // Считаем потоки, а не партнёров: экспорт и импорт с одним партнёром это два потока
   const others = list.length - 1;
-  const sum = (v: number, codes: number) => (v ? `${usd(v)} по кодам ${codes} года` : `ни одной записи по кодам ${codes} года`);
+  const sum = (v: number, codes: number) => (v ? `${usd(v)} по кодам ${codes} года` : `меньше 500 $ или ни одной записи по кодам ${codes} года`);
   return [
     warn(
       'Сумма зависит от версии кодов товаров',
-      `В BACI ${pair} в ${year} году: ${sum(f.a, 2012)} и ${sum(f.b, 2017)}. Здесь взяты коды 2012 года, с ними ряд длиннее.${others ? ` Расхождение больше 10 % есть ещё у ${count(others, 'партнёра', 'партнёров', 'партнёров')}.` : ''} Проверьте вывод по отчётности самих стран.`,
+      `В BACI ${pair} в ${year} году: ${sum(f.a, 2012)} и ${sum(f.b, 2017)}. Здесь взяты коды 2012 года, с ними ряд длиннее.${others ? ` Расхождение больше 10 % есть ещё в ${count(others, 'потоке', 'потоках', 'потоках')} (экспорт и импорт с одним партнёром здесь считаются отдельно).` : ''} Проверьте вывод по отчётности самих стран.`,
     ),
   ];
 }
@@ -273,6 +312,8 @@ async function macroHoles(x: Input): Promise<Note[]> {
   const index = await readMacroIndex(x.store);
   const parts: string[] = [];
   const out: Note[] = [];
+  // Числа, которые убрал сам сайт, это не пропуск источника: о них говорит отдельная оговорка
+  const removed = (await x.store.has('wb/dropped.json')) ? await x.store.json<Record<string, Record<string, Record<string, unknown>>>>('wb/dropped.json') : {};
   for (const b of blocks) {
     if (b.kind !== 'macro') continue;
     const name = index[b.code]?.name ?? b.code;
@@ -294,12 +335,53 @@ async function macroHoles(x: Input): Promise<Note[]> {
     if (inner.length) parts.push(`${name}: за ${spans(inner)} чисел нет ни у одной страны, показатель собирают не каждый год`);
     const list = (b.who === 'this' ? x.run.runs : x.run.runs.slice(0, 1)).flatMap((r) => {
       const v = r.env[b.id.toUpperCase()];
-      const gone = v.axis.labels.flatMap((l, t) => (Number.isNaN(v.y[t]) && !inner.includes(Number(l)) ? [Number(l)] : []));
+      const gone = v.axis.labels.flatMap((l, t) => (Number.isNaN(v.y[t]) && !inner.includes(Number(l)) && !removed[b.code]?.[b.who === 'this' ? r.id : b.who]?.[l] ? [Number(l)] : []));
       return gone.length ? [`${b.who === 'this' ? r.label : countryLabel(b.who)} (${spans(gone)})`] : [];
     });
     if (list.length) parts.push(`${name}: ${list.slice(0, 5).join(', ')}${more(list.length - 5, 'страна', 'страны', 'стран')}`);
   }
   return parts.length ? [info('Каких чисел нет у Всемирного банка', `${parts.join('. ')}.`), ...out] : out;
+}
+
+/** Число в самом источнике сломано, округлено или относится к другой территории. */
+async function sources(x: Input): Promise<Note[]> {
+  const uses: Use[] = x.run.blocks.flatMap((b) => {
+    const v = b.kind === 'macro' && x.run.runs[0]?.env[b.id.toUpperCase()];
+    return v && b.kind === 'macro' ? (b.who === 'this' ? x.run.runs.map((r) => r.id) : [b.who]).filter((iso) => BY_ISO.has(iso)).map((iso) => ({ code: b.code, iso, years: v.axis.labels.map(Number) })) : [];
+  });
+  return caveats(x.store, uses, x.trade.flatMap((b) => (b.who === 'this' ? x.run.runs.map((r) => r.id) : [b.who])));
+}
+
+/** Годовой отчёт и двенадцать месячных страна сдаёт в ООН отдельно, и за старые годы они могут не сойтись. */
+async function monthsAndYears(x: Input): Promise<Note[]> {
+  const seen = new Map<string, { who: string; year: number; m: number; y: number }>();
+  for (const b of x.run.blocks) {
+    if (b.kind !== 'reported' || b.by !== 'total' || b.products.length || !x.run.runs[0]?.env[b.id.toUpperCase()]) continue;
+    for (const me of b.who === 'this' || b.partner === 'this' ? x.run.runs.map((r) => r.id) : ['']) {
+      const load = (freq: 'month' | 'year') =>
+        loadReported(x.store, { ...b, freq }, { me, years: x.sheet.years }).catch((e: unknown) => {
+          if (e instanceof NotAvailable) return null;
+          throw e;
+        });
+      const [m, y] = await Promise.all([load('month'), load('year')]);
+      if (!m || !y) continue;
+      const who = b.who === 'this' ? me : b.who;
+      y.axis.labels.forEach((l, t) => {
+        const list = m.axis.labels.flatMap((k, i) => (k.startsWith(`${l}-`) && !Number.isNaN(m.y[i]) ? [m.y[i]] : []));
+        const sum = list.reduce((a, v) => a + v, 0);
+        if (list.length === 12 && y.y[t] > 0 && Math.abs(sum / y.y[t] - 1) > 0.05) seen.set(`${who}|${b.partner}|${b.flow}|${l}`, { who, year: Number(l), m: sum, y: y.y[t] });
+      });
+    }
+  }
+  if (!seen.size) return [];
+  const list = [...seen.values()].sort((a, b) => Math.abs(b.m / b.y - 1) - Math.abs(a.m / a.y - 1));
+  const a = list[0];
+  return [
+    warn(
+      'Годовой и месячные отчёты не сходятся',
+      `${countryLabel(a.who)}, ${a.year} год: в годовом отчёте ${value(a.y, USD)}, а сумма всех двенадцати месяцев ${value(a.m, USD)}.${list.length > 1 ? ` Больше чем на 5 % отчёты расходятся ещё в ${count(list.length - 1, 'случае', 'случаях', 'случаях')}.` : ''} Страны сдают их в ООН отдельно и уточняют не одновременно, причину этого расхождения сайт не знает. Не вычитайте одно из другого и для выводов о годах берите годовые данные.`,
+    ),
+  ];
 }
 
 /** Чистые прямые инвестиции бывают меньше нуля: объясняем, что это значит, и предупреждаем о темпах роста через ноль. */
@@ -395,8 +477,10 @@ function halfWeighed(x: Input): Note[] {
   const tons = new Set(x.trade.filter((b) => b.weight).map((b) => b.id.toUpperCase()));
   const all = new Set(x.trade.filter((b) => !b.weight && !b.weighed).map((b) => b.id.toUpperCase()));
   const bad = new Set<string>();
+  // Блок может стоять в формуле и под именем промежуточной формулы: C = A, а потом C/B
+  const leaves = (n: Node): string[] => [...new Set([...refs(n)].flatMap((id) => (x.run.calc[id] ? leaves(x.run.calc[id]) : [id])))];
   const take = (value: Node, weight: Node) => {
-    const [v, q] = [[...refs(value)], [...refs(weight)]];
+    const [v, q] = [leaves(value), leaves(weight)];
     if (q.length && q.every((i) => tons.has(i))) v.filter((i) => all.has(i)).forEach((i) => bad.add(i));
   };
   for (const n of x.nodes)
@@ -452,12 +536,21 @@ function priceCover(x: Input): Note[] {
 
 function mixedPrices(x: Input): Note[] {
   const real = x.run.blocks.some((b) => b.kind === 'macro' && /\.KD$/.test(b.code) && x.run.runs[0]?.env[b.id.toUpperCase()]);
+  const bases = new Set(x.run.blocks.flatMap((b) => ((u) => (b.kind === 'macro' && u?.k === 'money' ? [u.base ?? 0] : []))(x.run.runs[0]?.env[b.id.toUpperCase()]?.unit)));
+  if (bases.size > 1) return [warn('Смешаны текущие и постоянные цены', 'Один показатель Всемирного банка в текущих ценах, другой в постоянных. Складывать и вычитать их нельзя: возьмите оба в одних и тех же ценах.')];
   if (!real || !x.trade.some((b) => !b.weight)) return [];
   return [warn('Смешаны текущие и постоянные цены', 'Торговля здесь в текущих ценах, а показатель Всемирного банка в постоянных. Для доли в ВВП возьмите ВВП в текущих ценах.')];
 }
 
 function unions(x: Input): Note[] {
-  const groups = [...new Set(x.trade.flatMap((b) => [...(b.who === 'this' ? x.run.runs.map((r) => r.id) : [b.who])].filter((i) => i.startsWith('u:') && !b.partners.length && !expandCountries([i]).every((m) => expandCountries(b.exceptPartners).includes(m)))))];
+  const outside = (b: TradeBlock, i: string) => b.exceptPartners.includes('this') || expandCountries([i]).every((m) => expandCountries(b.exceptPartners).includes(m));
+  // Если вывоз союза уже взят без внутренней торговли, то весь его ввоз рядом нужен только затем, чтобы вычесть союз из мирового рынка
+  const settled = (b: TradeBlock, i: string) => b.flow === 'm' && x.trade.some((o) => o.who === b.who && o.flow === 'x' && outside(o, i));
+  const groups = [...new Set(x.trade.flatMap((b) => [...(b.who === 'this' ? x.run.runs.map((r) => r.id) : [b.who])].filter((i) => i.startsWith('u:') && !b.partners.length && !outside(b, i) && !settled(b, i))))];
+  // У Всемирного банка потоки союза это сумма по странам, и отделить от неё внутренние нельзя
+  const flows = x.run.blocks.some((b) => b.kind === 'macro' && b.who === 'this' && /^(BX|BM|TX\.VAL\.MRCH|TM\.VAL\.MRCH)/.test(b.code) && x.run.runs[0]?.env[b.id.toUpperCase()]);
+  const inner = flows ? x.run.runs.map((r) => r.id).filter((i) => i.startsWith('u:')) : [];
+  if (inner.length) return [info('Потоки между участниками тоже внутри', `${and(inner.map((g) => countryLabel(g)))}: это сумма отчётов стран-участниц, в том числе о торговле и платежах друг с другом. Внешние потоки союза меньше, и доли в них другие. Отделить их по данным Всемирного банка нельзя.`)];
   if (!groups.length) return [];
   return [info('Торговля участников между собой тоже внутри', `Сумма ${and(groups.map((g) => countryLabel(g, 'g')))} складывает торговлю всех участников, в том числе друг с другом. Чтобы оставить только внешнюю, исключите группу из партнёров.`)];
 }

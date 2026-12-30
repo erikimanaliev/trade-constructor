@@ -465,22 +465,25 @@ def last_build(pointer: dict) -> Path | None:
 def update() -> bool:
     have = read_json(POINTER, {})
     current = have.get("version", "")
-    seen = read_json(DATA / "sources.json")["sources"].get("baci", {}).get("released", "")
+    passport = read_json(DATA / "sources.json")["sources"].get("baci", {})
+    seen = passport.get("archives", {})
     version, url = uploaded_version(), f"{RELEASES}/manual-baci/BACI_{{hs}}_V{{v}}.zip"
     # Архивы, приложенные руками, берём и под прежним номером, если человек попросил собрать заново: сайт CEPII тогда может быть недоступен
     force = os.environ.get("FORCE") == "true"
     if not (version and (version > current or (version == current and force))):
         version, url = latest_version(), FILE
     # Под тем же номером CEPII тоже перевыкладывает: это видно по дате файла
-    # Архивов три, и перевыложить могут любой из них
-    fresh = force or version > current or (version == current and max(published(url.format(hs=hs, v=version)) for hs in ("HS12", "HS17", LONG.hs)) > seen)
+    # Архивов три, и перевыложить могут любой из них. Дату помним у каждого: одна общая после замены только HS17 осталась бы
+    # старой, и сборка запускалась бы снова и снова
+    dates = {hs: published(url.format(hs=hs, v=version)) for hs in (MAIN.hs, "HS17", LONG.hs)} if version >= current else {}
+    fresh = force or version > current or (version == current and any(d > seen.get(hs, passport.get("released", "")) for hs, d in dates.items()))
     if not fresh:
-        update_passport("baci")
+        update_passport("baci", **({"archives": dates} if dates else {}))
         print(f"BACI: новее {current} ничего нет")
         return False
     build(version, url, BUILD / "baci", last_build(have))
     meta = read_json(BUILD / "baci" / "meta.json")
-    update_passport("baci", version=version, released=meta["released"], period=[str(y) for y in meta["years"]], records=meta["rows"])
+    update_passport("baci", version=version, released=meta["released"], period=[str(y) for y in meta["years"]], records=meta["rows"], archives=dates)
     return True
 
 

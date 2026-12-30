@@ -66,7 +66,7 @@ def named(t: dict, names: dict) -> str:
 def coef(r: Reader, x: dict, y: dict, how: str, data: str, names: dict, tau: float | None) -> None:
     """Одна фраза о коэффициенте"""
     b, p, t = x["beta"], x["p"], x.get("term")
-    if how == "fd" and t and not y.get("d"):  # метод сам берёт изменения
+    if how == "fd" and t and not y.get("d") and not t.get("by"):  # метод сам берёт изменения, а коэффициент произведения тот же, что в уровнях
         t, y = {**t, "d": True}, {**y, "d": True}
     weak = lambda: r.lit(WEAK) if 0.05 <= p < 0.1 else None
     text = r.text
@@ -86,7 +86,7 @@ def coef(r: Reader, x: dict, y: dict, how: str, data: str, names: dict, tau: flo
     if text.startswith("Читается вместе с"):
         if "с квадратом" in text:
             r.lit("Читается вместе с квадратом этой же переменной.")
-            return void(weak())
+            return void(weak())  # при p выше 0,1 так сказано, только если форму подтверждают наклоны у краёв
         need(p < 0.1, "связь не доказана, а фраза об этом молчит")
         r.at = len(text)
         return
@@ -101,6 +101,16 @@ def coef(r: Reader, x: dict, y: dict, how: str, data: str, names: dict, tau: flo
         r.lit("Квантиль ")
         r.num(tau, 2)
         r.lit(": ")
+    if tau is not None and "читается вместе" in text:
+        r.lit("коэффициент ")
+        r.sig(b)
+        r.lit(" читается вместе с квадратом, логарифмом или произведением этой же переменной, а не сам по себе.")
+        return void(weak())
+    if p >= 0.1 and "Сам коэффициент при квадрате отдельно незначим" in text:
+        need(t and t.get("sq") and "только на уровне 10 %" in text or "Кривая" in text, "форма без наклонов")
+        r.till("отдельно незначим (")
+        r.p(p)
+        return void(r.lit("), но форму проверяют по наклонам у обоих краёв данных."))
     if p >= 0.1:
         r.lit("связь не доказана, коэффициент" if tau is not None else "Связь с прошлым годом не доказана: коэффициент" if how == "gmm" and "прошлым годом" in text else "Связь не доказана: коэффициент при «")
         if text[: r.at].endswith("«"):
@@ -142,11 +152,15 @@ def coef(r: Reader, x: dict, y: dict, how: str, data: str, names: dict, tau: flo
     relative = bool(y.get("ln")) or how == "ppml"
     during = "за месяц" if data == "series" else "за год"
     up = b > 0
-    if t.get("sq"):
+    if t.get("sq") and not t.get("by"):
         return square(r, b, p, weak, t, Y)
     if by := t.get("by"):
+        first = flat(x["label"]).split(" × ")[0] if any(t.get(k) for k in ("sq", "d", "lag")) else flat(t["label"])
+        if by.get("sq") and any(by.get(k) for k in ("ln", "d", "lag")):
+            r.lit(f"Коэффициент при «{first}» меняется вместе с «{flat(x['label']).split(' × ')[1]}»: чем это значение больше, тем коэффициент {'выше' if up else 'ниже'}.")
+            return void(weak())
         if by.get("sq"):
-            r.lit(f"Коэффициент при «{t['label']}» меняется вместе с квадратом «{low(by['label'])}»: чем он больше, тем коэффициент {'выше' if up else 'ниже'}.")
+            r.lit(f"Коэффициент при «{first}» меняется вместе с квадратом «{low(by['label'])}»: чем он больше, тем коэффициент {'выше' if up else 'ниже'}.")
             return void(weak())
         rate = by.get("d") and by.get("ln")
         if by.get("dummy") and not by.get("d"):
@@ -155,7 +169,7 @@ def coef(r: Reader, x: dict, y: dict, how: str, data: str, names: dict, tau: flo
             who = named(by, names) + (f" ({ago(by, data)})" if by.get("lag") else "")
             r.lit(f"Когда {who} ")
             r.lit(f"{during} меняется {'на 1 лог. п.' if rate else step(by)} больше" if by.get("d") else f"больше {'в 2,7 раза' if by.get('ln') else step(by)}")
-        r.lit(f", коэффициент при «{t['label']}» {'выше' if up else 'ниже'} на ")
+        r.lit(f", коэффициент при «{first}» {'выше' if up else 'ниже'} на ")
         r.sig(abs(b * (0.01 if rate else 1 if by.get("ln") or by.get("dummy") else (by.get("size") or 1))), 3)
         r.lit(".")
         return void(weak())
@@ -223,6 +237,12 @@ def coef(r: Reader, x: dict, y: dict, how: str, data: str, names: dict, tau: flo
 
 def square(r: Reader, b: float, p: float, weak, t: dict, Y: str) -> None:
     text = r.text
+    if any(t.get(k) for k in ("ln", "d", "lag")) and text.startswith("Здесь стоит только"):
+        r.till("чем это значение больше, тем ")
+        r.lit("выше " if b > 0 else "ниже ")
+        r.lit(Y)
+        r.till("Обычно вместе с квадратом ставят и саму переменную.")
+        return void(weak())
     if text.startswith("Здесь стоит только квадрат"):
         r.till(f"чем больше «{low(t['label'])}» по модулю, тем ")
         r.lit("выше " if b > 0 else "ниже ")
@@ -284,8 +304,10 @@ def past(r: Reader, x: dict) -> None:
 
 # Начало фразы и что о ней должно быть верно: p-value, статистика
 SAID = [
+    (r"Блуждание отклонений отвергается: они со временем исчезают", lambda p, s: p < 0.05),
     (r"Связаны с обратным знаком", lambda p, s: p < 0.05 and s < 0),
     (r"Связь не обнаружена", lambda p, s: p >= 0.05),
+    (r"Связь не видна, хотя обычно она должна быть", lambda p, s: p >= 0.05),
     (r"Отвергается", lambda p, s: p < 0.05),
     (r"Не отвергается", lambda p, s: p >= 0.05),
     (r"Блуждание отвергается", lambda p, s: p < 0.05),
@@ -301,6 +323,7 @@ SAID = [
     (r"Расхождения были ещё до события|Показатель менялся ещё до события", lambda p, s: p < 0.05),
     (r"За годы до события необычного разрыва нет", lambda p, s: p >= 0.1),
     (r"Необычный разрыв есть и без события", lambda p, s: p < 0.1),
+    (r"Проверка ничего не говорит: до \d{4} года двойник страну не повторяет\.$", lambda p, s: True),
     (r"Модель точнее|Простой прогноз точнее", lambda p, s: p < 0.05),
     (r"Вывод ненадёжен: с отдельной переменной для .+ p = (?:0,0[5-9]|0,[1-9])\d*, связь не видна\.$", lambda p, s: p < 0.05),
     (r"Система возвращается к равновесию", lambda p, s: abs(s) < 1),
@@ -350,6 +373,7 @@ def test(r: Reader, t: dict, m: dict) -> None:
         r.sig(pair[1])
         r.lit(".")
     if re.fullmatch(r"dm\d+", t["id"]):
+        accuracy(r, m, int(t["id"][2:]))
         a, b = (float(x.replace(",", ".")) for x in re.findall(r"\d+(?:,\d+)?", text)[:2])
         need(re.search(r"(?:Модель точнее|Простой прогноз точнее|Разница не доказана)\.$", text), "нет вывода о точности")
         said = True
@@ -372,7 +396,18 @@ def test(r: Reader, t: dict, m: dict) -> None:
         need(text.startswith("Двойник идёт рядом") == bool(t["ok"]) and (s <= 0.5 or not t["ok"]), f"ошибка подгонки {s}")
         said = True
     if t["id"] == "cover":
-        need(("Попали все месяцы" in text) == (s == 100) and (s == 100 or f"от {round(s)} до" in text), f"наименьшая доля {s}")
+        inside = Columns(m["first"]).all("in95")
+        lo, hi = min(inside) * 100, max(inside) * 100
+        need(abs(lo - s) < 1e-9, f"наименьшая доля {s}, а в таблице точности {lo:.4g}")
+        need(("Попали все месяцы" in text) == (lo == 100), f"наименьшая доля {lo:.4g}")
+        if lo < 100:
+            r.lit("Попало от ")
+            r.num(lo)
+            r.lit(" до ")
+            r.num(hi)
+            r.lit(" % месяцев")
+        # Обещано 95 %. Если хотя бы на одном сроке попало меньше 85 %, промолчать об этом нельзя
+        need(("Интервалы слишком узкие" in text) == (lo < 85), f"в интервал попало {lo:.4g} % месяцев")
         said = True
     if place := re.search(r"[Мм]есто (\d+) из (\d+)", text):
         need(abs(int(place[1]) / int(place[2]) - num(p)) < 1e-9, f"место {place[1]} из {place[2]}, а p = {p}")
@@ -381,6 +416,20 @@ def test(r: Reader, t: dict, m: dict) -> None:
     need(said or t["id"].startswith("same-") or t.get("crit"), "такой фразы проверка не знает")
     need(not re.search(r"не не |(?<![Нн]е )доказан[аоы]?\b", text), "сказано «доказано»")
     r.at = len(text)
+
+
+def accuracy(r: Reader, m: dict, h: int) -> None:
+    """«Ошибка модели 6,5 %, простого прогноза 11,5 %»: оба числа из таблицы точности, простой прогноз взят лучший из двух"""
+    t = m["first"]
+    at = next(i for i, x in enumerate(t["rows"]) if x["id"] == str(h)) * len(t["cols"])
+    row = dict(zip(t["cols"], t["y"][at : at + len(t["cols"])]))
+    unit = dict(zip(t["cols"], t["units"]))["model"]
+    label = "%" if unit["k"] == "percent" else unit.get("label") or ""
+    for start, v in (("Ошибка модели ", row["model"]), (", простого прогноза ", min(row["last"], row["year"]))):
+        r.lit(start)
+        r.num(v, 1 if label == "%" else digits_of(v))
+        if label:
+            r.lit(f" {label}")
 
 
 def ends(m: dict) -> tuple[dict, dict]:
@@ -406,6 +455,12 @@ def lead(text: str, item: dict, forms: dict) -> int:
         last = m["cols"][-1]
         need(g[1].startswith(flat(last["method"])), f"метод последнего столбца {last['method']}")
         need(not g[2] or g[2].lower() == flat(last["y"]).lower(), f"зависимая переменная последнего столбца {last['y']}")
+        return 1
+    if g := re.match(r"«(.+)»: читается вместе с", text):
+        need(any(flat(x["label"]) == g[1] and flat(x.get("say") or "").lower().startswith("читается вместе") for x in coefs), "у коэффициента другая фраза")
+        return 1
+    if g := re.match(r"Без .+? сдвиг темпа показателя «.+» \S+.*?, а не ([+−]\S+) лог\. п\.$", text):
+        need(any(reads(lambda q: q.sig(x["beta"] * 100, plus=True), g[1]) for x in coefs if x["p"] < 0.1), f"в столбцах нет сдвига {g[1]}")
         return 1
     if g := re.match(r"Без .+? оценка другая: .+? (больше|меньше) (на|в) .+?, а не ((?:больше|меньше) .+)\.$", text):
         need(any(reads(lambda q: shift(q, x["beta"]), g[3]) for x in coefs if x["p"] < 0.1), f"в столбцах нет оценки «{g[3]}»")
@@ -437,7 +492,7 @@ def lead(text: str, item: dict, forms: dict) -> int:
     if any(k.startswith("gr") for k in tests):
         return granger(text, tests)
     if "олгосрочн" in text or "отклонения от этой связи" in text:
-        return together(text, tests)
+        return together(text, tests, m, p)
     raise Wrong("такой фразы проверка не знает")
 
 
@@ -554,20 +609,29 @@ def quantiles(r: Reader, m: dict) -> int:
     raise Wrong("такой фразы проверка не знает")
 
 
+def naive(m: dict, h: int) -> str:
+    """Какой из двух простых прогнозов на этом сроке ошибся меньше"""
+    last, year = (next(v for x, v in zip(m["first"]["rows"], Columns(m["first"]).all(k)) if x["id"] == str(h)) for k in ("last", "year"))
+    return "если повторить последний месяц" if last <= year else "если повторить тот же месяц год назад"
+
+
 def forecast(r: Reader, m: dict, tests: dict) -> int:
     """Прогноз: какие сроки названы точными, ошибки из проверок, сам прогноз с графика"""
     dm = {int(k[2:]): t for k, t in tests.items() if re.fullmatch(r"dm\d+", k)}
     good = lambda t: t["p"] is not None and t["p"] < 0.05
     better, worse = ([h for h, t in dm.items() if good(t) and (t["stat"] < 0) == s] for s in (True, False))
     unclear = [h for h in dm if h not in better and h not in worse]
-    errors = lambda h: re.findall(r"(?:модели|прогноза) ([\d,]+(?: [^\s,.]+)?)", flat(dm[h]["say"]))
+    size = r"[\d,]+(?: (?:тыс\.|млн|млрд|трлн))?(?: (?:п\. п\.|[^\s,.]+))?"
+    errors = lambda h: re.findall(rf"(?:модели|прогноза) ({size})", flat(dm[h]["say"]))
     hs = lambda s: [int(x) for x in re.findall(r"\d+", s)]
     if g := re.match(r"Модель точнее простого прогноза на (.+?) месяц\S* вперёд: ошибка (.+?)(?:, если .+)?\.$", r.text):
         need(hs(g[1]) == better, f"точнее на {better}")
-        need(re.findall(r"([\d,]+ ?[^\s,.]*) против ([\d,]+ ?[^\s,.]*)", g[2]) == [tuple(errors(h)) for h in better], f"ошибки {[errors(h) for h in better]}")
+        need("если повторить" not in r.text or (len(better) == 1 and naive(m, better[0]) in r.text), "повторить надо другой месяц")
+        need(re.findall(rf"({size}) против ({size})", g[2]) == [tuple(errors(h)) for h in better], f"ошибки {[errors(h) for h in better]}")
         return 3 * len(better)
     if r.text.startswith("Не доказано, что модель точнее"):
         need(not better, f"точнее на {better}")
+        need(naive(m, 1) in r.text, "повторить надо другой месяц")
         need(all(e in r.text for e in errors(1)), f"ошибки {errors(1)}")
         return 2
     if g := re.match(r"На (.+?) месяц\S* вперёд преимущество не доказано(.*)$", r.text):
@@ -618,24 +682,44 @@ def granger(text: str, tests: dict) -> int:
     return n
 
 
-def together(text: str, tests: dict) -> int:
-    """Долгосрочная связь: сколько из трёх проверок её видят"""
-    seen = 0
-    for k, t in tests.items():
-        if t.get("crit") and re.search("Границы на уровне", t["say"] or ""):
-            seen += t["stat"] > max(v["value"] for v in t["crit"] if round(v["level"], 3) == 0.05)
-        elif k.startswith(("eg", "jo")) and t.get("say"):
-            if t["p"] is not None and not re.search("не считаем|не подходит", t["say"]):
-                seen += t["p"] < 0.05 and (k.startswith("eg") or k in ("jo0", "jo", "joh0", "johansen") or "0" in k)
-    need(not re.search(r"не не |[Сс]вязь доказана", text), "сказано «доказано»")
-    if "Это не значит, что связи точно нет" in text or text.startswith("Долгосрочная связь не доказана"):
-        need(not seen, f"связь видят проверок: {seen}")
-    elif g := re.search(r"видит (\d)|видят (\d)", text):
-        need(int(g[1] or g[2]) == seen, f"связь видят проверок: {seen}")
-    elif text.startswith("Долгосрочная связь есть"):
-        need(seen, "ни одна проверка её не видит")
-    elif not text.startswith(("За месяц исчезает", "Искать долгосрочную связь здесь не с чем")):
+def together(text: str, tests: dict, m: dict, p: dict) -> int:
+    """Долгосрочная связь: сколько проверок её видят, какие из них здесь годятся и как быстро исчезает отклонение"""
+    if g := re.match(r"За месяц исчезает примерно (\d+) % отклонения от этой связи\.$", text):
+        speed = m["cols"][-1]["speed"]
+        need(-1 < speed < 0, f"скорость возврата {speed:.3g}: отклонения не исчезают")
+        Reader(g[1]).num(-100 * speed)
+        return 1
+    edge = lambda t: max(v["value"] for v in t["crit"] if round(v["level"], 3) == 0.05)
+    series = 1 + sum(x["v"] not in ("trend", "season") for x in p["cols"][0]["x"])
+    # Йохансен: связей столько, сколько проверок подряд отвергнуто. Если отвергнуты все, ряды просто не блуждают
+    rank = 0
+    while (t := tests.get(f"jo{rank}")) and t["stat"] > edge(t):
+        rank += 1
+    bounds = tests["bounds"]
+    seen = {"eg": tests["eg"]["p"] < 0.05, "jo": 0 < rank < series, "bounds": bounds["stat"] > edge(bounds) and not re.search("не подтверждена|не считается", bounds["say"])}
+    # Два теста рассчитаны только на блуждающие ряды. Подходят они или нет, сказано у каждого, и оба раза одинаково
+    unfit = {k for k in ("eg", "jo0") if "здесь не учитывается" in tests[k]["say"]}
+    need(len(unfit) != 1, "один из двух тестов подходит, а другой нет")
+    votes = sum(seen.values()) if not unfit else int(seen["bounds"])
+    if g := re.match(r"Долгосрочная связь не подтверждена: её вид(?:ит|ят) (\d) тест\w*, но «.+» блужда(?:ет|ют) даже в изменениях", text):
+        need(int(g[1]) == votes, f"связь видят проверок: {votes}")
+        return 1
+    if text.startswith("Долгосрочная связь есть по тесту границ: "):
+        need(unfit and seen["bounds"], "тест границ связи не видит, или подходят и другие тесты")
+    elif text.startswith("Долгосрочная связь не доказана: тест границ, единственный подходящий"):
+        need(unfit and not seen["bounds"], "тест границ связь видит, или подходят и другие тесты")
+    elif re.match(r"Долгосрочная связь есть: .+ не расходятся надолго, это видят все три теста\.$", text):
+        need(not unfit and votes == 3, f"связь видят проверок: {votes} из 3")
+    elif g := re.match(r"Долгосрочная связь под вопросом: её (?:видит|видят) (\d) из трёх тестов\.$", text):
+        need(not unfit and int(g[1]) == votes and votes < 3, f"связь видят проверок: {votes}")
+    elif text.startswith("Долгосрочная связь не доказана: ни один из трёх тестов не нашёл её"):
+        need(not unfit and not votes, f"связь видят проверок: {votes}")
+    elif text.startswith("Искать долгосрочную связь здесь не с чем: "):
+        need(unfit and not m["cols"], "тесты подходят, а сказано, что искать не с чем")
+    else:
         raise Wrong("такой фразы проверка не знает")
+    # Без подтверждённой связи её коэффициенты не показывают
+    need(bool(votes) or not m["cols"], "связи нет, а её коэффициенты показаны")
     return 1
 
 

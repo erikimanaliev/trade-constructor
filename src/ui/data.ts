@@ -47,6 +47,8 @@ export interface SourceInfo {
   released: string;
   checked: string;
   period: [string, string];
+  /** Годовые отчёты, если они за другие годы, чем месячные */
+  years?: [string, string];
   records: number;
   next?: string;
 }
