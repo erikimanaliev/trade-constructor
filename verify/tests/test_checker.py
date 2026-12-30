@@ -11,6 +11,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import core
+import flows
 import formulas
 import other
 import pandas as pd
@@ -27,6 +28,21 @@ def answer(id="macro", years=(2019, 2020), countries=("KAZ", "ARM"), y=(10.0, 20
 
 TRUTH = {("KAZ", 2019): 10.0, ("KAZ", 2020): 20.0, ("ARM", 2019): 1.0, ("ARM", 2020): 2.0}
 get = lambda r, y: TRUTH.get((r, y), NAN)
+
+
+class Lafay(unittest.TestCase):
+    def test_no_trade_is_zero(self):  # TC-252: числа посчитаны на бумаге
+        goods = {"x": {"26": 6.0, "27": 4.0, "28": 0.0}, "m": {"26": 0.0, "27": 5.0, "28": 0.0}}
+
+        def T(who, flow, by, *_, **k):
+            t = pd.DataFrame({2024: goods[flow]})
+            return t if by == "product" else t.sum().to_frame("").T
+
+        with mock.patch.object(flows, "T", T):
+            got = flows.calc("lafay", {"years": [2024, 2024], "level": 2}, "ARM")[2024]
+        self.assertAlmostEqual(got["26"], 80 / 3)
+        self.assertAlmostEqual(got["27"], -80 / 3)
+        self.assertEqual(got["28"], 0.0)
 
 
 class Cells(unittest.TestCase):

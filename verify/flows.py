@@ -136,7 +136,8 @@ def calc(id, p, c):
     if id == "lafay":
         a, b = A("x", "product").align(A("m", "product"), fill_value=0)
         X, M = A("x", "total", prod=[], xprod=[]).sum(), A("m", "total", prod=[], xprod=[]).sum()
-        return 100 * ((a - b) / (a + b) - (X - M) / (X + M)) * (a + b) / (X + M)
+        # Вес товара это его доля в обороте. Оборота нет, вес ноль, и вклад ноль, а не 0/0
+        return (100 * ((a - b) / (a + b) - (X - M) / (X + M)) * (a + b) / (X + M)).mask(a + b == 0, 0.0)
     if id in ("hhi", "cr", "theil", "gini", "entropy", "count"):
         t = A()
         s = sh(t)
