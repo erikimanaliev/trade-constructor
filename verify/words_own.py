@@ -894,14 +894,15 @@ def margins(r, t, c, p, F, me):
         return
     top = max(rows, key=lambda i: t.y[i][rows[i][1]])
     who = t.rows[top]
+    late = "" if rows[top][1] == len(t.labels) - 1 else t.labels[rows[top][1]]  # последнее известное число не за последний год
     if len(rows) == 1:
-        r.lit(f"{capital(what)} экспорта {F[who['id']]['g']}: ")
+        r.lit(f"{capital(what)} экспорта {F[who['id']]['g']}{f' в {late} году' if late else ''}: ")
     elif wide:
         r.lit(f"Самый широкий набор товаров у {F[who['id']]['g']}: на них приходится ")
     else:
         r.lit(f"Больше всех внутри своих товаров занимает {who['label']}: ")
     r.pct(t.y[top][rows[top][1]], digits)
-    r.lit("." if len(rows) == 1 else " рынка." if wide else " от экспорта остальных.")
+    r.lit("." if len(rows) == 1 else f"{' рынка' if wide else ' от экспорта остальных'}{f' ({late} год)' if late else ''}.")
     off = skipped(r, t.rows, t.labels[0], t.labels[-1])
     live = [i for i, (a, _) in rows.items() if not off[i] and t.y[i][a] > 0]
     if len(rows) > 1 and live:

@@ -9,10 +9,35 @@ const TIGHT = 1e-11;
 
 /** Регрессия по договору api.ts: МНК, PPML или 2SLS, любое число фиксированных эффектов, любая ковариация. */
 export function fit(input: FitInput): FitOut {
+  if (input.method === 'ppml') return poisson(input);
   const s = sample(input);
   steady(s);
-  if (input.method === 'iv') return iv(input, s);
-  return input.method === 'ols' ? ols(input, s) : ppml(input, s);
+  return input.method === 'iv' ? iv(input, s) : ols(input, s);
+}
+
+/**
+ * PPML вместе с поиском разделения. Предварительный отбор в sample сходится медленно и находит не всё, поэтому после подбора
+ * проверяется сам его шаг: если нули всё ещё уходят вниз, они убираются, и модель считается заново.
+ */
+function poisson(input: FitInput): FitOut {
+  const gone = new Set<number>();
+  for (;;) {
+    const s = sample(input, gone);
+    steady(s);
+    const m = ppml(input, s);
+    if (Array.isArray(m)) {
+      for (const r of m) gone.add(s.used[r]);
+      continue;
+    }
+    if (s.apart.length) m.apart = s.apart;
+    // Лишние и без отделённых строк сюда не входят: они выражаются через остальные переменные сами по себе
+    if (s.apart.length && m.dropped.length) {
+      const whole = sample({ ...input, method: 'ols' });
+      const own = new Set(within(whole.X, whole.fe).keep.map((a) => whole.X[a].name));
+      m.endless = m.dropped.filter((name) => own.has(name));
+    }
+    return m;
+  }
 }
 
 /** Если y не меняется, ошибки и значимость не определены: на экран вышел бы шум округления. */
@@ -30,6 +55,8 @@ export interface Sample {
   fe: Groups[];
   singletons: number;
   separated: number;
+  /** Исходные номера нулей, которые отделили переменные */
+  apart: number[];
   /** Константа в уравнении или внутри эффектов */
   level: boolean;
 }
@@ -39,17 +66,18 @@ const CONST = 'const';
 /**
  * Отбор строк: пропуски, затем одиночки (Correia, 2015), у PPML ещё нули, которые модель предсказывает точно
  * (Correia, Guimarães, Zylkin, 2020). Такие строки не меняют коэффициентов, но занижают ошибки.
+ * gone: нули, о которых уже известно, что они отделены.
  */
-export function sample(input: FitInput): Sample {
+export function sample(input: FitInput, gone: ReadonlySet<number> = new Set()): Sample {
   const n = input.y.length;
   const { cov } = input;
   const ids = [...(input.fe ?? []).map((f) => f.id), ...(cov.kind === 'cluster' ? cov.by : cov.kind === 'dk' ? [cov.time] : [])];
   const columns = [input.y, ...input.x.map((c) => c.v), ...(input.z ?? []).map((c) => c.v), ...ids];
-  const keep = Uint8Array.from({ length: n }, (_, r) => (columns.every((c) => Number.isFinite(c[r])) ? 1 : 0));
+  const keep = Uint8Array.from({ length: n }, (_, r) => (!gone.has(r) && columns.every((c) => Number.isFinite(c[r])) ? 1 : 0));
   const poisson = input.method === 'ppml';
   if (poisson && input.y.some((v) => v < 0)) throw new Error('PPML не работает с отрицательными значениями зависимой переменной');
   const full = (input.fe ?? []).map((f) => groups(f.id));
-  const out = { singletons: 0, separated: 0 };
+  const out = { singletons: 0, separated: gone.size, apart: [...gone] };
   const level = full.length > 0 || input.constant !== false;
   const cut = (): Sample => {
     const used = Int32Array.from({ length: keep.reduce((s, v) => s + v, 0) });
@@ -60,14 +88,15 @@ export function sample(input: FitInput): Sample {
     return { used, y: take(input.y), X, Z: (input.z ?? []).map((c) => ({ name: c.name, v: take(c.v) })), fe: full.map((f) => groups(f.id, used)), level, ...out };
   };
   for (;;) {
-    const gone = prune(full, keep, poisson ? input.y : undefined);
-    out.singletons += gone.singletons;
-    out.separated += gone.separated;
+    const cutOff = prune(full, keep, poisson ? input.y : undefined);
+    out.singletons += cutOff.singletons;
+    out.separated += cutOff.separated;
     const s = cut();
     if (!s.used.length) throw new Error('После отбора не осталось наблюдений');
     const zeros = poisson ? rectify(s) : [];
     if (!zeros.length) return s;
     for (const r of zeros) keep[s.used[r]] = 0;
+    out.apart = [...out.apart, ...zeros.map((r) => s.used[r])];
     out.separated += zeros.length;
   }
 }
@@ -259,8 +288,9 @@ function start(y: Vec, fe: Groups[]): Vec {
  * Псевдомаксимальное правдоподобие Пуассона (Santos Silva, Tenreyro, 2006): взвешенный МНК повторяется, пока
  * отклонение не перестанет меняться. Очищенные столбцы прошлого шага служат началом следующего
  * (они отличаются от исходных только на комбинацию эффектов), поэтому поздние шаги почти бесплатны.
+ * Если нашлись отделённые нули, вместо оценки возвращаются их номера в s.
  */
-function ppml(input: FitInput, s: Sample): FitOut {
+function ppml(input: FitInput, s: Sample): FitOut | number[] {
   const { y, fe } = s;
   const n = y.length;
   const mean = y.reduce((t, v) => t + v, 0) / n;
@@ -276,6 +306,7 @@ function ppml(input: FitInput, s: Sample): FitOut {
   let dev = Infinity;
   let gap = Infinity;
   let converged = false;
+  let sinking = false;
   let it = 0;
   /** Очистить столбцы на текущих весах; лишние столбцы выбрасываются на первом же шаге */
   const clean = (tol: number): Matrix => {
@@ -308,11 +339,18 @@ function ppml(input: FitInput, s: Sample): FitOut {
       ahead = ahead.map((v, r) => (v + eta[r]) / 2);
       now = deviance(y, ahead.map(Math.exp));
     }
+    const step = ahead.map((v, r) => v - eta[r]);
+    if (it > 1) {
+      const zeros = separating(y, step);
+      if (zeros.length) return zeros;
+    }
+    // Отклонение уже не меняется, а предсказание для какого-то нуля всё ещё падает в e раз за шаг: это ещё не решение
+    sinking = step.some((v, r) => y[r] === 0 && v < -0.1);
     eta = ahead;
     mu = eta.map(Math.exp);
     gap = Math.abs(dev - now) / (0.1 + Math.abs(now));
     dev = now;
-    converged = gap < 1e-11 && tol <= TIGHT * 1.01;
+    converged = gap < 1e-11 && tol <= TIGHT * 1.01 && !sinking;
   }
   const bread = clean(TIGHT);
   const resid = y.map((v, r) => v - mu[r]);
@@ -333,6 +371,21 @@ function ppml(input: FitInput, s: Sample): FitOut {
     converged,
     iterations: it,
   });
+}
+
+/**
+ * Доказательство разделения. Шаг подбора это комбинация переменных и эффектов. Если он не меняет ни одной строки с торговлей,
+ * не поднимает ни одного нуля, а какие-то нули опускает, то вдоль него правдоподобие растёт без конца, и конечной оценки нет
+ * (Correia, Guimarães, Zylkin, 2019). У отделённых нулей шаг Ньютона около -1, у остальных около нуля.
+ */
+function separating(y: Vec, step: Vec): number[] {
+  const still = 1e-7;
+  let least = 0;
+  for (let r = 0; r < y.length; r++) {
+    if (step[r] > still || (y[r] > 0 && step[r] < -still)) return [];
+    least = Math.min(least, step[r]);
+  }
+  return least < -0.5 ? [...step.keys()].filter((r) => step[r] < 0.1 * least) : [];
 }
 
 function correlation(a: Vec, b: Vec): number {
@@ -372,16 +425,23 @@ function straight(s: Sample, tol: number): number[] | null {
   const { keep, inv } = invert(cross(all, all, w), size, 1e-16);
   const X = keep.map((a) => all[a]);
   const u = y.map((v) => (v > 0 ? 0 : 1));
-  for (let it = 0; it < 100; it++) {
+  // Сходится это медленно, иногда за сотни шагов. На небольших выборках шаг почти ничего не стоит, на больших остаток найдёт проверка в ppml
+  const most = Math.max(100, Math.min(5000, 2e6 / n));
+  for (let it = 0; it < most; it++) {
     const d = u.slice();
     absorber?.demean(d, spread(u), 1e-7);
     const e = residual(d, X, apply(inv, cross(X, [d], w).map((row) => row[0])));
     const fitted = u.map((v, r) => (y[r] > 0 || Math.abs(v - e[r]) < tol ? 0 : v - e[r]));
     if (fitted.every((v) => v >= 0)) {
       const top = fitted.reduce((t, v) => Math.max(t, v), 0);
+      if (!top) return [];
       const off = y.reduce((t, v, r) => (v > 0 ? Math.max(t, Math.abs(u[r] - e[r])) : t), 0);
       if (off > 1e-6 * top) return null;
-      return [...fitted.keys()].filter((r) => fitted[r] > 0);
+      // Когда разделения нет, вся комбинация медленно сжимается к нулю, и её положительный остаток ещё ничего не доказывает:
+      // рядом есть отрицательные числа того же размера. У настоящего разделения они исчезающе малы
+      const under = y.reduce((t, v, r) => (v > 0 ? t : Math.max(t, e[r] - u[r])), 0);
+      // Берём только явные нули: остальные, если они тоже отделены, найдутся в следующий заход
+      if (under <= 1e-3 * top) return [...fitted.keys()].filter((r) => fitted[r] > 0.1 * top);
     }
     fitted.forEach((v, r) => {
       if (y[r] === 0) u[r] = Math.max(v, 0);

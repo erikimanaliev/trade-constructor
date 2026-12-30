@@ -11,7 +11,16 @@ export interface Margins {
   /** Сколько товаров вывозит страна и сколько продаётся всего */
   goods: Float64Array;
   all: Float64Array;
+  /** Годы, когда у товаров страны нет ни одного другого поставщика: глубину сравнить не с чем */
+  alone: Uint8Array;
 }
+
+/**
+ * Экспорт остальных это рынок минус сама страна. Обе суммы сложены из чисел одинарной точности, у каждого погрешность до 2^-24
+ * от него самого. Если разность не больше этой погрешности, других поставщиков в данных не видно, и это ноль, а не их экспорт:
+ * иначе у единственного поставщика глубина выходила бы в миллиарды процентов.
+ */
+export const others = (all: number, own: number): number => (all - own > (all + own) * 2 ** -24 ? all - own : 0);
 
 /**
  * Hummels, Klenow (2005). Сравниваем с остальными странами: из мирового экспорта вычитаем экспорт самой страны.
@@ -25,7 +34,7 @@ export function margins(own: ByProduct, world: ByProduct, years: number, heard?:
     const x = own.get(id);
     for (let t = 0; t < years; t++) {
       const v = x?.[t] ?? 0;
-      const r = Math.max(0, w[t] - v);
+      const r = others(w[t], v);
       if (w[t] > 0) all[t]++;
       rest[t] += r;
       if (v > 0) there[t] += r;
@@ -37,7 +46,7 @@ export function margins(own: ByProduct, world: ByProduct, years: number, heard?:
       if (x[t] > 0) goods[t]++;
     }
   const ratio = (a: Float64Array, b: Float64Array) => a.map((v, t) => (b[t] > 0 && !Number.isNaN(heard ? heard[t] : mine[t] || NaN) && !Number.isNaN(mine[t]) ? v / b[t] : NaN));
-  return { ext: ratio(there, rest), int: ratio(mine, there), share: ratio(mine, rest), goods, all };
+  return { ext: ratio(there, rest), int: ratio(mine, there), share: ratio(mine, rest), goods, all, alone: Uint8Array.from(mine, (v, t) => (v > 0 && !(there[t] > 0) ? 1 : 0)) };
 }
 
 export interface Theil {

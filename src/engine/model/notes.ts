@@ -148,7 +148,15 @@ export function modelNotes(f: Frame, spec: ModelSpec, fits: Fitted[], extra: { v
       text: `Когда справа стоит вчерашнее значение того же показателя и есть эффекты стран или пар, коэффициент при нём занижен (смещение Никелла). Чем меньше лет, тем сильнее${where(cols(nickell, fits))}.${f.kind === 'panel' && !fits.some((m) => m.gmm) ? ' Без этого смещения считает метод «Динамическая панель (GMM)».' : ''}`,
     });
 
-  const drops = fits.flatMap((m) => m.out.dropped.map((x) => m.d.labels.get(x) ?? x.replace(/^year_(\d+)$/, 'год $1')));
+  const endless = some((m) => !!m.out.endless?.length);
+  if (endless.length)
+    out.push({
+      level: 'warn',
+      title: 'У части коэффициентов нет конечной оценки',
+      text: `${and([...new Set(endless.flatMap((m) => m.out.endless!.map((x) => m.d.labels.get(x) ?? x)))].map((x) => `«${x}»`))}: по этой выборке PPML может увеличивать или уменьшать такой коэффициент без конца, и модель от этого только лучше предсказывает нули${where(cols(endless, fits))}. Поэтому числа для него нет, это не значит, что влияния нет. Нули, которые модель предсказывает точно, исключены, их ${and(endless.map((m) => fmt(m.out.separated, 0)))}. Остальным коэффициентам они ничего не добавляют, а ошибки занижают.`,
+    });
+
+  const drops = fits.flatMap((m) => m.out.dropped.filter((x) => !m.out.endless?.includes(x)).map((x) => m.d.labels.get(x) ?? x.replace(/^year_(\d+)$/, 'год $1')));
   if (drops.length)
     out.push({
       level: 'info',

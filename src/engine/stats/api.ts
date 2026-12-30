@@ -63,6 +63,10 @@ export interface FitOut {
   dropped: string[];
   singletons: number;
   separated: number;
+  /** ppml: номера исходных строк, которые отделили сами переменные, а не нулевая группа эффекта. Готовые пакеты находят такие не всегда */
+  apart?: number[];
+  /** ppml: переменные, у которых нет конечной оценки: без отделённых нулей они выражаются через остальные */
+  endless?: string[];
   clusters?: number[];
   effects: { name: string; size: number }[];
   /**

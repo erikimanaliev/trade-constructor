@@ -1,8 +1,9 @@
 import { margins as marginsOf, theil, type ByProduct, type Margins } from '../../calc/margins';
 import { width, yearAxis, type Grid } from '../../data/grid';
+import { NotAvailable } from '../../data/store';
 import { loadGrid } from '../../data/trade';
 import { loadWorldProducts } from '../../data/world';
-import { and, count, fmt } from '../../format';
+import { and, count, fmt, years as yearList } from '../../format';
 import { eq, frac, id, num, op, paren, row, sub, sum } from '../../formula';
 import type { TableResult } from '../../outcome';
 import { countLines } from '../../products';
@@ -11,7 +12,7 @@ import { countryLabel, expandCountries } from '../../refs';
 import { notSameFor, sameFor } from '../../say';
 import { unevenYears } from '../../unseen';
 import type { Indicator } from '../types';
-import { cell, columnsOf, COUNT, inFocus, levelOf, mirrored, num as digits, pct, preliminary, SHARE, span } from './common';
+import { cell, columnsOf, COUNT, inFocus, levelOf, mirrored, num as digits, pct, preliminary, SHARE, span, warn } from './common';
 
 export const byProduct = (g: Grid): ByProduct => new Map(g.items.map((it, n) => [it.id, g.y.subarray(n * width(g), (n + 1) * width(g))]));
 
@@ -99,9 +100,23 @@ export const marginsIndicator: Indicator = {
     const all = byProduct(world);
     const list = chosen.map((iso, n) => ({ iso, m: marginsOf(byProduct(own[n]), all, size, own[n].rest) }));
     const last = size - 1;
+    const where = market ? ` на рынке ${countryLabel(market, 'g')}` : '';
+    // Глубина делится на экспорт остальных в тех же товарах. Если других поставщиков нет, делить не на что
+    const lone = list.flatMap(({ iso, m }) => {
+      const at = [...m.alone.keys()].filter((t) => m.alone[t] && (p.variant === 'int' || (p.variant === 'growth' ? t === 0 || t === last : Number.isNaN(m.ext[t]))));
+      return at.length ? [{ iso, at }] : [];
+    });
+    const blank = list.every(({ m }) => [...(p.variant === 'int' ? m.int : m.ext)].every(Number.isNaN));
+    if (lone.length && p.variant !== 'growth' && blank)
+      throw new NotAvailable(`${p.variant === 'int' ? 'Глубины' : 'Ширины'} здесь нет: ${lone.length > 1 ? 'товары этих стран' : `товары, которые вывозит ${countryLabel(lone[0].iso)},`}${where} больше никто не поставляет.`, 'Сравнивать не с чем. Возьмите больше товаров, другой рынок или долю рынка.');
     const common = {
       broken: await unevenYears(store, chosen, p.years, { partners: market ? [market] : [], products: goods.products, exceptProducts: goods.exceptProducts }),
-      notes: [...notes, ...(await preliminary(store, to)), ...(await mirrored(store, chosen, p.years))],
+      notes: [
+        ...(lone.length
+          ? [warn('Других поставщиков нет', `${and(lone.map(({ iso, at }) => `${countryLabel(iso)} (${yearList(at.map((t) => from + t))})`))}: те же товары${where} больше никто не поставляет, поэтому экспорт остальных равен нулю и делить на него нельзя. Это пропуск, а не ноль.`)]
+          : []),
+        ...notes, ...(await preliminary(store, to)), ...(await mirrored(store, chosen, p.years)),
+      ],
       records: own.reduce((s, g) => s + g.rows, 0) + world.rows,
       steps: {
         data: { text: `Экспорт ${count(chosen.length, 'страны', 'стран', 'стран')} и ${market ? `весь ввоз ${countryLabel(market, 'g')}` : 'весь мировой экспорт'} по товарам из ${lines(level)} знаков` },
@@ -157,17 +172,19 @@ export const marginsIndicator: Indicator = {
     const rows = t.rows.flatMap((r, n) => {
       const y = line(t, n);
       const e = ends(y);
-      return e ? [{ r, a: y[e[0]], b: y[e[1]], same: sameFor(broken, r.id, t.axis.labels[e[0]], t.axis.labels[e[1]]) }] : [];
+      return e ? [{ r, a: y[e[0]], b: y[e[1]], late: e[1] < y.length - 1 ? t.axis.labels[e[1]] : '', same: sameFor(broken, r.id, t.axis.labels[e[0]], t.axis.labels[e[1]]) }] : [];
     });
     if (!rows.length) return [];
     rows.sort((a, b) => b.b - a.b);
     const digit = wide ? 0 : 2;
+    // Последнее известное число бывает не за последний год: тогда год называем
+    const { late } = rows[0];
     const out = [
       rows.length === 1
-        ? `${wide ? 'Ширина' : 'Глубина'} экспорта ${countryLabel(rows[0].r.id, 'g')}: ${pct(rows[0].b, digit)}.`
+        ? `${wide ? 'Ширина' : 'Глубина'} экспорта ${countryLabel(rows[0].r.id, 'g')}${late ? ` в ${late} году` : ''}: ${pct(rows[0].b, digit)}.`
         : wide
-        ? `Самый широкий набор товаров у ${countryLabel(rows[0].r.id, 'g')}: на них приходится ${pct(rows[0].b, digit)} рынка.`
-        : `Больше всех внутри своих товаров занимает ${rows[0].r.label}: ${pct(rows[0].b, digit)} от экспорта остальных.`,
+        ? `Самый широкий набор товаров у ${countryLabel(rows[0].r.id, 'g')}: на них приходится ${pct(rows[0].b, digit)} рынка${late ? ` (${late} год)` : ''}.`
+        : `Больше всех внутри своих товаров занимает ${rows[0].r.label}: ${pct(rows[0].b, digit)} от экспорта остальных${late ? ` (${late} год)` : ''}.`,
     ];
     const by = rows.filter((x) => x.same && x.a > 0).sort((a, b) => b.b / b.a - a.b / a.a)[0];
     if (rows.length > 1 && by) {

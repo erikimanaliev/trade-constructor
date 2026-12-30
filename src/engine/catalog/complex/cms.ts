@@ -1,4 +1,5 @@
 import { addParts, constantShare, type Cell, type ConstantShare, type Parts } from '../../calc/cms';
+import { others } from '../../calc/margins';
 import { NotAvailable, type Store } from '../../data/store';
 import { readMeta, readReporting, silentPair } from '../../data/trade';
 import { and, count, NBSP } from '../../format';
@@ -113,7 +114,7 @@ async function growthOf(store: Store, iso: string, goods: Goods, world: Map<stri
       continue;
     }
     const own = p.variant === 'rivals' ? v : [0, 0];
-    list.push({ i, k, v0: v[0], v1: v[1], w0: Math.max(0, w[0] - own[0]), w1: Math.max(0, w[1] - own[1]) });
+    list.push({ i, k, v0: v[0], v1: v[1], w0: others(w[0], own[0]), w1: others(w[1], own[1]) });
   }
   return { iso, list, r: constantShare(list), records, gone: { codes: [...lost].sort((a, b) => b[1] - a[1]).map(([k]) => k), part: [cut[0] / all[0] || 0, cut[1] / all[1] || 0] } };
 }

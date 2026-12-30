@@ -6,7 +6,7 @@ import { tTwoSided } from '../stats/dist';
 import { fit } from '../stats/fit';
 import { panel, vif, type PanelOut } from '../stats/panel';
 import { quantile, type QuantileOut } from '../stats/quantile';
-import { design, groupIds, type Design } from './design';
+import { design, groupIds, named, type Design } from './design';
 import { dynamic, gmmStats, sayPast, type Dynamic } from './dynamic';
 import { sayQuantile } from './quantiles';
 import { prev, values, type Frame } from './frame';
@@ -126,14 +126,13 @@ export function estimate(f: Frame, col: ModelColumn, names: Record<string, strin
     const quant = quantile({ y: d.y, x: d.x, tau: tauOf(col), fe: fe.map((k) => ({ name: k, id: groupIds(f, d, k) })), cov: covOf(f, d, col) });
     return { d, out: quant, title, col, fe, cluster: clusterOf(f, col), turns: turns(f, d, quant, col), quant };
   }
-  const endog = new Set(col.endogenous ?? []);
   const out = fit({
     y: d.y,
     x: d.x,
     method: col.method === 'ppml' ? 'ppml' : col.method === 'iv' ? 'iv' : 'ols',
     fe: fe.map((k) => ({ name: k, id: groupIds(f, d, k) })),
     cov: covOf(f, d, col),
-    ...(col.method === 'iv' ? { endog: d.x.filter((x) => endog.has(x.name) || endog.has(d.terms.get(x.name)!.v)).map((x) => x.name), z: d.z } : {}),
+    ...(col.method === 'iv' ? { endog: named(d.x.map((x) => ({ name: x.name, t: d.terms.get(x.name)! })), col.endogenous).map((x) => x.name), z: d.z } : {}),
   });
   return { d, out, title, col, fe, cluster: clusterOf(f, col), turns: turns(f, d, out, col) };
 }

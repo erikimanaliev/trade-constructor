@@ -23,7 +23,7 @@ export function codeFor(f: Frame, spec: ModelSpec, fits: Fitted[]): ModelResult[
   const list = fits.map((m) => plan(f, m));
   // Таблица CSV общая для всех столбцов, а строки у них разные. Если это видно не по самим переменным кода, строки отбираются явно
   const deep = fits.some((m) => m.gmm);
-  if (list.some((p) => p.gone.length || deep))
+  if (list.some((p) => p.gone.length || p.apart.length) || deep)
     for (const p of list) p.rows = { full: deep && p.dyn ? [] : [p.y, ...p.m.d.x.map((c) => c.name), ...p.m.d.z.map((c) => c.name)], from: deep ? (p.dyn ? since(f, p.m.col) : f.span[0]) : undefined };
   return { py: python(f, list), r: r(f, list), stata: stata(f, list) };
 }
@@ -39,6 +39,8 @@ interface Plan {
   by: string[];
   lags: number;
   gone: string[];
+  /** Нули, которые отделили переменные PPML: ключи строк таблицы. Пакеты находят их не всегда, поэтому код убирает их сам */
+  apart: (string | number)[][];
   title: string;
   /** Какие строки общей таблицы относятся к столбцу: в них известны все его переменные, даже убранные, и год не раньше from */
   rows?: { full: string[]; from?: number };
@@ -62,6 +64,7 @@ function plan(f: Frame, m: Fitted): Plan {
     by: m.cluster.map((k) => COLUMN[k]),
     lags: col.lags ?? defaultLags(T),
     gone: out.dropped,
+    apart: (out.apart ?? []).map((q) => f.keys.map((k) => k.at(d.rows[q]))),
     title: m.title.replace(/\s+/g, ' '),
     scale: scaleOf(f, m),
     ...(m.gmm ? { dyn: dynamicPlan(f, m, x) } : {}),
@@ -92,6 +95,25 @@ function dynamicPlan(f: Frame, m: Fitted, x: string[]): Plan['dyn'] {
   const own = (col.endogenous ?? []).filter((name) => rest.includes(name));
   return { past, deep: [termCode(f.kind, col.y), ...own], outer: rest.filter((name) => !own.includes(name)), last: (col.gmm?.depth ?? DEPTH) + 1, years: col.fe.includes('t'), system: !!col.gmm?.system, wide: !!col.gmm?.wide };
 }
+
+/** Больше стольких строк в код не выписываем: он станет нечитаемым */
+const LISTED = 500;
+const APART = 'Нули, которые модель предсказывает точно: с ними у части коэффициентов нет конечной оценки. Сайт их убирает (Correia, Guimarães, Zylkin, 2019)';
+const TOO_MANY = (n: number) => `Сайт убрал ещё ${n} нулей, которые модель предсказывает точно. Перечислять их здесь слишком долго, поэтому числа могут немного отличаться`;
+const pyApart = (f: Frame, p: Plan) => (!p.apart.length ? [] : p.apart.length > LISTED ? [`# ${TOO_MANY(p.apart.length)}`] : [
+  `# ${APART}`,
+  `apart = [${p.apart.map((k) => `(${k.map((v) => (typeof v === 'number' ? v : q(v))).join(', ')})`).join(', ')}]`,
+  `d = d[~d.set_index(${pyList(f.keys.map((k) => k.name))}).index.isin(apart)].copy()`,
+]);
+const rApart = (f: Frame, p: Plan) => (!p.apart.length ? [] : p.apart.length > LISTED ? [`# ${TOO_MANY(p.apart.length)}`] : [
+  `# ${APART}`,
+  `apart <- ${cx(p.apart.map((k) => k.join(' ')))}`,
+  `d <- d[!(paste(${f.keys.map((k) => `d$${k.name}`).join(', ')}) %in% apart), ]`,
+]);
+const stataApart = (f: Frame, p: Plan) => (!p.apart.length ? [] : p.apart.length > LISTED ? [`* ${TOO_MANY(p.apart.length)}`] : [
+  `* ${APART}`,
+  ...p.apart.map((k) => `quietly drop if ${k.map((v, n) => `${f.keys[n].name} == ${typeof v === 'number' ? v : q(v)}`).join(' & ')}`),
+]);
 
 const uses = (list: Plan[], name: string) => list.some((p) => p.fe.includes(name) || p.by.includes(name) || (name === 'pair' && !!p.m.panel));
 const unit = (f: Frame) => (f.kind === 'pairs' ? 'pair' : 'country');
@@ -187,7 +209,7 @@ function pyModel(f: Frame, p: Plan, need: Set<string>): string[] {
   const mine = p.rows
     ? [`d = whole${p.rows.from === undefined ? '' : `[whole["year"] >= ${p.rows.from}]`}${p.rows.full.length ? `.dropna(subset=${pyList(p.rows.full)})` : ''}.copy()`]
     : [];
-  const head = [`# ${heading(p)}`, ...gone, ...two, ...mine];
+  const head = [`# ${heading(p)}`, ...gone, ...two, ...mine, ...pyApart(f, p)];
   const vcov = se === 'cluster' ? `{"CRV1": "${p.by.join(' + ')}"}` : se === 'classic' ? '"iid"' : '"hetero"';
   const plain = 'print(m.tidy()[["Estimate", "Std. Error", "Pr(>|t|)"]], m._N)';
   const table = Math.abs(p.scale - 1) < 1e-9 ? plain : [
@@ -445,6 +467,7 @@ function rModel(f: Frame, p: Plan, need: Set<string>): string[] {
     `# ${heading(p)}`,
     ...(p.gone.length ? [`# Сайт убрал переменные, которые выражаются через остальные: ${p.gone.join(', ')}`] : []),
     ...(only ? [`d <- whole[${only.join(' & ')}, ]`] : []),
+    ...rApart(f, p),
   ];
   const id = unit(f);
   const whole = `s <- d[complete.cases(d[, ${cx([p.y, ...p.x])}]), ]`;
@@ -602,6 +625,7 @@ function stataModel(f: Frame, p: Plan): string[] {
     ...(p.gone.length ? [`* Сайт убрал переменные, которые выражаются через остальные: ${p.gone.join(', ')}`] : []),
     ...(Math.abs(p.scale - 1) < 1e-9 ? [] : ['* Число независимых эффектов программы считают по-разному: ошибки могут немного отличаться от сайта']),
     ...mine,
+    ...stataApart(f, p),
   ];
   const x = p.x.join(' ');
   const vce = se === 'cluster' ? `vce(cluster ${p.by.map(sid).join(' ')})` : se === 'classic' ? '' : se === 'hc3' ? 'vce(hc3)' : 'vce(robust)';

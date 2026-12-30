@@ -81,6 +81,21 @@ export function design(f: Frame, col: ModelColumn, names: Record<string, string>
 
 export const codeOf = (f: Frame, t: Term): string => (isSeason(t) ? `m${t.v.slice(7)}` : termCode(f.kind, t));
 
+/**
+ * Какие из переменных названы в списке. Имя столбца означает ровно этот столбец. В старых ссылках стоит код самой переменной
+ * без преобразований: он означает её саму, а если в модели есть только её логарифм, лаг или квадрат, то их.
+ */
+export function named<T extends { name: string; t: Term }>(list: T[], ids: string[] = []): T[] {
+  const found = new Set<T>();
+  for (const id of ids) {
+    const exact = list.filter((x) => x.name === id);
+    const own = exact.length ? exact : list.filter((x) => x.t.v === id && !x.t.by);
+    const plain = own.filter((x) => !x.t.ln && !x.t.sq && !x.t.d && !x.t.lag);
+    for (const x of exact.length || !plain.length ? own : plain) found.add(x);
+  }
+  return list.filter((x) => found.has(x));
+}
+
 /** Номера групп для наблюдений, которые вошли в оценку. */
 export const groupIds = (f: Frame, d: Design, key: FeKey): Int32Array => {
   const id = f.ids(key);

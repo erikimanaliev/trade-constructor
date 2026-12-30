@@ -39,6 +39,9 @@ M.gmmsys = { ...M.gmmdif, cols: M.gmmdif.cols.map((k: any) => ({ ...k, gmm: { ..
 M.retwo = P([c({ method: 're', cluster: ['c', 't'] })]);
 M.panfx = P([c({ method: 'iv', endogenous: ['NE.TRD.GNFS.ZS'], instruments: [{ v: 'NE.EXP.GNFS.ZS' }] }), c({ method: 'iv', endogenous: ['NE.TRD.GNFS.ZS'], instruments: [{ v: 'NE.EXP.GNFS.ZS' }], fe: ['c', 't'] }), c({ fe: ['t'], cluster: ['c', 't'] })]);
 M.gone = G([g({ y: { v: 'v' }, method: 'ppml' }), g({ fe: ['t'], cluster: ['i', 'j'] }), g({ fe: ['t'], se: 'classic' })]);
+// Третий аудит: заменяется только выбранная переменная, её лаг остаётся внешним (TC-429); нули, которые отделил общий язык (TC-437)
+M.ivlag = { data: 'series', sample: { years: [2015, 2020] }, cols: [[2, 3], [2]].map((lags) => ({ method: 'iv', y: { v: 'fx.USD', ln: true, d: true }, x: [{ v: 'brent' }, { v: 'brent', lag: 1 }], fe: [], se: 'hc1', endogenous: ['brent'], instruments: lags.map((lag) => ({ v: 'brent', lag })) })) };
+M.apart = { data: 'pairs', sample: { years: [2024, 2024], from: ['BHS', 'BRB', 'TLS', 'GMB', 'FJI', 'SLB'], to: ['ZWE', 'LCA', 'BDI', 'KNA'], goods: ['chem'] }, cols: [{ method: 'ppml', y: { v: 'v' }, x: [{ v: 'dist', ln: true }, { v: 'lang' }, { v: 'relig' }], fe: ['i'], se: 'hc1' }] };
 const only = process.argv[3] && new RegExp(process.argv[3]);
 for (const [n, m] of Object.entries(M)) {
   if (only && !only.test(n)) continue;
