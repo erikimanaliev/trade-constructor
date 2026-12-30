@@ -186,11 +186,14 @@ export const marginsIndicator: Indicator = {
         ? `Самый широкий набор товаров у ${countryLabel(rows[0].r.id, 'g')}: на них приходится ${pct(rows[0].b, digit)} рынка${late ? ` (${late} год)` : ''}.`
         : `Больше всех внутри своих товаров занимает ${rows[0].r.label}: ${pct(rows[0].b, digit)} от экспорта остальных${late ? ` (${late} год)` : ''}.`,
     ];
+    const what = wide ? 'ширина' : 'глубина';
     const by = rows.filter((x) => x.same && x.a > 0).sort((a, b) => b.b / b.a - a.b / a.a)[0];
-    if (rows.length > 1 && by) {
-      const what = wide ? 'ширина' : 'глубина';
+    // Рост с нуля в разах не выразить, но это тоже рост
+    const fresh = rows.filter((x) => x.same && x.a === 0 && pct(x.b, digit) !== pct(0, digit)).sort((a, b) => b.b - a.b)[0];
+    if (rows.length > 1 && fresh) out.push(`С нуля ${what} выросла у ${countryLabel(fresh.r.id, 'g')}: до ${pct(fresh.b, digit)}.`);
+    if (rows.length > 1 && by && (!fresh || (by.b > by.a && pct(by.a, digit) !== pct(by.b, digit)))) {
       const [was, now] = [pct(by.a, digit), pct(by.b, digit)];
-      out.push(was === now ? `Ни у кого ${what} заметно не выросла.` : `${by.b > by.a ? `Сильнее всех ${what} выросла` : `Ни у кого ${what} не выросла, меньше всего снизилась`} у ${countryLabel(by.r.id, 'g')}: с ${was} до ${now}.`);
+      out.push(was === now ? `Ни у кого ${what} заметно не выросла.` : `${by.b > by.a ? (fresh ? `Среди остальных сильнее всего ${what} выросла` : `Сильнее всех ${what} выросла`) : `Ни у кого ${what} не выросла, меньше всего снизилась`} у ${countryLabel(by.r.id, 'g')}: с ${was} до ${now}.`);
     }
     return [...out, ...notSameFor(broken, rows.flatMap((x) => (x.same ? [x.r.id] : [])))];
   },

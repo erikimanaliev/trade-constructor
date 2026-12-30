@@ -1,4 +1,4 @@
-import { width, type Val } from './data/grid';
+import { width, type Grid, type Val } from './data/grid';
 import { NotAvailable, type Store } from './data/store';
 import { loadGrid, OTHER, readMeta, readReporting, type OneFlow, type Pair } from './data/trade';
 import { and, count, NBSP, plural, years as spans } from './format';
@@ -30,14 +30,17 @@ type Lost = Map<number, Map<string, Part>>;
 
 const keyOf = (p: Pair) => [...p].sort().join('|');
 
-type Flow = Pick<TradeBlock, 'who' | 'flow' | 'partners' | 'exceptPartners' | 'products' | 'exceptProducts'>;
+type Flow = Pick<TradeBlock, 'who' | 'flow' | 'partners' | 'exceptPartners' | 'products' | 'exceptProducts' | 'weight'>;
 
 /** Для каждого года: какие пары не видны и какую часть потока они составляли. null, если пропусков нет или поток не разложить по партнёрам. */
 export async function lostPairs(store: Store, b: Flow, me: string, years: number[], many?: number): Promise<Lost | null> {
   const named = (list: string[]) => list.map((i) => (i === 'this' ? me : i));
-  const partners = named(b.partners).some((i) => i === 'world' || i === 'all') ? [] : expandCountries(named(b.partners));
+  const except = named(b.exceptPartners);
+  const asked = named(b.partners).some((i) => i === 'world' || i === 'all') ? [] : expandCountries(named(b.partners));
   const world = b.who === 'world' || (b.who === 'this' && me === 'world');
   // Мировая торговля с выбранными странами это торговля самих этих стран, только с другой стороны
+  // Исключённые партнёры тоже его покупатели или продавцы: их убираем до разворота
+  const partners = world ? asked.filter((i) => !expandCountries(except).includes(i)) : asked;
   const who = world ? partners : expandCountries([b.who === 'this' ? me : b.who]);
   // У разности двух потоков долей нет, поэтому для сальдо берём оборот
   const flow = b.flow === 'balance' ? 'turnover' : world && b.flow !== 'turnover' ? OTHER[b.flow as OneFlow] : b.flow;
@@ -46,7 +49,7 @@ export async function lostPairs(store: Store, b: Flow, me: string, years: number
   if (!who.length || !who.some((i) => span.some((y) => told[y] && !told[y].includes(country(i).c)))) return null;
   const grids = await Promise.all(
     who.map((reporter) =>
-      loadGrid(store, { reporter, flow, years: meta.years, by: 'partner', partners: world ? [] : partners, exceptPartners: named(b.exceptPartners), products: b.products, exceptProducts: b.exceptProducts, many }).catch((e: unknown) => {
+      loadGrid(store, { reporter, flow, years: meta.years, by: 'partner', partners: world ? [] : partners, exceptPartners: world ? [] : except, products: b.products, exceptProducts: b.exceptProducts, many }).catch((e: unknown) => {
         if (e instanceof NotAvailable) return null;
         throw e;
       }),
@@ -55,6 +58,8 @@ export async function lostPairs(store: Store, b: Flow, me: string, years: number
   if (grids.every((g) => !g)) return null;
   const size = meta.years[1] - meta.years[0] + 1;
   const all = Array.from({ length: size }, (_, t) => grids.reduce((s, g) => s + (g ? g.items.reduce((a, _, i) => a + (g.y[i * size + t] || 0), 0) : 0), 0));
+  // Торговлю в тоннах сравниваем по тоннам: доля партнёра в весе бывает совсем не такой, как в долларах
+  const tons = b.weight ? await weights(store, b, who, partners, except, flow, meta.years, grids) : null;
   const out: Lost = new Map();
   grids.forEach((g, n) => {
     for (const { partner, years: gap } of g?.gaps ?? []) {
@@ -66,7 +71,7 @@ export async function lostPairs(store: Store, b: Flow, me: string, years: number
         let t = t0;
         while (t >= 0 && !known(t)) t--;
         if (t < 0) for (t = t0; t < size && !known(t); ) t++;
-        const share = t < size && all[t] > 0 ? g!.y[i * size + t] / all[t] : 0;
+        const share = t < size && all[t] > 0 ? (tons?.(n, partner, t) ?? g!.y[i * size + t] / all[t]) : 0;
         if (!share) continue;
         const pair: Pair = [who[n], partner];
         const at = out.get(y) ?? new Map<string, Part>();
@@ -77,6 +82,43 @@ export async function lostPairs(store: Store, b: Flow, me: string, years: number
     }
   });
   return out.size ? out : null;
+}
+
+/** Доля партнёра в весе всего потока. null, если веса для этой страны на сайте нет: тогда остаётся доля в долларах. */
+async function weights(store: Store, b: Flow, who: string[], partners: string[], except: string[], flow: TradeBlock['flow'], years: [number, number], grids: (Grid | null)[]): Promise<((n: number, partner: string, t: number) => number | null) | null> {
+  const names = grids.map((g) => [...new Set((g?.gaps ?? []).map((x) => x.partner))]);
+  if (names.flat().length > 12) return null;
+  const load = async (reporter: string, only: string[], out: string[]) => {
+    try {
+      return (await loadGrid(store, { reporter, flow, years, by: 'total', partners: only, exceptPartners: out, products: b.products, exceptProducts: b.exceptProducts, weight: true })).y;
+    } catch (e) {
+      if (e instanceof NotAvailable) return null;
+      throw e;
+    }
+  };
+  const [all, parts] = await Promise.all([Promise.all(who.map((i) => load(i, partners, except))), Promise.all(who.map((i, n) => Promise.all(names[n].map((p) => load(i, [p], [])))))]);
+  if (all.some((y) => !y)) return null;
+  const total = (t: number) => all.reduce((s, y) => s + (y![t] || 0), 0);
+  return (n, partner, t) => {
+    const y = parts[n][names[n].indexOf(partner)];
+    return y && total(t) > 0 && !Number.isNaN(y[t]) ? y[t] / total(t) : null;
+  };
+}
+
+/** Страна не отчиталась, а разложить выбранные товары по партнёрам нельзя: её торговля собрана по отчётам партнёров, и кто из них молчал в разные годы, не видно. */
+export async function uncheckedFor(store: Store, b: Flow, me: string, years: number[]): Promise<{ who: string; years: number[] } | null> {
+  const who = b.who === 'this' ? me : b.who;
+  if (who === 'world' || /^[gu]:/.test(who) || !(b.products.length || b.exceptProducts.length)) return null;
+  const { years: told } = await readReporting(store);
+  const silent = years.filter((y) => told[y] && !told[y].includes(country(who).c));
+  if (!silent.length) return null;
+  try {
+    await loadGrid(store, { reporter: who, flow: b.flow === 'balance' ? 'turnover' : b.flow, years: [years[0], years[years.length - 1]], by: 'partner', products: b.products, exceptProducts: b.exceptProducts });
+    return null;
+  } catch (e) {
+    if (e instanceof NotAvailable) return { who, years: silent };
+    throw e;
+  }
 }
 
 /** Какая часть потока видна только в одном из двух лет */

@@ -33,7 +33,7 @@ export function kindsOf(out: Outcome): ChartKind[] {
   if (t.axis.labels.length < 2) return ['bar', 'table'];
   let negative = false;
   for (const v of t.y) if (v < 0) negative = true;
-  const parts = t.rows.length > 1 && !negative && ADD.has(t.unit.k) && !t.unit.label && (t.dim === 'partner' || t.dim === 'product' || t.dim === 'part');
+  const parts = t.rows.length > 1 && !negative && ADD.has(t.unit.k) && !t.unit.label && !t.unit.apart && (t.dim === 'partner' || t.dim === 'product' || t.dim === 'part');
   const several = new Set(t.rows.map((r) => r.country ?? '')).size > 1;
   return ['line', ...(parts && !several ? (['area', 'share'] as const) : []), 'bar', ...(t.rows.length > 1 ? (['heat'] as const) : []), 'table'];
 }

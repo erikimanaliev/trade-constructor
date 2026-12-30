@@ -248,6 +248,8 @@ export const LINK_INDICATORS: Indicator[] = [
           'd',
           { keep: true, texts: [{ id: 'state', label: 'Что случилось', get: (x) => (x.b >= c ? 'появился' : 'пропал') }] },
         ),
+        // Торговля была в оба года, просто новых и пропавших среди неё нет
+        nothing: A > 0 && B > 0,
         broken: back.broken,
         blind: await doubtFor(store, [me], p.years, { flow, ...q }),
         notes: [

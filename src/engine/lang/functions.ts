@@ -176,14 +176,26 @@ export function priceLinks(v: Val, q: Val, kind: 'L' | 'P' | 'F', cut: number): 
   });
 }
 
+/** Индекс равен 100 в первом периоде, только если там есть хоть одна поставка с известной ценой */
+export const startOf = (v: Val, q: Val): number => {
+  const w = width(priced(v, q));
+  const Q = zip([v, q], (_, b) => b, q.unit);
+  return priced(v, q).y.some((x, k) => k % w === 0 && x > 0 && Q.y[k] > 0) ? 100 : NaN;
+};
+
+/** Цена это стоимость, делённая на вес. Если блоки перепутаны или вместо веса стоит стоимость, индекс вышел бы правдоподобным, но бессмысленным */
+function valueAndWeight(a: Arg[], name: string): [Val, Val] {
+  const [v, q] = [rows(a[0], name), rows(a[1], name)];
+  const odd = (u: Unit, need: Unit['k']) => u.k !== need && !(u.k === 'num' && !u.mixed);
+  if (odd(v.unit, 'money') || odd(q.unit, 'tons')) return fail(`${name}: первым идёт блок со стоимостью в деньгах, вторым блок с весом в тоннах`);
+  return [v, q];
+}
+
 const priceIndex = (name: string, kind: 'L' | 'P' | 'F') => (a: Arg[]): Val => {
-  const v = rows(a[0], name);
-  const q = rows(a[1], name);
+  const [v, q] = valueAndWeight(a, name);
   const links = priceLinks(v, q, kind, cutoff(a[2], name));
-  const own = priced(v, q);
-  // Если за первый период нет ни одной поставки, приравнивать к 100 нечего
-  let level = own.items.some((_, i) => own.y[i * width(own)] > 0) ? 100 : NaN;
-  return single(own.axis, Float64Array.from(links, (l, t) => (t ? (level *= l.link) : level)), { k: 'index' });
+  let level = startOf(v, q);
+  return single(priced(v, q).axis, Float64Array.from(links, (l, t) => (t ? (level *= l.link) : level)), { k: 'index' });
 };
 
 const agg = (name: string, f: ReturnType<typeof tally>, unit?: Unit, all = true) => (a: Arg[]) => {
@@ -370,8 +382,7 @@ export const FUNCTIONS: Fn[] = [
     return along(level, (r, t) => (r[t] / r[0]) * 100);
   } },
   { name: 'СОПОСТ', alias: ['COVERAGE'], group: 'price', sign: 'СОПОСТ(V; Q; [5])', what: 'Какая часть стоимости попала в индекс цен: товары с известным весом в обоих периодах.', min: 2, max: 3, run: (a) => {
-    const v = rows(a[0], 'СОПОСТ');
-    const q = rows(a[1], 'СОПОСТ');
+    const [v, q] = valueAndWeight(a, 'СОПОСТ');
     const links = priceLinks(v, q, 'F', cutoff(a[2], 'СОПОСТ'));
     return single(priced(v, q).axis, Float64Array.from(links, (l) => l.covered), { k: 'share' });
   } },

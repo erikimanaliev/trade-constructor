@@ -4,7 +4,7 @@ import { date as day, fmt, period, plural } from '@/engine/format';
 import { toPlain } from '@/engine/formula';
 import { normalizeId, print, refs, type Node } from '@/engine/lang';
 import { excelFormula, excelPriceSums, HOLE, type ExcelContext, type PriceSheet, type Sheets } from '@/engine/lang/excel';
-import { CUT, priced, priceSums } from '@/engine/lang/functions';
+import { CUT, priceSums, startOf } from '@/engine/lang/functions';
 import type { ColumnsResult, Outcome, TableResult } from '@/engine/outcome';
 import type { Recipe } from '@/engine/recipe';
 import type { CountryRun, SheetRun } from '@/engine/sheetrun';
@@ -296,9 +296,7 @@ function priceBlock(pen: Pen, r: CountryRun, ctx: ExcelContext, x: Node, a: stri
     ['Доля сопоставимых товаров', 'в стоимости периода', []],
   ];
   const known = priceSums(v, q, cut);
-  // Если за первый период нет ни одной поставки с ценой, приравнивать к 100 нечего
-  const own = priced(v, q);
-  let index = own.items.some((_, i) => own.y[i * width(own)] > 0) ? 100 : NaN;
+  let index = startOf(v, q);
   labels.forEach((l, t) => {
     const c = column(3 + t);
     // «н/д» в столбце сломало бы перемножение: тогда текст в формуле заменяется нулём, а она становится формулой массива

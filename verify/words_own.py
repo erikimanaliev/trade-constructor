@@ -528,6 +528,12 @@ def eci_years(r, t, c, p, F, me):
         k = t.known(i)
         if len(k) > 1:
             ends[i] = (k[0], k[-1])
+    # Страны сравнимы только за один и тот же отрезок: берём годы, которые есть у всех
+    apart = len(set(ends.values())) > 1
+    if apart:
+        both = (max(a for a, _ in ends.values()), min(b for _, b in ends.values()))
+        if both[0] < both[1] and all({*both} <= {*t.known(i)} for i in ends):
+            ends, apart = {i: both for i in ends}, False
     off = skipped(r, t.rows, t.labels[0], t.labels[-1])
     live = by_down([i for i in ends if not off[i]], lambda i: t.y[i][ends[i][1]] - t.y[i][ends[i][0]])
     if not live:
@@ -551,6 +557,16 @@ def eci_years(r, t, c, p, F, me):
     if len(live) == 1:
         r.lit("Индекс ")
         tell(live[0])
+    elif apart:
+        r.lit("Индекс известен у стран за разные годы, поэтому рост между странами не сравниваем. ")
+        for n, i in enumerate(live[:3]):
+            a, b = ends[i]
+            r.lit(f"{'; ' if n else ''}У {F[t.rows[i]['id']]['g']} с ")
+            r.num(t.y[i][a], 2)
+            r.lit(f" в {t.labels[a]} до ")
+            r.num(t.y[i][b], 2)
+            r.lit(f" в {t.labels[b]}")
+        r.lit(".")
     elif not way(live[0]) and not way(live[-1]):
         r.lit("Индекс у всех выбранных стран почти не изменился.")
     else:

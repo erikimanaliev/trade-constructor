@@ -45,10 +45,12 @@ export const MIRROR_INDICATORS: Indicator[] = [
     },
     say: ({ table: x }, p) => {
       const w = x!.axis.labels.length;
-      const both = [...x!.axis.labels.keys()].filter((t) => x!.y[t] > 0 && x!.y[w + t] > 0);
+      const both = [...x!.axis.labels.keys()].filter((t) => x!.y[t] >= 0 && x!.y[w + t] >= 0);
       const t = both[both.length - 1];
       if (t === undefined) return ['Нет ни одного года, за который на сайте есть отчёты обеих сторон об этом потоке.'];
       const [a, b] = [x!.y[t], x!.y[w + t]];
+      // Числа на сайте в целых тысячах: отчёт есть, но поставка мельче
+      if (!a || !b) return [`За ${x!.axis.labels[t]} год отчёты есть у обеих сторон: ${countryLabel(seller(p))} сообщает ${a ? `о поставках на ${value(a, USD)}` : 'о поставках меньше 500 $'}, ${countryLabel(p.countries[0] ?? 'KGZ')} видит ввоз ${b ? `на ${value(b, USD)}` : 'меньше чем на 500 $'}. Во сколько раз они расходятся, по таким округлённым числам не посчитать.`];
       const ratio = Math.max(a, b) / Math.min(a, b);
       return [
         `За ${x!.axis.labels[t]} год ${countryLabel(seller(p))} сообщает о поставках на ${value(a, USD)}, ${countryLabel(p.countries[0] ?? 'KGZ')} видит ввоз на ${value(b, USD)}.`,

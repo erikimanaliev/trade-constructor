@@ -33,6 +33,16 @@ interface Props {
   svg?: RefObject<SVGSVGElement | null>;
 }
 
+/** Тысячу кругов по одному браузер рисует долго, поэтому точки одного размера идут одной линией. Крупные снизу, чтобы не закрыли мелкие */
+export function bySize<T extends { r: number }>(pts: T[]): [number, T[]][] {
+  const out = new Map<number, T[]>();
+  for (const p of pts) {
+    const d = Math.round(p.r * 2);
+    out.set(d, [...(out.get(d) ?? []), p]);
+  }
+  return [...out].sort((a, b) => b[0] - a[0]);
+}
+
 /** Точки по двум показателям. Подписываем самые заметные, остальные называет подсказка. */
 export function ScatterChart({ title, dots, x: X, y: Y, sizeLabel, diagonal, hidden = 0, named = 12, at, onAt, svg }: Props) {
   const [box, w] = useWidth<HTMLDivElement>();
@@ -146,7 +156,7 @@ export function ScatterChart({ title, dots, x: X, y: Y, sizeLabel, diagonal, hid
             </text>
             {geo.equal && <line {...geo.equal} stroke={INK3} strokeWidth={1.5} strokeDasharray="6 4" />}
             {geo.many ? (
-              <path d={geo.pts.map((q) => `M${q.px.toFixed(1)} ${q.py.toFixed(1)}h0.01`).join('')} stroke={CAT[0]} strokeOpacity={0.35} strokeWidth={4} strokeLinecap="round" fill="none" />
+              bySize(geo.pts).map(([d, list]) => <path key={d} d={list.map((q) => `M${q.px.toFixed(1)} ${q.py.toFixed(1)}h0.01`).join('')} stroke={CAT[0]} strokeOpacity={0.35} strokeWidth={d} strokeLinecap="round" fill="none" />)
             ) : (
               geo.pts.map((q) => <circle key={q.id} ref={(el) => void (el ? refs.current.set(q.id, el) : refs.current.delete(q.id))} fill={CAT[0]} fillOpacity={0.62} stroke={PAPER} strokeWidth={1.5} />)
             )}

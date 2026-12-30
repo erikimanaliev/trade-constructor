@@ -52,6 +52,8 @@ export interface CorridorResult {
   outGrowth: number;
   /** За какие годы «до» и «после» известны оба потока. Остальные годы в средние не вошли */
   known: [number[], number[]];
+  /** За какие из этих лет известен и прямой поток */
+  straight: [number[], number[]];
   /** Нужные годы, за которые не видно ввоза в страну и вывоза из неё */
   blank: { into: number[]; out: number[] };
   records: number;
@@ -123,6 +125,7 @@ export async function corridor(store: Store, q: CorridorQuery): Promise<Corridor
     intoGrowth: sum((r) => r.into[1]) - sum((r) => r.into[0]),
     outGrowth: sum((r) => r.out[1]) - sum((r) => r.out[0]),
     known: [base, now],
+    straight: [seen[0], seen[1]],
     blank: { into: both.filter(noIn), out: both.filter(noOut) },
     records: own.reduce((s, g) => s + g.rows, 0),
   };

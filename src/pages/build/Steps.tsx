@@ -84,7 +84,7 @@ export function ChartRows({ recipe, out, onView }: ChartProps) {
   const total = out.table?.rows.length ?? out.columns?.rows.length ?? 0;
   const mine = out.table ? picked(out.table, view).length : 0;
   const top = Math.min(total, mine || topOf(view, kind));
-  const canLog = (kind === 'line' && out.table && out.table.y.every((v) => !(v <= 0))) || kind === 'scatter';
+  const canLog = (kind === 'line' && out.table && (view.log || out.table.y.every((v) => !(v <= 0)))) || kind === 'scatter';
   return (
     <>
       {cut && (
@@ -93,7 +93,7 @@ export function ChartRows({ recipe, out, onView }: ChartProps) {
         </Setting>
       )}
       {canLog && (
-        <Setting label="Шкала" value={view.log ? 'Логарифмическая' : 'Обычная'}>
+        <Setting label="Шкала" value={!view.log ? 'Обычная' : kind === 'line' && out.table?.y.some((v) => v <= 0) ? (out.table.y.some((v) => v > 0) ? 'Логарифмическая, числа не больше нуля не показаны' : 'Обычная: положительных чисел нет') : 'Логарифмическая'}>
           {(close) => (
             <List
               label="Шкала"

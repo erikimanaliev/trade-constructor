@@ -80,7 +80,7 @@ async function calculate(store: Store, r: Recipe, progress?: Progress): Promise<
     const year = yearMissing(e);
     throw year ? new NotAvailable(`Данных о мировой торговле за ${year} год нет.`, 'Выберите годы, за которые есть данные BACI.') : e;
   });
-  const none = s.table ? s.table.y.every(Number.isNaN) : !!s.columns && !s.columns.rows.length;
+  const none = s.table ? s.table.y.every(Number.isNaN) : !!s.columns && !s.columns.rows.length && !s.nothing;
   const own = none ? ['За выбранные годы данных нет.'] : [...(ind.say?.(s, p) ?? []), ...(s.blind ?? [])];
   const said = own.length || !s.table ? own : sayTable(s.table, s.broken);
   return {

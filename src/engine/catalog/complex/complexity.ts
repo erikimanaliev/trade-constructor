@@ -203,11 +203,20 @@ export const eciYears: Indicator = {
       while (b > a && Number.isNaN(line[b])) b--;
       return a < 0 || a === b ? [] : [{ r, a, b, d: line[b] - line[a], end: line[b], start: line[a] }];
     });
-    const change = all.filter((x) => sameFor(broken, x.r.id, t.axis.labels[x.a], t.axis.labels[x.b]));
+    // Страны сравниваем за один и тот же отрезок: у кого-то индекс есть не за все годы
+    const [lo, hi] = [Math.max(...all.map((x) => x.a)), Math.min(...all.map((x) => x.b))];
+    const even = all.every((x) => x.a === lo && x.b === hi);
+    const common = all.flatMap((x) => {
+      const line = t.y.subarray(t.rows.indexOf(x.r) * w, (t.rows.indexOf(x.r) + 1) * w);
+      return lo < hi && !Number.isNaN(line[lo] + line[hi]) ? [{ ...x, a: lo, b: hi, d: line[hi] - line[lo], end: line[hi], start: line[lo] }] : [];
+    });
+    const alike = even || common.length === all.length;
+    const change = (even ? all : alike ? common : all).filter((x) => sameFor(broken, x.r.id, t.axis.labels[x.a], t.axis.labels[x.b]));
     const lone = all.length === 1 && !change.length ? [`Индекс ${countryLabel(all[0].r.id, 'g')} в ${t.axis.labels[all[0].b]} году ${fmt(all[0].end, 2)}.`] : [];
     if (!change.length) return [...lone, ...notSameFor(broken)];
     const told = notSameFor(broken, change.map((x) => x.r.id));
     change.sort((x, z) => z.d - x.d);
+    if (!alike && change.length > 1) return [`Индекс известен у стран за разные годы, поэтому рост между странами не сравниваем. ${change.slice(0, 3).map((x) => `У ${countryLabel(x.r.id, 'g')} с ${fmt(x.start, 2)} в ${t.axis.labels[x.a]} до ${fmt(x.end, 2)} в ${t.axis.labels[x.b]}`).join('; ')}.`, ...told];
     const tell = (c: (typeof change)[0]) => `${countryLabel(c.r.id, 'g')}: с ${fmt(c.start, 2)} в ${t.axis.labels[c.a]} до ${fmt(c.end, 2)} в ${t.axis.labels[c.b]}`;
     const [best, worst] = [change[0], change[change.length - 1]];
     // Сравниваем то, что видно: разница в третьем знаке это не рост и не снижение

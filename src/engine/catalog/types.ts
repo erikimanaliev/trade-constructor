@@ -33,6 +33,8 @@ export interface Special {
   broken?: Broken;
   /** Предложения о пропуске за единственный год расчёта: идут после основного текста */
   blind?: string[];
+  /** Строк нет, но это и есть ответ: данные за выбранные годы известны, просто ничего не нашлось */
+  nothing?: boolean;
   steps?: Partial<Record<'data' | 'filter' | 'calc', StepInfo>>;
 }
 

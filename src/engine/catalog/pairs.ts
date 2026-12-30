@@ -15,6 +15,8 @@ const LEVELS = 'Чем подробнее коды товаров, тем ниж
 const UNIONS: Control = { k: 'countries', step: 'data', label: 'Союзы и группы', max: 8, unions: true, whole: true };
 
 /** Насколько торговля двух стран похожа, дополняет друг друга и крепко ли они связаны. */
+const outer = (p: Params) => (p.variant !== 'wits' && p.countries.some((c) => c.startsWith('u:')) ? { exceptPartners: ['this'] } : {});
+
 export const PAIR_INDICATORS: Indicator[] = [
   {
     id: 'fk',
@@ -77,7 +79,7 @@ export const PAIR_INDICATORS: Indicator[] = [
     limits: ['Показатель растёт и от сокращения торговли с остальными: при санкциях интенсивность с оставшимися партнёрами взлетает.', 'Причины не видны: это может быть соседство, язык, соглашение или вынужденный выбор.'],
     refs: ['brown1949', 'kojima1964', 'drysdale1982', 'wits'],
     formula: r(v('I', 'ij'), op('='), frac(frac(v('X', 'ij'), v('X', 'i')), frac(v('M', 'j'), r(v('M', 'w'), minus, v('M', 'i'))))),
-    where: [['X_ij', 'экспорт страны i в страну j'], ['X_i', 'весь экспорт страны i'], ['M_j', 'весь импорт страны j. Если это союз, куда входит и страна i, то без её импорта'], ['M_w − M_i', 'мировой импорт без импорта самой страны i: себе она продать не может']],
+    where: [['X_ij', 'экспорт страны i в страну j'], ['X_i', 'весь экспорт страны i. У союза с поправкой «без самой страны» только вывоз за его пределы, в X_ij тоже'], ['M_j', 'весь импорт страны j. Если это союз, куда входит и страна i, то без её импорта'], ['M_w − M_i', 'мировой импорт без импорта самой страны i: себе она продать не может']],
     controls: [COUNTRIES('Кто продаёт', 12), { k: 'partner', step: 'data', label: 'Кто покупает', unions: true }, YEARS, { k: 'variant', step: 'calc', label: 'Как считать мировой рынок', options: [{ id: 'own', label: 'без самой страны', what: 'Поправка Коджимы: страна не продаёт сама себе' }, { id: 'wits', label: 'весь мир', what: 'Как в WITS Всемирного банка' }] }],
     defaults: { countries: ['KAZ', 'KGZ', 'ARM', 'UZB', 'BLR', 'CHN'], years: ALL, partner: 'RUS', variant: 'own' },
     bands: [{ from: 0, to: 1, label: 'слабее обычного' }, { from: 1, to: 1e9, label: 'сильнее обычного' }],
@@ -88,8 +90,9 @@ export const PAIR_INDICATORS: Indicator[] = [
       countries: p.countries.filter((c) => c !== other(p)),
       years: p.years,
       blocks: [
-        trade('A', { flow: 'x', partners: [other(p)] }),
-        trade('T', { flow: 'x' }),
+        // У союза с поправкой Коджимы торговля между его странами внутренняя: её нет ни в знаменателе, ни в числителе
+        trade('A', { flow: 'x', partners: [other(p)], ...outer(p) }),
+        trade('T', { flow: 'x', ...outer(p) }),
         // Продавец может сам входить в группу покупателей: его ввоз из неё убираем, иначе он сравнивался бы и сам с собой
         p.variant === 'wits' ? trade('M', { who: other(p), flow: 'm' }) : trade('M', { who: 'world', flow: 'x', partners: [other(p)], exceptPartners: ['this'] }),
         trade('W', { who: 'world', flow: 'm' }),
@@ -111,6 +114,13 @@ export const PAIR_INDICATORS: Indicator[] = [
     refs: ['mikic2007', 'iapadre2009'],
     formula: r(v('S', 'r'), op('='), frac(v('T', 'rr'), v('T', 'r')), times, num('100')),
     where: [['T_rr', 'торговля стран союза между собой'], ['T_r', 'вся торговля стран союза']],
+    formulaFor: (p) =>
+      p.variant === 'sized'
+        ? {
+            formula: r(v('S', 'r'), op('='), frac(frac(v('T', 'rr'), v('T', 'r')), frac(v('T', 'r'), v('T', 'w')))),
+            where: [['T_rr', 'торговля стран союза между собой'], ['T_r', 'вся торговля стран союза'], ['T_w', 'вся мировая торговля']],
+          }
+        : undefined,
     controls: [UNIONS, FLOWS('x', 'm', 'turnover'), YEARS, PRODUCTS, { k: 'variant', step: 'calc', label: 'Поправка на размер', options: [{ id: 'share', label: 'без поправки', what: 'Обычная доля, от 0 до 100 %' }, { id: 'sized', label: 'с поправкой', what: 'Доля делится на вес союза в мировой торговле: во сколько раз союз важнее для себя, чем для мира' }] }],
     defaults: { countries: ['u:eaeu', 'u:cis', 'u:eu', 'u:asean'], years: ALL, flow: 'x', variant: 'share' },
     chart: 'line',

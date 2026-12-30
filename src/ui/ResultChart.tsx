@@ -92,5 +92,5 @@ export function ResultChart({ out, kind, view, marks, at, onAt, svg, height }: P
     return <HeatChart svg={svg} title={out.title} axis={t.axis} series={series} unit={t.unit} middle={near1 ? 1 : undefined} at={at} onAt={onAt} />;
   }
   const mode = kind === 'area' || kind === 'share' ? kind : 'line';
-  return <TimeChart svg={svg} title={out.title} axis={t.axis} series={series} unit={t.unit} kind={mode} log={view.log && mode === 'line'} marks={marks} bands={out.bands} at={at} onAt={(p) => p.row !== 'other' && onAt?.(p)} height={height} />;
+  return <TimeChart svg={svg} title={out.title} axis={t.axis} series={series} unit={t.unit} kind={mode} log={view.log && mode === 'line' && series.some((s) => Array.from(s.y).some((v) => v > 0))} marks={marks} bands={out.bands} at={at} onAt={(p) => p.row !== 'other' && onAt?.(p)} height={height} />;
 }

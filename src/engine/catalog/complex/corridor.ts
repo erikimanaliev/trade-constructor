@@ -71,6 +71,9 @@ async function oneSided(store: Store, vias: string[], dest: string, { before: b,
   ];
 }
 
+/** Во сколько раз расходятся отчёты двух сторон, в какую бы сторону ни шла разница */
+const wider = (a: number, b: number) => (a > 0 && b > 0 ? Math.max(a, b) / Math.min(a, b) : NaN);
+
 /** Одна и та же торговля в двух версиях BACI и в отчётах обеих сторон. Называем страны, где числа расходятся сильно. */
 async function disputed(store: Store, vias: string[], origin: string, year: number, codes: number): Promise<Note[]> {
   const { baseYear } = await readMeta(store);
@@ -94,10 +97,10 @@ async function disputed(store: Store, vias: string[], origin: string, year: numb
       const [v12, v17, sent, got] = await Promise.all([
         inBaci(`baci/f/${iso}/m/partners.parquet`), inBaci(`baci/f/${iso}/m/partners-hs17.parquet`), told(origin, 'x', iso), told(iso, 'm', origin),
       ]);
-      return { iso, v12, v17, sent, got, gap: Math.max(Math.abs(v17 / v12 - 1) || 0, sent / got - 1 || 0) };
+      return { iso, v12, v17, sent, got, gap: Math.max(Math.abs(v17 / v12 - 1) || 0, wider(sent, got) - 1 || 0) };
     }),
   );
-  const wide = list.filter((x) => Math.abs(x.v17 / x.v12 - 1) > 0.1 || x.sent > 1.25 * x.got).sort((a, b) => b.gap - a.gap);
+  const wide = list.filter((x) => Math.abs(x.v17 / x.v12 - 1) > 0.1 || wider(x.sent, x.got) > 1.25).sort((a, b) => b.gap - a.gap);
   if (!wide.length) return [];
   const from = countryLabel(origin, 'g');
   const said = wide.slice(0, 3).map(({ iso, v12, v17, sent, got }) => {
@@ -184,6 +187,8 @@ export const corridorIndicator: Indicator = {
     const both = list.filter((r) => r.matched > 0);
     const several = got.length > 1;
     const usdCol = { unit: USD };
+    // Прямой поток бывает виден не за все годы, за которые видны остальные: тогда у его столбца свой период
+    const shorter = got.some((r) => r.straight.some((l, k) => l.length !== r.known[k].length)) ? and([...new Set(got.map((r) => (r.straight.every((l) => l.length) ? `${yearList(r.straight[1])} минус ${yearList(r.straight[0])}` : 'годы не известны')))]) : '';
     return {
       columns:
         p.variant === 'countries'
@@ -214,7 +219,7 @@ export const corridorIndicator: Indicator = {
                 { id: 'out0', label: `Вывоз ${to}, ${span(b)}`, ...usdCol, get: (r) => r.out[0] },
                 { id: 'out1', label: `Вывоз ${to}, ${span(a)}`, ...usdCol, get: (r) => r.out[1] },
                 ...(list.some((r) => !Number.isNaN(r.direct[1]))
-                  ? [{ id: 'direct', label: `Прямой вывоз из ${from} ${to}, прибавка`, ...usdCol, what: 'Если вырос и он, спрос мог вырасти в целом', get: (r: Line) => r.direct[1] - r.direct[0] }]
+                  ? [{ id: 'direct', label: `Прямой вывоз из ${from} ${to}, прибавка${shorter ? ` (${shorter})` : ''}`, ...usdCol, what: shorter ? `Среднее за год: ${shorter}. За остальные годы прямой поток неизвестен, поэтому с соседними столбцами его прямо не сравнить` : 'Если вырос и он, спрос мог вырасти в целом', get: (r: Line) => r.direct[1] - r.direct[0] }]
                   : []),
               ],
               'both',

@@ -4,6 +4,7 @@ import type { Recipe } from './recipe';
 import { countryLabel, expandCountries, HEADINGS, LONG_HEADINGS } from './refs';
 import { NotAvailable, type Store } from './data/store';
 import { absent, absentNote, type Reporting } from './data/reporting';
+import { makeProductFilter } from './products';
 import { better, betterFor } from './swap';
 
 /**
@@ -174,10 +175,12 @@ async function retired(store: Store, r: Recipe): Promise<Note[]> {
   const [from, to] = yearsIn(r);
   if (!TRACKS(r) || !EDITIONS.some((e) => e > from && e <= to)) return [];
   const [{ baseYear }, c] = await Promise.all([store.json<{ baseYear: number }>('baci/meta.json'), store.parquet('baci/w/products.parquet')]);
+  // Считаем опустевшими только коды, которые вошли в расчёт
+  const { test } = makeProductFilter(r.mode === 'indicator' ? (r.p.products ?? []) : [], r.mode === 'indicator' ? (r.p.exceptProducts ?? []) : []);
   const world = new Map<number, { top: number; end: number }>();
   for (let n = 0; n < c.v.length; n++) {
     const year = c.t[n] + baseYear;
-    if (year < from || year > to) continue;
+    if (year < from || year > to || !test(c.k[n])) continue;
     const w = world.get(c.k[n]) ?? { top: 0, end: 0 };
     world.set(c.k[n], { top: Math.max(w.top, c.v[n]), end: year === to ? w.end + c.v[n] : w.end });
   }

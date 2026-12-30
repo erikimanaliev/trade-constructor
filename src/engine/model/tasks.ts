@@ -53,6 +53,8 @@ export interface Lines {
   fixed: Float64Array[];
   trend: boolean;
   season: boolean;
+  /** Отдельные месяцы, влияние которых убрано */
+  pulses: string[];
   rows: Int32Array;
   /** Сколько месяцев выборки не вошло */
   lost: number;
@@ -75,12 +77,14 @@ export function lines(f: Frame, spec: ModelSpec): Lines {
   if (to - from < 30) throw new Error(`Общих месяцев без пропусков ${to - from}, а нужно хотя бы 30`);
   const part = (v: Float64Array) => v.slice(from, to);
   const season = spread(terms.filter((t) => t.v === 'season')).map((t) => part(take(t)).map((v) => v - 1 / 12));
-  const pulses = terms.filter((t) => oneMonth(t.v)).map((t) => part(take(t))).filter((v) => v.some((a) => a));
+  const single = terms.filter((t) => oneMonth(t.v)).map((t) => ({ t, v: part(take(t)) })).filter(({ v }) => v.some((a) => a));
+  const pulses = single.map(({ v }) => v);
   return {
     list: main.map((t, k) => ({ t, label: termLabel('series', t), name: t.d || t.sq || t.lag || t.by || main.filter((u) => u.v === t.v).length > 1 ? termLabel('series', t) : variable('series', t.v).label, v: part(all[k]) })),
     fixed: [...season, ...pulses],
     trend: terms.some((t) => t.v === 'trend'),
     season: season.length > 0,
+    pulses: single.map(({ t }) => termLabel('series', t)),
     rows: inside.slice(from, to),
     lost: inside.length - (to - from),
   };
@@ -92,6 +96,9 @@ function clean(s: Lines, v: Float64Array): Float64Array {
   const { beta } = ols(v, [ones(v.length), ...s.fixed]);
   return v.map((a, r) => a - s.fixed.reduce((t, c, k) => t + beta[k + 1] * c[r], 0));
 }
+
+/** Что вычтено из рядов: без этого очищенное число приняли бы за настоящее */
+const cleaned = (s: Lines): string => [s.season ? ', без сезонности' : '', s.pulses.length ? `, без влияния отдельных месяцев (${s.pulses.slice(0, 3).join('; ')}${s.pulses.length > 3 ? ` и ещё ${s.pulses.length - 3}` : ''})` : ''].join('');
 
 export interface TaskOut {
   title: string;
@@ -162,11 +169,12 @@ function unitroot(f: Frame, s: Lines): TaskOut {
     say: data.map((l, k) => `${KIND[roots[k].kind](l.name)}${roots[k].kind === 'walk' && roots[k].steady.p >= 0.05 ? ' Но и возврат к среднему KPSS не отвергает, поэтому вывод нестрогий.' : ''}`),
     tests,
     cols: [],
-    paths: data.map((l) => ({ title: `${l.label}${s.season ? ', без сезонности' : ''}`, x, y: [...l.v], lo: [...l.v], hi: [...l.v] })),
+    paths: data.map((l) => ({ title: `${l.label}${cleaned(s)}`, x, y: [...l.v], lo: [...l.v], hi: [...l.v] })),
     notes: roots.some((r) => r.kind === 'mixed' || r.kind === 'wild') ? [{ level: 'info', title: 'Перелом похож на блуждание', text: 'Если в середине ряда резко сменился уровень, тест Дики и Фуллера часто принимает это за блуждание. Посмотрите на график и сравните с проверкой «Переломы».' }] : [],
     formulas: [{ title: 'Дики-Фуллер', f: eq(row(id('Δ'), y(id('t'))), row(id('α'), op('+'), id('β'), id('t'), op('+'), id('γ'), y(t1), op('+'), sum(id('i'), row(sub(id('δ'), id('i')), id('Δ'), y(ti))), op('+'), sub(id('ε'), id('t')))) }],
     where: [['y_t', 'проверяемый ряд'], ['γ', 'сила возврата: ноль означает блуждание'], ['Δ', 'изменение к прошлому месяцу'], ['t', 'месяц'], ['ε', 'случайная ошибка']],
     text: [
+      ...(s.fixed.length ? [`Тесты и график относятся к очищенному ряду${cleaned(s)}: из него вычтена оценка этих влияний, средний уровень сохранён. Поэтому точки на графике не равны исходным числам.`] : []),
       'Расширенный тест Дики и Фуллера: число лагов выбрано по критерию Акаике из 12·(T/100)^(1/4), p-value по МакКиннону (1994). В варианте с константой слагаемого βt нет.',
       'KPSS проверяет обратную гипотезу, что ряд возвращается к среднему. Окно выбрано по данным (Хобийн, Франсес и Оомс), p-value взято из таблицы авторов и известно только в пределах от 0,01 до 0,1.',
     ],

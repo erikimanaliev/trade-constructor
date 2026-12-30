@@ -169,7 +169,9 @@ def calc(id, p, c):
         m = np.minimum(sh(a), sh(b)).sum() * 100
         return one(m if id == "fk" else (1 - (sh(a) - sh(b)).abs().sum() / 2) * 100)
     if id == "intensity":
-        a = A("x", "total", partners=[par]).sum() / A("x", "total").sum()
+        # С поправкой на саму страну союз берём одним целым: торговля между его странами не входит ни в вывоз, ни в рынок
+        out = {} if v == "wits" else {"xp": [c]}
+        a = A("x", "total", partners=[par], **out).sum() / A("x", "total", **out).sum()
         w = dict(prod=pr, xprod=xr, years=y)
         M = tot(par, "m", **w)
         W = tot(None, "m", **w)

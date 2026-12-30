@@ -438,6 +438,12 @@ function addGrids(parts: Grid[]): Grid {
         if (!Number.isNaN(v)) y[c] = (Number.isNaN(y[c]) ? 0 : y[c]) + v;
       }
     });
+  // Строки у страны нет, но её торговля за этот год известна: значит, такого потока не было, и это ноль, а не пропуск
+  if (first.dim !== 'total')
+    for (const g of parts) {
+      const own = new Set(g.items.map((i) => i.id));
+      for (const [id, n] of at) if (!own.has(id)) for (let t = 0; t < w; t++) if (Number.isNaN(y[n * w + t]) && !Number.isNaN(g.rest[t])) y[n * w + t] = 0;
+    }
   const rest = first.dim === 'total' ? y : first.rest.map((_, t) => (parts.some((g) => !Number.isNaN(g.rest[t])) ? 0 : NaN));
   const cover = first.cover && ([0, 1] as const).map((k) => first.cover![k].map((_, t) => parts.reduce((s, g) => s + g.cover![k][t], 0))) as Grid['cover'];
   return { ...first, items: [...items.values()], y, rest, ...(cover ? { cover } : {}), gaps: parts.flatMap((g) => g.gaps), rows: parts.reduce((s, g) => s + g.rows, 0), counted: parts.every((g) => g.counted) };
@@ -470,7 +476,7 @@ export async function loadTrade(store: Store, b: TradeBlock, ctx: Ctx): Promise<
 
 /** Партнёр «u:cis» это СНГ одной строкой: складываем строки участников. Страна входит только в одну строку: названная отдельно в группу уже не входит. */
 function mergeUnions(g: Grid, partners: string[]): Grid {
-  const unions = partners.filter((p) => p.startsWith('u:'));
+  const unions = [...new Set(partners.filter((p) => p.startsWith('u:')))];
   if (!unions.length) return g;
   const own = new Set(expandCountries(partners.filter((p) => !p.startsWith('u:'))));
   const taken = new Set(own);
