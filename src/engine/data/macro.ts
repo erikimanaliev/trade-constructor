@@ -37,7 +37,10 @@ export const NET_FDI = { in: 'BX.KLT.DINV.CD.WD', out: 'BM.KLT.DINV.CD.WD' } as 
 
 /** Доллары переводятся в тысячи, как вся торговля: тогда долю торговли в ВВП можно считать простым делением. */
 export function macroUnit(i: MacroInfo): { unit: Unit; div: number } {
-  if (i.money || i.unit.startsWith('долл. США')) return { unit: USD, div: 1000 };
+  if (i.money || i.unit.startsWith('долл. США')) {
+    const base = /(\d{4}) года$/.exec(i.unit)?.[1];
+    return { unit: base ? { ...USD, base: Number(base) } : USD, div: 1000 };
+  }
   if (i.unit === 'чел.') return { unit: { k: 'people' }, div: 1 };
   if (i.unit.startsWith('%')) return { unit: { k: 'percent' }, div: 1 };
   if (i.unit.endsWith('= 100')) return { unit: { k: 'index' }, div: 1 };

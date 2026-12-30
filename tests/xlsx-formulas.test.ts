@@ -59,17 +59,19 @@ describe('формулы Excel: листы и строки', () => {
 describe('формулы Excel: свёртка строк', () => {
   test('по одному блоку хватает обычной функции', () => {
     expect(xl('СРЕДНЕЕ(H)', 'total')).toEqual(plain('AVERAGE(H!E$5:E$8)'));
-    expect(xl('НОРМ(B)')).toEqual(plain('(B!E5-AVERAGE(B!E$5:E$8))/STDEV(B!E$5:E$8)'));
-    expect(xl('МИНМАКС(B)')).toEqual(plain('(B!E5-MIN(B!E$5:E$8))/(MAX(B!E$5:E$8)-MIN(B!E$5:E$8))'));
+    // У торговли условие стоит, даже если нулей сейчас нет: они могут появиться после правки
+    const B = (f: string) => `${f}(IF(ISNONTEXT(B!E$5:E$8),IF(B!E$5:E$8<>0,B!E$5:E$8,""),""))`;
+    expect(xl('НОРМ(B)')).toEqual(array(`IF(B!E5<>0,(B!E5-AVERAGEIF(B!E$5:E$8,"<>0"))/${B('STDEV')},NA())`));
+    expect(xl('МИНМАКС(B)')).toEqual(array(`IF(B!E5<>0,(B!E5-${B('MIN')})/(${B('MAX')}-${B('MIN')}),NA())`));
   });
   test('строки без торговли не входят в среднее и медиану', () => {
     // В 2021 году у KAZ ноль
-    expect(xl('СРЕДНЕЕ(A)', 'total', 0)).toEqual(array(`AVERAGE(IF(ISNONTEXT('Данные A'!C$5:C$8),IF('Данные A'!C$5:C$8<>0,'Данные A'!C$5:C$8,""),""))`));
-    expect(xl('СРЕДНЕЕ(A)', 'total', 2)).toEqual(plain("AVERAGE('Данные A'!E$5:E$8)"));
+    expect(xl('СРЕДНЕЕ(A)', 'total', 0)).toEqual(plain(`AVERAGEIF('Данные A'!C$5:C$8,"<>0")`));
+    expect(xl('СРЕДНЕЕ(A)', 'total', 2)).toEqual(plain(`AVERAGEIF('Данные A'!E$5:E$8,"<>0")`));
     expect(xl('СУММА(A+1)', 'total', 0)).toEqual(array(`SUM(IF(ISNONTEXT('Данные A'!C$5:C$8),IF('Данные A'!C$5:C$8<>0,'Данные A'!C$5:C$8+1,""),""))`));
   });
   test('деление по строкам: нули в знаменателе пропускаются, формула массива', () => {
-    expect(xl('СРЕДНЕЕ(B/S)', 'total')).toEqual(array('AVERAGE(IF(ISNONTEXT(B!E$5:E$8),IF(ISNONTEXT(S!E$5:E$8),IF(S!E$5:E$8<>0,B!E$5:E$8/S!E$5:E$8,""),""),""))'));
+    expect(xl('СРЕДНЕЕ(B/S)', 'total')).toEqual(array('AVERAGE(IF(ISNONTEXT(B!E$5:E$8),IF(ISNONTEXT(S!E$5:E$8),IF(S!E$5:E$8<>0,IF((B!E$5:E$8<>0)+(S!E$5:E$8<>0)>0,B!E$5:E$8/S!E$5:E$8,""),""),""),""))'));
   });
   test('пропуск в данных не превращается в ноль', () => {
     expect(xl('СУММА(S-H)', 'total')).toEqual(array('SUM(IF(ISNONTEXT(S!E$5:E$8),IF(ISNUMBER(H!E$5:E$8),S!E$5:E$8-H!E$5:E$8,""),""))'));
@@ -82,7 +84,7 @@ describe('формулы Excel: свёртка строк', () => {
   });
   test('строка, которой нет ни в одном из блоков, в среднем не участвует', () => {
     // В листе четыре строки, а у S их три: USA пустая
-    expect(xl('СРЕДНЕЕ(S*2)', 'total')).toEqual(array('AVERAGE(IF(ISNONTEXT(S!E$5:E$8),IF(ISNUMBER(S!E$5:E$8),S!E$5:E$8*2,""),""))'));
+    expect(xl('СРЕДНЕЕ(S*2)', 'total')).toEqual(array('AVERAGE(IF(ISNONTEXT(S!E$5:E$8),IF(S!E$5:E$8<>0,S!E$5:E$8*2,""),""))'));
   });
   test('концентрация берёт только положительные строки', () => {
     expect(xl('HHI(S)', 'total')).toEqual(array('SUMSQ(IF(ISNONTEXT(S!E$5:E$8),IF(S!E$5:E$8>0,S!E$5:E$8,""),""))/SUM(IF(ISNONTEXT(S!E$5:E$8),IF(S!E$5:E$8>0,S!E$5:E$8,""),""))^2*10000'));

@@ -247,6 +247,9 @@ class Strings {
 }
 
 // ---------- Лист ----------
+/** Ответ функции НД(): на графике такая точка остаётся пустой */
+export const NA = '#N/A';
+
 interface Links {
   list: { id: string; type: string; target: string; external?: boolean }[];
 }
@@ -268,7 +271,7 @@ function sheetXml(s: Sheet, first: boolean, styles: Styles, strings: Strings, li
       const v = typeof c.v === 'number' ? (Number.isFinite(c.v) ? c.v : null) : (c.v ?? null);
       if (c.f) {
         const value = v === null || !cached ? '' : `<v>${typeof v === 'string' ? esc(v) : v}</v>`;
-        out += `<c r="${at}"${style}${typeof v === 'string' ? ' t="str"' : ''}><f${c.array ? ` t="array" ref="${at}"` : ''}>${esc(c.f)}</f>${value}</c>`;
+        out += `<c r="${at}"${style}${v === NA ? ' t="e"' : typeof v === 'string' ? ' t="str"' : ''}><f${c.array ? ` t="array" ref="${at}"` : ''}>${esc(c.f)}</f>${value}</c>`;
       } else if (v === null) out += id ? `<c r="${at}"${style}/>` : '';
       else out += typeof v === 'string' ? `<c r="${at}"${style} t="s"><v>${strings.id(v.slice(0, 32767))}</v></c>` : `<c r="${at}"${style}><v>${v}</v></c>`;
     });
@@ -368,7 +371,7 @@ function chartXml(c: Chart): string {
     `${HEAD}<c:chartSpace xmlns:c="${DRAW}/chart" xmlns:a="${DRAW}/main" xmlns:r="${REL}"><c:date1904 val="0"/><c:roundedCorners val="0"/>` +
     `<c:chart>${heading(c.title, 1300, INK, true)}<c:autoTitleDeleted val="0"/><c:plotArea><c:layout/>${body}${x}${y}</c:plotArea>` +
     (c.series.length > 1 ? `<c:legend><c:legendPos val="b"/><c:overlay val="0"/>${txPr(1000, INK)}</c:legend>` : '') +
-    `<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr>${paint('FFFFFF')}<a:ln><a:noFill/></a:ln></c:spPr>${txPr(1000, INK)}</c:chartSpace>`
+    `<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/><c:extLst><c:ext uri="{56B9EC1D-385E-4148-901F-78D8002777C0}" xmlns:c16r3="http://schemas.microsoft.com/office/drawing/2017/03/chart"><c16r3:dataDisplayOptions16><c16r3:dispNaAsBlank val="1"/></c16r3:dataDisplayOptions16></c:ext></c:extLst></c:chart><c:spPr>${paint('FFFFFF')}<a:ln><a:noFill/></a:ln></c:spPr>${txPr(1000, INK)}</c:chartSpace>`
   );
 }
 

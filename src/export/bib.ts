@@ -1,6 +1,7 @@
 import type { Ref } from '@/engine/catalog/refs';
 import type { Outcome } from '@/engine/outcome';
 import type { Paper } from './paper';
+import { text } from './latex';
 import type { ExportMeta, SourceLine } from './sources';
 
 /** Список литературы: строкой по ГОСТ Р 7.0.5-2008 и записями BibTeX. */
@@ -47,7 +48,8 @@ export function sorted(list: Ref[]): Ref[] {
   return [...list].sort((a, b) => rank(a) - rank(b) || a.authors.localeCompare(b.authors, 'ru') || a.year - b.year);
 }
 
-const tex = (s: string) => s.replace(/([&%#_$])/g, '\\$1').replace(/–/g, '--');
+/** Скобки BibTeX считает даже после обратной черты, поэтому они записаны словами. Знаки вроде ^ и ₽ без замены ломают сборку статьи */
+const tex = (s: string) => s.split(/([{}])/).map((x) => (x === '{' ? '\\textbraceleft{}' : x === '}' ? '\\textbraceright{}' : text(x))).join('').replace(/–/g, '--');
 const entry = (kind: string, key: string, f: Record<string, string | undefined>) =>
   `@${kind}{${key},\n${Object.entries(f)
     .flatMap(([k, v]) => (v ? [`  ${k} = {${v}}`] : []))

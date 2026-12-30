@@ -1,4 +1,4 @@
-import { fmt, money, NBSP, pickScale, plural } from '../format';
+import { fmt, money, NBSP, pickScale, plural, sci } from '../format';
 import type { Method, Term } from '../recipe';
 import { withUnit } from '../unit';
 import { low, termLabel } from './terms';
@@ -17,14 +17,12 @@ function pDigits(p: number): number {
 
 export const pText = (p: number) => (Number.isNaN(p) ? 'p не определено' : p < 0.001 ? `p${NBSP}<${NBSP}${fmt(0.001, 3)}` : `p${NBSP}=${NBSP}${fmt(p, pDigits(p))}`);
 
-const UP = '⁰¹²³⁴⁵⁶⁷⁸⁹';
 /** Число с нужным количеством знаков: 1,18; 0,035; 1 250. Меньше десятимиллионной: 4,6·10⁻⁹, иначе вышел бы ноль */
 export function sig(v: number, digits = 2): string {
   const a = Math.abs(v);
   if (!a) return '0';
   if (digits - 1 - Math.floor(Math.log10(a)) > 8) {
-    const [m, e] = v.toExponential(digits - 1).split('e-');
-    return `${fmt(Number(m), digits - 1)}·10⁻${[...e].map((d) => UP[Number(d)]).join('')}`;
+    return sci(v, digits);
   }
   const need = a >= 100 ? 0 : a >= 1 ? digits : digits - 1 - Math.floor(Math.log10(a));
   return fmt(v, need);

@@ -1,13 +1,13 @@
-import { count, date as day, fmt, NBSP, period } from '@/engine/format';
+import { count, date as day, fmt, NBSP, period, sci } from '@/engine/format';
 import { id, num, op, row, sub, text, type F } from '@/engine/formula';
 import type { ColumnsResult, FitColumn, Outcome, TableResult, TestResult } from '@/engine/outcome';
 import type { View } from '@/engine/recipe';
-import { digitsOf, scaleOf, type Unit } from '@/engine/unit';
+import { digitsOf, scaleOf, TINY, type Unit } from '@/engine/unit';
 import { choose } from '@/ui/view';
 import { gost, sorted } from './bib';
 import { DIM, unitText } from './describe';
 import { gapText, LEVEL_SAY, type Paper } from './paper';
-import { critText, regTable } from './regtable';
+import { critText, DIGITS_MAX, regTable } from './regtable';
 import { citeModel, citeSource, type ExportMeta } from './sources';
 
 /**
@@ -121,8 +121,10 @@ function writer(values: number[], u: Unit): { label: string; cell: (v: number) =
   const max = biggest(values) / scale.div;
   const d = max > 0 && max < 10 ** (1 - digitsOf(u)) ? Math.min(8, Math.ceil(-Math.log10(max)) + 1) : digitsOf(u);
   const half = 0.5 * 10 ** -d;
+  const label = u.k === 'index' ? '' : scale.label;
+  if (max > 0 && max < TINY) return { label, cell: (v) => (Number.isFinite(v) ? (v ? sci(v / scale.div) : '0') : HOLE), notes: [] };
   return {
-    label: u.k === 'index' ? '' : scale.label,
+    label,
     cell: (v) => (Number.isFinite(v) ? (v ? fmt(v / scale.div, d, true) : '0') : HOLE),
     notes: d && values.some((v) => v && Math.abs(v / scale.div) < half) ? [`${fmt(0, d, true)}: меньше ${fmt(half, d + 1)}, но не ноль.`] : [],
   };
@@ -185,14 +187,14 @@ function columnsGrid(title: string, c: ColumnsResult): Grid {
       ...c.cols.flatMap((x) => (x.what ? [`${x.label}: ${x.what}.`] : [])),
       ...holes(rows),
       ...new Set(cols.flatMap((x) => x.notes)),
-      ...(top.length < c.rows.length ? [`В таблице ${count(top.length, 'строка', 'строки', 'строк')} из ${fmt(c.rows.length, 0)}, порядок тот же, что на сайте. Все числа есть в книге Excel.`] : []),
+      ...(top.length < c.rows.length ? [`В таблице ${count(top.length, 'строка', 'строки', 'строк')} из ${fmt(c.rows.length, 0)}, порядок тот, в котором таблица открывается на сайте. Все числа есть в книге Excel.`] : []),
     ],
   };
 }
 
 function regressionGrid(title: string, list: FitColumn[]): Grid {
   const t = regTable(list);
-  const show = (v: number, d: number) => (Number.isFinite(v) ? fmt(v, d, true) : HOLE);
+  const show = (v: number, d: number) => (Number.isFinite(v) ? (d > DIGITS_MAX && v ? sci(v) : fmt(v, Math.min(d, DIGITS_MAX), true)) : HOLE);
   const n = t.cols.length;
   const side = n > 5 ? 0.22 : Math.max(0.3, 1 - n * 0.2);
   return {

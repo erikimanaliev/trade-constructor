@@ -42,7 +42,8 @@ export function Explain({ recipe, at, label }: { recipe: Recipe; at: Point | nul
       {ex.parts && list.length > 1 && (
         <div className="parts">
           <p className="parts-head">
-            Из чего сложилось <code>{ex.parts.of}</code>: {fmt(list.length, 0)} строк
+            Из чего сложилось <code>{ex.parts.of}</code>
+            {ex.parts.when && ` за ${period(ex.parts.when, true)}`}: {fmt(list.length, 0)} строк
           </p>
           <ol>
             {shown.map((p) => (

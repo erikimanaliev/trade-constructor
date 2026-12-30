@@ -452,6 +452,8 @@ function priceCover(x: Input): Note[] {
 
 function mixedPrices(x: Input): Note[] {
   const real = x.run.blocks.some((b) => b.kind === 'macro' && /\.KD$/.test(b.code) && x.run.runs[0]?.env[b.id.toUpperCase()]);
+  const bases = new Set(x.run.blocks.flatMap((b) => ((u) => (b.kind === 'macro' && u?.k === 'money' ? [u.base ?? 0] : []))(x.run.runs[0]?.env[b.id.toUpperCase()]?.unit)));
+  if (bases.size > 1) return [warn('Смешаны текущие и постоянные цены', 'Один показатель Всемирного банка в текущих ценах, другой в постоянных. Складывать и вычитать их нельзя: возьмите оба в одних и тех же ценах.')];
   if (!real || !x.trade.some((b) => !b.weight)) return [];
   return [warn('Смешаны текущие и постоянные цены', 'Торговля здесь в текущих ценах, а показатель Всемирного банка в постоянных. Для доли в ВВП возьмите ВВП в текущих ценах.')];
 }

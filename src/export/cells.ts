@@ -1,5 +1,5 @@
 import type { Unit } from '@/engine/unit';
-import { digitsOf } from '@/engine/unit';
+import { digitsOf, TINY } from '@/engine/unit';
 import { ACCENT, INK, INPUT, LINE, MINT, MUTED, STOP, WARN } from './theme';
 import type { Cell, Sheet, Style } from './xlsx';
 
@@ -40,6 +40,8 @@ export function numberFormat(u: Unit, values: ArrayLike<number>): string {
   for (let i = 0; i < values.length; i++) if (Number.isFinite(values[i])) max = Math.max(max, Math.abs(values[i]));
   const share = u.k === 'share';
   if (share) max *= 100;
+  // Восьми знаков не хватит даже самому большому числу: дальше только запись со степенью
+  if (max > 0 && max < TINY) return '0.00E+00';
   let d = u.k === 'money' || u.k === 'tons' ? (max < 100 ? 2 : 0) : u.k === 'num' ? (max >= 1000 ? 0 : max >= 1 ? 2 : 4) : digitsOf(u);
   // Мелкие числа: два значащих знака у самого большого, иначе весь столбец превратится в нули
   if (max > 0 && max < 10 ** (1 - d)) d = Math.min(10, Math.ceil(-Math.log10(max)) + 1);

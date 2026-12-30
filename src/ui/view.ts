@@ -1,7 +1,8 @@
 import { and } from '@/engine/format';
 import type { ColumnsResult, Outcome, TableResult } from '@/engine/outcome';
-import type { ChartKind, Recipe, View } from '@/engine/recipe';
+import type { Block, ChartKind, Recipe, Sheet, View } from '@/engine/recipe';
 import { BY_ISO, expandCountries } from '@/engine/refs';
+import { planSheet } from '@/engine/sheet';
 import type { Mark, Series } from './charts/common';
 import type { IconName } from './icons';
 
@@ -120,12 +121,21 @@ export function seriesOf(t: TableResult, chosen: Chosen, kind: ChartKind, colour
   return list;
 }
 
+/** Блоки, которые участвуют в ответе: лишний блок в списке ни на что не влияет. Пока формула с ошибкой, берём все */
+function usedBlocks(s: Sheet): Block[] {
+  try {
+    return planSheet(s).data;
+  } catch {
+    return s.blocks;
+  }
+}
+
 /** Страны, чья собственная статистика лежит в основе расчёта. */
 export function reporters(r: Recipe): string[] {
   const open = (list: string[]) => expandCountries(list.filter((t) => t !== 'all' && t !== 'world' && t !== 'this').map((t) => (t.startsWith('u:') ? `g:${t.slice(2)}` : t)));
   if (r.mode === 'indicator') return open(r.p.countries);
   if (r.mode === 'formula') {
-    const trade = r.sheet.blocks.filter((b) => b.kind === 'trade');
+    const trade = usedBlocks(r.sheet).filter((b) => b.kind === 'trade');
     return open([...(trade.some((b) => b.who === 'this') ? r.sheet.countries : []), ...trade.map((b) => b.who)]);
   }
   return [];

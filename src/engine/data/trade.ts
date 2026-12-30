@@ -296,6 +296,8 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
   let rows = 0;
   let counted = true;
 
+  /** Сальдо может быть нулём и при живой торговле: вывезли столько же, сколько ввезли. Поэтому клетки с торговлей помним отдельно */
+  const traded = q.flow === 'balance' ? new Map<string, Uint8Array>() : null;
   const flows: [OneFlow, number][] = q.flow === 'turnover' ? [['x', 1], ['m', 1]] : q.flow === 'balance' ? [['x', 1], ['m', -1]] : [[q.flow, 1]];
   await Promise.all(
     flows.map(async ([flow, sign]) => {
@@ -348,6 +350,7 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
           let a = cells.get(id);
           if (!a) cells.set(id, (a = new Float64Array(size)));
           a[t] += sign * v;
+          if (v && traded) (traded.get(id) ?? traded.set(id, new Uint8Array(size)).get(id)!)[t] = 1;
           if (v) rows += c.n ? c.n[r] : 1;
         }
       });
@@ -380,6 +383,7 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
 
   const y = new Float64Array(ids.length * size);
   ids.forEach((id, n) => y.set(cells.get(id)!, n * size));
+  const on = traded && Uint8Array.from(y, (v, k) => (Number.isNaN(v) ? 1 : (traded.get(ids[Math.floor(k / size)])?.[k % size] ?? 0)));
   // Годы, которых в BACI ещё или уже нет, и годы, когда страна не вела отдельной статистики
   const outside = (t: number) => from + t < meta.years[0] || from + t > meta.years[1] || !!reporting.within?.(q.reporter, from + t);
   for (let i = 0; i < y.length; i++) if (outside(i % size)) y[i] = NaN;
@@ -388,7 +392,7 @@ export async function loadGrid(store: Store, q: TradeQuery): Promise<Grid> {
   const rest = q.by === 'total' ? y : Float64Array.from({ length: size }, (_, t) => (outside(t) || mute(t) ? NaN : 0));
   const label = (id: string) => (q.by === 'partner' ? (BY_ISO.get(id)?.n ?? id) : q.by === 'product' ? productLabel(id) : 'Всего');
   const unit = q.weight ? { k: 'tons' as const } : USD;
-  return { axis: yearAxis(from, to), dim: q.by, items: ids.map((id) => ({ id, label: label(id) })), y, unit, rest, gaps, rows, counted, ...(q.by === 'partner' && picked.length ? { named: true } : {}), ...(cover ? { cover } : {}) };
+  return { axis: yearAxis(from, to), dim: q.by, items: ids.map((id) => ({ id, label: label(id) })), y, unit, rest, ...(on && q.by !== 'total' ? { on } : {}), gaps, rows, counted, ...(q.by === 'partner' && picked.length ? { named: true } : {}), ...(cover ? { cover } : {}) };
 }
 
 /** Мировая торговля за вычетом потоков между странами названных пар. */

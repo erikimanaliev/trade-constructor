@@ -1,0 +1,79 @@
+{
+ "TC-389": [
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["RUS"],"years":[2020,2024],"blocks":[{"id":"A","kind":"trade","who":"this","flow":"m","partners":["CHN"],"exceptPartners":[],"products":[],"exceptProducts":[],"by":"total","level":2},{"id":"B","kind":"trade","who":"this","flow":"m","partners":[],"exceptPartners":[],"products":[],"exceptProducts":[],"by":"total","level":2}],"expr":"ДОЛЯ(A; B) - ЛАГ(ДОЛЯ(A; B))"}}
+ ],
+ "TC-392": [
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["KAZ"],"years":[2022,2024],"blocks":[{"id":"A","kind":"macro","who":"this","code":"NY.GDP.MKTP.CD"}],"expr":"РОСТ(A;1+1)"}}
+ ],
+ "TC-393": [
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["ARM"],"years":[2024,2024],"blocks":[{"id":"A","kind":"trade","who":"this","flow":"x","partners":["CHN"],"exceptPartners":[],"products":[],"exceptProducts":[],"by":"product","level":2},{"id":"B","kind":"trade","who":"this","flow":"x","partners":["RUS"],"exceptPartners":[],"products":[],"exceptProducts":[],"by":"product","level":2}],"expr":"A+B"}}
+ ],
+ "TC-403": [
+  {"v":1,"view":{"chart":"line"},"mode":"formula","sheet":{"countries":["CHL","KAZ"],"years":[2016,2024],"blocks":[{"id":"A","kind":"macro","who":"this","code":"LP.LPI.OVRL.XQ"}],"expr":"A"}}
+ ],
+ "TC-404": [
+  {"v":1,"view":{"chart":"line"},"mode":"formula","sheet":{"countries":["USA","CHN"],"years":[2022,2024],"blocks":[{"id":"A","kind":"macro","who":"this","code":"NY.GDP.MKTP.CD"}],"expr":"1/A"}}
+ ],
+ "TC-411": [
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["KAZ"],"years":[2022,2024],"blocks":[{"id":"A","kind":"macro","who":"this","code":"NY.GDP.MKTP.CD"}],"expr":"ДОЛЯ(A;БАЗА(A;2022))*(50+50)"}}
+ ],
+ "TC-413": [
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["CHN"],"years":[2023,2023],"blocks":[{"id":"A","kind":"trade","who":"this","flow":"balance","partners":["HKG"],"exceptPartners":[],"products":["292122","292129"],"exceptProducts":[],"by":"product","level":6,"weight":true}],"expr":"СРЕДНЕЕ(A)"}}
+ ],
+ "TC-422": [
+  {"v":1,"view":{"chart":"table"},"mode":"indicator","id":"eci","p":{"countries":["all"],"years":[2024,2024]}}
+ ],
+ "TC-423": [
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["ARM"],"years":[2024,2024],"blocks":[{"id":"A","kind":"trade","who":"this","flow":"x","partners":[],"exceptPartners":[],"products":["01","04","71"],"exceptProducts":[],"by":"product","level":2},{"id":"B","kind":"trade","who":"this","flow":"m","partners":[],"exceptPartners":[],"products":["01","04","71"],"exceptProducts":[],"by":"product","level":2}],"expr":"СУММА(EXP(A/10000))"}},
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["ARM"],"years":[2024,2024],"blocks":[{"id":"A","kind":"trade","who":"this","flow":"x","partners":[],"exceptPartners":[],"products":["01","04","71"],"exceptProducts":[],"by":"product","level":2},{"id":"B","kind":"trade","who":"this","flow":"m","partners":[],"exceptPartners":[],"products":["01","04","71"],"exceptProducts":[],"by":"product","level":2}],"expr":"СУММА(ЕСЛИ(A/10000<710;EXP(A/10000);0))"}}
+ ],
+ "TC-431": [
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["KAZ"],"years":[2022,2024],"blocks":[{"id":"A","kind":"macro","who":"this","code":"NY.GDP.MKTP.CD"}],"expr":"РОСТ(A)>ДОЛЯ(A;БАЗА(A;2022))"}}
+ ],
+ "TC-432": [
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["ARM"],"years":[2023,2024],"blocks":[{"id":"A","kind":"trade","who":"this","flow":"x","partners":["DZA","BWA","RUS"],"exceptPartners":[],"products":[],"exceptProducts":[],"by":"partner","level":2}],"expr":"ЛАГ(СУММА(A))"}},
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["ARM"],"years":[2023,2024],"blocks":[{"id":"A","kind":"trade","who":"this","flow":"x","partners":["DZA","BWA","RUS"],"exceptPartners":[],"products":[],"exceptProducts":[],"by":"partner","level":2}],"expr":"СУММА(ЛАГ(A))"}}
+ ],
+ "TC-439": [
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["ARM"],"years":[2024,2024],"blocks":[{"id":"A","kind":"trade","who":"this","flow":"x","partners":[],"exceptPartners":[],"products":["04","71"],"exceptProducts":[],"by":"product","level":2}],"expr":"СРЕДНЕЕ(A)"}}
+ ],
+ "TC-456": [
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":[],"years":[2022,2024],"blocks":[{"id":"A","kind":"series","code":"brent"}],"expr":"СТОТКЛ_ЗА(A+100000000000000)"}}
+ ],
+ "TC-462": [
+  {"v":1,"view":{"chart":"line"},"mode":"formula","sheet":{"countries":["ARM"],"years":[2022,2024],"blocks":[{"id":"A","kind":"macro","who":"this","code":"NY.GDP.MKTP.CD"}],"expr":"A^2"}}
+ ],
+ "TC-466": [
+  {"v":1,"view":{"chart":"line"},"mode":"indicator","id":"rates","p":{"countries":[],"years":[1997,2026],"variant":"usd"}}
+ ],
+ "TC-467": [
+  {"v":1,"view":{"chart":"share"},"mode":"indicator","id":"settlement","p":{"countries":[],"years":[2019,2026],"flow":"m"}}
+ ],
+ "TC-470": [
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["KAZ"],"years":[2019,2024],"blocks":[{"id":"A","kind":"macro","who":"this","code":"NE.TRD.GNFS.ZS"},{"id":"B","kind":"macro","who":"this","code":"NE.EXP.GNFS.ZS"}],"expr":"ДОЛЯ(B; A/100)"}}
+ ],
+ "TC-471": [
+  {"v":1,"view":{"chart":"line"},"mode":"formula","sheet":{"countries":[],"years":[2024,2024],"blocks":[{"id":"A","kind":"series","code":"fx.USD"},{"id":"B","kind":"calc","expr":"A"},{"id":"C","kind":"calc","expr":"A"},{"id":"D","kind":"calc","expr":"A"},{"id":"E","kind":"calc","expr":"A"},{"id":"F","kind":"calc","expr":"A"},{"id":"G","kind":"calc","expr":"A"},{"id":"H","kind":"calc","expr":"A"},{"id":"J","kind":"calc","expr":"A"},{"id":"K","kind":"calc","expr":"A"},{"id":"L","kind":"calc","expr":"A"},{"id":"M","kind":"calc","expr":"A"},{"id":"N","kind":"calc","expr":"A"},{"id":"P","kind":"calc","expr":"A"},{"id":"Q","kind":"calc","expr":"A"},{"id":"R","kind":"calc","expr":"A"},{"id":"S","kind":"calc","expr":"A"},{"id":"T","kind":"calc","expr":"A"},{"id":"U","kind":"calc","expr":"A"},{"id":"V","kind":"calc","expr":"A"}],"expr":"A"}},
+  {"v":1,"view":{"chart":"line"},"mode":"formula","sheet":{"countries":[],"years":[2024,2024],"blocks":[{"id":"A","kind":"series","code":"fx.USD"},{"id":"B","kind":"calc","expr":"A"},{"id":"C","kind":"calc","expr":"A"},{"id":"D","kind":"calc","expr":"A"},{"id":"E","kind":"calc","expr":"A"},{"id":"F","kind":"calc","expr":"A"},{"id":"G","kind":"calc","expr":"A"},{"id":"H","kind":"calc","expr":"A"},{"id":"J","kind":"calc","expr":"A"},{"id":"K","kind":"calc","expr":"A"},{"id":"L","kind":"calc","expr":"A"},{"id":"M","kind":"calc","expr":"A"},{"id":"N","kind":"calc","expr":"A"},{"id":"P","kind":"calc","expr":"A"},{"id":"Q","kind":"calc","expr":"A"},{"id":"R","kind":"calc","expr":"A"},{"id":"S","kind":"calc","expr":"A"},{"id":"T","kind":"calc","expr":"A"},{"id":"U","kind":"calc","expr":"A"},{"id":"V","kind":"calc","expr":"A"},{"id":"W","kind":"calc","expr":"A"}],"expr":"A"}}
+ ],
+ "TC-472": [
+  {"v":1,"view":{"chart":"line"},"mode":"formula","sheet":{"countries":[],"years":[2024,2024],"blocks":[{"id":"A","kind":"series","code":"fx.USD"},{"id":"B","kind":"calc","expr":"A"},{"id":"C","kind":"calc","expr":"A"},{"id":"D","kind":"calc","expr":"A"},{"id":"E","kind":"calc","expr":"A"},{"id":"F","kind":"calc","expr":"A"},{"id":"G","kind":"calc","expr":"A"},{"id":"H","kind":"calc","expr":"A"},{"id":"J","kind":"calc","expr":"A"},{"id":"K","kind":"calc","expr":"A"},{"id":"L","kind":"calc","expr":"A"},{"id":"M","kind":"calc","expr":"A"},{"id":"N","kind":"calc","expr":"A"},{"id":"P","kind":"calc","expr":"A"},{"id":"Q","kind":"calc","expr":"A"},{"id":"R","kind":"calc","expr":"A"},{"id":"S","kind":"calc","expr":"A"},{"id":"T","kind":"calc","expr":"A"},{"id":"U","kind":"calc","expr":"A"},{"id":"V","kind":"calc","expr":"A"}],"expr":"A"}}
+ ],
+ "TC-473": [
+  {"v":1,"view":{"chart":"line"},"mode":"formula","sheet":{"countries":["RUS"],"years":[2015,2024],"blocks":[{"id":"A","kind":"macro","who":"this","code":"NY.GDP.MKTP.KD"}],"expr":"A"}}
+ ],
+ "TC-479": [
+  {"v":1,"view":{"chart":"line"},"mode":"formula","sheet":{"countries":[],"years":[2023,2024],"blocks":[{"id":"A","kind":"series","code":"fx.USD"},{"id":"B","kind":"series","code":"fx.CNY"}],"expr":"ЛАГ(A; ОКРУГЛ(СРЕДНЕЕ_ЗА(B; \"2024-01\"; \"2024-01\")))"}}
+ ],
+ "TC-480": [
+  {"v":1,"view":{},"mode":"formula","sheet":{"countries":["ARM","KAZ"],"years":[2024,2024],"blocks":[{"id":"A","kind":"trade","who":"this","flow":"x","partners":["CHN","USA"],"exceptPartners":[],"products":[],"exceptProducts":[],"by":"partner","level":2},{"id":"B","kind":"trade","who":"this","flow":"x","partners":["world"],"exceptPartners":[],"products":[],"exceptProducts":[],"by":"total","level":2}],"expr":"ДОЛЯ(A;B)"}}
+ ],
+ "TC-481": [
+  {"v":1,"view":{"chart":"line"},"mode":"formula","sheet":{"countries":["UZB","ARM"],"years":[2026,2026],"blocks":[{"id":"A","kind":"reported","who":"this","flow":"m","partner":"world","products":[],"by":"total","freq":"month"}],"expr":"A"}}
+ ],
+ "TC-500": [
+  {"v":1,"view":{"chart":"line"},"mode":"formula","sheet":{"countries":["KAZ"],"years":[2019,2024],"blocks":[{"id":"A","kind":"trade","who":"this","flow":"x","partners":[],"exceptPartners":[],"products":[],"exceptProducts":[],"by":"total","level":4},{"id":"B","kind":"trade","who":"RUS","flow":"x","partners":[],"exceptPartners":[],"products":[],"exceptProducts":[],"by":"total","level":4}],"expr":"A"}},
+  {"v":1,"view":{"chart":"line"},"mode":"formula","sheet":{"countries":["KAZ"],"years":[2019,2024],"blocks":[{"id":"A","kind":"trade","who":"this","flow":"x","partners":[],"exceptPartners":[],"products":[],"exceptProducts":[],"by":"total","level":4}],"expr":"A"}},
+  {"v":1,"view":{"chart":"line"},"mode":"formula","sheet":{"countries":["KAZ"],"years":[2019,2024],"blocks":[{"id":"A","kind":"trade","who":"this","flow":"x","partners":[],"exceptPartners":[],"products":[],"exceptProducts":[],"by":"total","level":4},{"id":"B","kind":"trade","who":"RUS","flow":"x","partners":[],"exceptPartners":[],"products":[],"exceptProducts":[],"by":"total","level":4}],"expr":"A+B"}}
+ ]
+}

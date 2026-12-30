@@ -2677,7 +2677,6 @@
  "Код": "Code",
  "Кода для {0} у этого расчёта нет: он есть у моделей.": "There is no {0} code for this calculation: only models have it.",
  "% Конструктор внешней торговли, {0}": "% Foreign Trade Builder, {0}",
- "% В преамбуле нужны: \\usepackage[T2A]{fontenc}, \\usepackage[russian]{babel}, \\usepackage{booktabs}{0}": "% The preamble needs: \\\\usepackage[T2A]{fontenc}, \\\\usepackage[english]{babel}, \\\\usepackage{booktabs}{0}",
  "**Таблица {0}.** {1}": "**Table {0}.** {1}",
  "о расчёте": "about",
  "Где торговля дальше всего от модели": "Where trade is furthest from the model",
@@ -5215,7 +5214,6 @@
  "Ни в одной строке нет двух лет с данными, поэтому сравнивать годы между собой не с чем.": "No row has two years with data, so there is nothing to compare the years with.",
  "Сравнить этот год не с чем: за остальные выбранные годы чисел нет.": "There is nothing to compare this year with: there are no numbers for the other selected years.",
  "Ошибки Дрисколла-Края здесь не определены: сумма вкладов каждого года в точности равна нулю. Так бывает, когда лет всего два и в модели есть эффекты стран. Возьмите больше лет или другие стандартные ошибки": "Driscoll-Kraay errors are not defined here: the sum of contributions of each year is exactly zero. This happens when there are only two years and the model has country effects. Take more years or other standard errors",
- "В таблице {0} из {1}, порядок тот же, что на сайте. Все числа есть в книге Excel.": "The table shows {0} of {1} in the same order as on the site. All numbers are in the Excel workbook.",
  "шкала логарифмическая: числа не больше нуля на ней не показать, они есть на листе «Результат»": "logarithmic scale: numbers that are not above zero cannot be shown on it, they are on the “Result” sheet",
  "Для обеих стран она весит почти одинаково.": "It weighs almost the same for both countries.",
  "Для {0} она весит в {1} больше, чем для {2}.": "It weighs {1} more for {0} than for {2}.",
@@ -5384,5 +5382,16 @@
  "# Возвращаем коэффициенты к исходным единицам": "# Return the coefficients to the original units",
  "Величины переменных расходятся больше чем в миллион раз, и пакет может принять такую матрицу за вырожденную. Поэтому они поделены на степени десяти": "The variables differ in size by more than a million times, and the package may take such a matrix for a singular one. So they are divided by powers of ten",
  "Ошибка этих коэффициентов не определена: на сайте её нет, а пакет печатает на её месте случайное число": "The standard error of these coefficients is undefined: the site leaves it blank, while the package prints an arbitrary number in its place",
- "Наблюдение со своей собственной переменной модель повторяет точно. HC3 делит там ноль на ноль, поэтому его вклад берём нулевым": "The model reproduces an observation that has a variable of its own exactly. HC3 divides zero by zero there, so its contribution is taken as zero"
+ "Наблюдение со своей собственной переменной модель повторяет точно. HC3 делит там ноль на ноль, поэтому его вклад берём нулевым": "The model reproduces an observation that has a variable of its own exactly. HC3 divides zero by zero there, so its contribution is taken as zero",
+ "Один показатель Всемирного банка в текущих ценах, другой в постоянных. Складывать и вычитать их нельзя: возьмите оба в одних и тех же ценах.": "One World Bank indicator is in current prices and the other in constant prices. They cannot be added or subtracted: take both in the same prices.",
+ "Два блока с одним именем {0}. Удалите лишний": "Two blocks share the name {0}. Remove the extra one",
+ "В таблице {0} из {1}, порядок тот, в котором таблица открывается на сайте. Все числа есть в книге Excel.": "The table shows {0} of {1}, in the order in which the table opens on the site. All the numbers are in the Excel workbook.",
+ " в ценах {0} года": " in {0} prices",
+ "руб.": "rub.",
+ "юаней": "yuan",
+ "Продолжение на следующей странице": "Continued on the next page",
+ "% В преамбуле нужны: \\usepackage[T2A]{fontenc}, \\usepackage[russian]{babel}, \\usepackage{booktabs}{0}{1}{2}": "% The preamble needs: \\\\usepackage[T2A]{fontenc}, \\\\usepackage[english]{babel}, \\\\usepackage{booktabs}{0}{1}{2}",
+ "В одной формуле не больше": "One formula holds at most",
+ "блоков.": "blocks.",
+ " за {0}": " for {0}"
 }

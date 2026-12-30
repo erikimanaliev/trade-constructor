@@ -32,6 +32,9 @@ const years = (x: unknown) => Array.isArray(x) && x.length === 2 && x.every((y) 
 const flag = (x: unknown) => maybe(x, (v) => v === true);
 const oneOf = (...list: string[]) => (x: unknown) => list.includes(x as string);
 
+/** Больше блоков в одной формуле не держим: столько же открывает и ссылка */
+export const BLOCKS_MAX = 40;
+
 function block(x: unknown): x is Block {
   if (!obj(x) || !str(x.id)) return false;
   if (x.kind === 'calc') return expr(x.expr) && maybe(x.name, str);
@@ -41,7 +44,7 @@ function block(x: unknown): x is Block {
   return x.kind === 'trade' && str(x.who) && oneOf('x', 'm', 'turnover', 'balance')(x.flow) && [x.partners, x.exceptPartners, x.products, x.exceptProducts].every(strs) && oneOf('total', 'partner', 'product')(x.by) && [2, 4, 6].includes(x.level as number);
 }
 
-const sheet = (x: unknown): x is Sheet => obj(x) && strs(x.countries) && years(x.years) && flag(x.long) && Array.isArray(x.blocks) && x.blocks.length <= 20 && x.blocks.every(block) && expr(x.expr);
+const sheet = (x: unknown): x is Sheet => obj(x) && strs(x.countries) && years(x.years) && flag(x.long) && Array.isArray(x.blocks) && x.blocks.length <= BLOCKS_MAX && x.blocks.every(block) && expr(x.expr);
 const term = (x: unknown): x is Term => obj(x) && str(x.v) && maybe(x.lag, num) && maybe(x.by, term);
 const column = (x: unknown): x is ModelColumn =>
   obj(x) && term(x.y) && Array.isArray(x.x) && x.x.length <= 40 && x.x.every(term) && oneOf('ols', 'ppml', 'iv', 're', 'be', 'fd', 'gmm', 'qr')(x.method) && maybe(x.tau, (v) => num(v) && v > 0 && v < 1) && maybe(x.gmm, (g) => obj(g) && maybe(g.depth, (v) => num(v) && v >= 1 && v <= 10)) && strs(x.fe) && str(x.se) && maybe(x.cluster, strs) && maybe(x.lags, num) && maybe(x.instruments, (i) => Array.isArray(i) && i.every(term)) && maybe(x.endogenous, strs);

@@ -55,6 +55,9 @@ interface Plan {
 export function planSheet(sheet: Sheet): Plan {
   const root = parse(sheet.expr);
   const byId = new Map(sheet.blocks.map((b) => [normalizeId(b.id), b]));
+  // Два блока с одной буквой: непонятно, какой из них имела в виду формула
+  const twice = sheet.blocks.map((b) => normalizeId(b.id)).find((id, i, all) => all.indexOf(id) !== i);
+  if (twice) throw new FormulaError(`Два блока с одним именем ${twice}. Удалите лишний`);
   const calc: Record<string, Node> = {};
   const order: string[] = [];
   const data = new Map<string, DataBlock>();
@@ -180,7 +183,7 @@ export async function runSheet(store: Store, sheet: Sheet, progress?: (text: str
     root: plan.root,
     calc: plan.calc,
     runs,
-    table: assemble(runs, wanted.length > 1, sheet),
+    table: assemble(runs, wanted.length > 1, sheet, [plan.root, ...Object.values(plan.calc)]),
     gaps: [...gaps.values()],
     // Ноль значит «неизвестно»: часть чисел взята из готовых сумм
     records: counted ? [...records.values()].reduce((s, n) => s + n, 0) : 0,
@@ -195,8 +198,23 @@ function addGap(all: Map<string, Gap>, g: Gap): void {
   all.set(key, old ? { ...old, years: [...new Set([...old.years, ...g.years])].sort((a, b) => a - b) } : g);
 }
 
+/** Своё ли целое у каждой страны: доля Китая в экспорте России и доля Китая в экспорте Армении вместе ничего не дают */
+function manyWholes(runs: CountryRun[], nodes: Node[]): boolean {
+  const differs = (n: Node): boolean => {
+    if (n.t === 'bin') return differs(n.a) || differs(n.b);
+    if (n.t === 'neg' || n.t === 'pct') return differs(n.a);
+    if (n.t !== 'call') return false;
+    if (n.args.some(differs)) return true;
+    if (n.f !== 'ДОЛЯ') return false;
+    // Общий для всех стран блок загружается один раз, поэтому и таблица у них одна и та же
+    const [first, ...rest] = runs.map((r) => r.memo.get(n.args[1] ?? n.args[0]));
+    return rest.some((v) => v !== first);
+  };
+  return nodes.some(differs);
+}
+
 /** Одна таблица из результатов по странам: строка это страна, партнёр (товар) или их сочетание. */
-function assemble(runs: CountryRun[], several: boolean, sheet: Sheet): TableResult {
+function assemble(runs: CountryRun[], several: boolean, sheet: Sheet, nodes: Node[]): TableResult {
   const first = runs[0].value;
   // Месяцы у стран кончаются в разное время: ось общая, где страна ещё не отчиталась, там пропуск
   const same = runs.every((r) => width(r.value) === width(first) && r.value.axis.labels[0] === first.axis.labels[0]);
@@ -231,5 +249,7 @@ function assemble(runs: CountryRun[], several: boolean, sheet: Sheet): TableResu
   }
   const y = new Float64Array(rows.length * w);
   rows.forEach((r, i) => y.set(r.y, i * w));
-  return { axis, dim, rows: rows.map((r) => r.row), y, unit: sheet.unit ?? first.unit };
+  const unit = sheet.unit ?? first.unit;
+  const apart = unit.k === 'share' && first.dim !== 'total' && runs.length > 1 && manyWholes(runs, nodes);
+  return { axis, dim, rows: rows.map((r) => r.row), y, unit: apart ? { ...unit, apart } : unit };
 }

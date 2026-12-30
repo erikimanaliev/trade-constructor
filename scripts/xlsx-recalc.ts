@@ -17,23 +17,37 @@ import { writeXlsx } from '../src/export/xlsx';
 
 type Table = Record<string, number[]>;
 const YEARS = ['2021', '2022', '2023', '2024'];
-const val = (dim: Val['dim'], rows: Table, unit: Unit = USD, gap = 0): Val => {
+const val = (dim: Val['dim'], rows: Table, unit: Unit = USD, gap = 0, sides = false): Val => {
   const y = Float64Array.from(Object.values(rows).flat());
-  return { axis: { kind: 'year', labels: YEARS }, dim, items: Object.keys(rows).map((id) => ({ id, label: id })), y, unit, rest: dim === 'total' ? y : new Float64Array(4).fill(gap), named: true };
+  return { ...(sides ? { on: Uint8Array.from(y, (v) => +!Object.is(v, O)) } : {}), axis: { kind: 'year', labels: YEARS }, dim, items: Object.keys(rows).map((id) => ({ id, label: id })), y, unit, rest: dim === 'total' ? y : new Float64Array(4).fill(gap), ...(sides || rows.KAZ?.includes(0) ? {} : { named: true }) };
 };
 const X = NaN;
+/** У сальдо: торговли не было. Обычный ноль у него значит, что вывезли столько же, сколько ввезли */
+const O = -0;
 /** Данные до правки и после неё: появляются и исчезают пропуски, нули меняются на торговлю и обратно */
 const WAS: Record<string, [Val['dim'], Table, Unit, number]> = {
   A: ['partner', { CHN: [20, 30, 60, 70], DEU: [30, 30, 20, 25], KAZ: [5, 20, 20, 10], USA: [7, 9, 11, X] }, USD, 0],
   B: ['partner', { CHN: [10, 12, 13, 14], DEU: [4, 5, 6, 7], KAZ: [1, 2, 3, 4], USA: [2, 2, 2, 2] }, { k: 'tons' }, 0],
   R: ['total', { total: [100, 200, 400, X] }, USD, 0],
   P: ['total', { total: [50, 60, 70, 80] }, USD, 0],
+  Z: ['partner', { CHN: [20, 30, 60, 70], DEU: [4, 5, 6, 7], KAZ: [1, 0, 3, 4] }, USD, 0],
+  S: ['partner', { CHN: [3, 4, 5, 6] }, USD, 0],
+  G: ['partner', { CHN: [5, 0, -4, 3], DEU: [O, 2, 6, O], KAZ: [-3, 1, O, 8] }, USD, 0],
+  K: ['total', { total: [1, 1, 2, 1] }, { k: 'num' }, 0],
+  U: ['total', { total: [40, 50, 60, 70] }, { k: 'percent' }, 0],
+  H: ['total', { total: [0.5, 0.6, 0.7, 0.8] }, { k: 'share' }, 0],
 };
 const NOW: Record<string, Table> = {
   A: { CHN: [20, 30, 2, 70], DEU: [30, X, 20, 25], KAZ: [5, 20, 90, 10], USA: [7, 9, 11, 12] },
   B: { CHN: [10, 12, 13, 14], DEU: [4, 5, 6, X], KAZ: [1, 2, 25, 4], USA: [2, 2, 2, 2] },
   R: { total: [100, X, 400, 300] },
   P: { total: [50, 60, 500, 20] },
+  Z: { CHN: [20, 30, 0, 70], DEU: [4, 0, 6, 0], KAZ: [1, 2, 3, 0] },
+  S: { CHN: [3, 4, 5, 6], DEU: [1, 1, 9, 2] },
+  G: { CHN: [5, 0, 0, 3], DEU: [O, 2, O, 4], KAZ: [-3, 0, 7, 8] },
+  K: { total: [2, 1, 1, 3] },
+  U: { total: [40, 50, 30, 70] },
+  H: { total: [0.5, 0.6, 0.7, 0.2] },
 };
 const FORMULAS = `A/B
 A-B
@@ -104,9 +118,42 @@ CAGR(R;2021;2023)
 СОПОСТ(A;B)
 ФИЗОБЪЁМ(A;B;100)
 (1+5%)*P
+СРЕДНЕЕ(Z)
+МЕДИАНА(Z)
+МИН(Z)
+МАКС(Z)
+СТОТКЛ(Z)
+РАНГ(Z)
+НОРМ(Z)
+МИНМАКС(Z)
+СРЕДНЕЕ(Z*2)
+РАНГ(Z*2)
+СУММА(Z+1)
+СЧЁТ(Z)
+A+S
+СУММА(A+S)
+СРЕДНЕЕ(A+S)
+ЕСЛИПУСТО(S;7)
+СРЕДНЕЕ(G)
+МЕДИАНА(G)
+МИН(G)
+РАНГ(G)
+НОРМ(G)
+СУММА(G)
+G+A
+СРЕДНЕЕ(G*2)
+СРЕДНЕЕ(G+Z)
+СУММА_ЗА(G;2021;2023)
+ЛАГ(P;СРЕДНЕЕ_ЗА(K;2021;2021))
+РОСТ(P;СРЕДНЕЕ_ЗА(K;2021;2021))
+РАЗНОСТЬ(A;СРЕДНЕЕ_ЗА(K;2021;2021))
+ДОЛЯ(U;H)
+ДОЛЯ(H;U)
+СУММА(EXP(A/2))
+СУММА(EXP(A*20))
 ДОЛЯ(A)*100`.split('\n');
 
-const env = (t: (id: string) => Table): Env => Object.fromEntries(Object.entries(WAS).map(([id, [dim, , unit, gap]]) => [id, val(dim, t(id), unit, gap)]));
+const env = (t: (id: string) => Table): Env => Object.fromEntries(Object.entries(WAS).map(([id, [dim, , unit, gap]]) => [id, val(dim, t(id), unit, gap, id === 'G')]));
 const before = env((id) => WAS[id][1]);
 const after = env((id) => NOW[id]);
 const dir = mkdtempSync(join(tmpdir(), 'recalc-'));
@@ -129,11 +176,11 @@ FORMULAS.forEach((expr, n) => {
   // Правка данных: то же, что сделал бы человек в своей книге
   for (const id of used) {
     const s = book.sheets.find((x) => x.name === `Данные ${id}`)!;
-    for (const r of s.rows) {
+    s.rows.slice(4).forEach((r) => {
       const key = WAS[id][0] === 'total' ? 'total' : r?.[1]?.v;
       const now = NOW[id][String(key)];
-      if (now && r[0]?.v && r[2] && !r[2].f && typeof r[2].v !== 'undefined' && r !== s.rows[3] && r !== s.rows[0] && r !== s.rows[1] && r !== s.rows[2]) now.forEach((v, t) => (r[2 + t] = { ...r[2 + t], v: Number.isNaN(v) ? 'н/д' : v }));
-    }
+      if (now && r[0]?.v && !r[2]?.f) now.forEach((v, t) => (r[2 + t] = { ...r[2 + t], v: Object.is(v, O) ? null : Number.isNaN(v) ? 'н/д' : v }));
+    });
   }
   const file = `f${n}.xlsx`;
   writeFileSync(join(dir, file), writeXlsx(book.sheets, { title: expr, date: '2026-12-24' } as never, false));

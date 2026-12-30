@@ -1,5 +1,5 @@
 import { alive, width, type Val } from '../data/grid';
-import { bare, combine, comparable, MIXED, NUM, type Unit } from '../unit';
+import { align, bare, combine, comparable, MIXED, NUM, type Unit } from '../unit';
 import { FormulaError } from './error';
 import { along, branch, collapse, joinAxis, map, NO_ITEMS_HINT, overTime, present, single, zip } from './ops';
 
@@ -72,13 +72,15 @@ const between = (v: Val, a: Arg | undefined, b: Arg | undefined, f: string, seve
 
 const sum = (x: number[]) => x.reduce((s, v) => s + v, 0);
 const mean = (x: number[]) => sum(x) / x.length;
-/** Все числа одинаковы с точностью до ошибки вычислений: разброса нет, а среднее могло сдвинуться на последний знак */
-const flat = (x: number[]) => Math.max(...x) - Math.min(...x) <= 1e-12 * Math.max(...x.map(Math.abs));
-const std = (x: number[]) => {
-  if (x.length > 1 && flat(x)) return 0;
-  const m = mean(x);
-  return Math.sqrt(sum(x.map((v) => (v - m) ** 2)) / (x.length - 1));
+/** Все числа одинаковы с точностью до нескольких последних двоичных знаков: разброса нет, а среднее могло сдвинуться */
+const flat = (x: number[]) => Math.max(...x) - Math.min(...x) <= 64 * Number.EPSILON * Math.max(...x.map(Math.abs));
+/** Отклонения от среднего. Сначала вычитается первое число: у больших чисел с малым разбросом само среднее уже неточное */
+const centred = (x: number[]) => {
+  const y = x.map((v) => v - x[0]);
+  const m = mean(y);
+  return y.map((v) => v - m);
 };
+const std = (x: number[]) => (x.length > 1 && flat(x) ? 0 : Math.sqrt(sum(centred(x).map((v) => v ** 2)) / (x.length - 1)));
 const median = (x: number[]) => {
   const s = [...x].sort((a, b) => a - b);
   const h = s.length >> 1;
@@ -224,7 +226,9 @@ export const FUNCTIONS: Fn[] = [
     const v = table(a[0], 'ДОЛЯ');
     const of = a[1] === undefined ? null : table(a[1], 'ДОЛЯ');
     if (of && !comparable(v.unit, of.unit)) return fail('ДОЛЯ: у двух блоков разные единицы, поэтому один не может быть долей другого. Чтобы просто поделить, напишите A / B');
-    return zip([v, a[1] === undefined ? collapse(rows(v, 'ДОЛЯ'), tally(sum), v.unit, true) : of!], (x, y) => (y === 0 ? NaN : x / y), of && of.dim !== 'total' && v.dim !== 'total' ? { k: 'share', apart: true } : { k: 'share' });
+    // 31 % ВВП и 0,57 ВВП записаны в разном масштабе
+    const [ka, kb] = of ? align('/', v.unit, of.unit) : [1, 1];
+    return zip([v, a[1] === undefined ? collapse(rows(v, 'ДОЛЯ'), tally(sum), v.unit, true) : of!], (x, y) => (y === 0 ? NaN : (x * ka) / (y * kb)), of && of.dim !== 'total' && v.dim !== 'total' ? { k: 'share', apart: true } : { k: 'share' });
   } },
   { name: 'СРЕДНЕЕ', alias: ['AVERAGE', 'СРЗНАЧ', 'MEAN'], group: 'rows', sign: 'СРЕДНЕЕ(A)', what: 'Среднее по строкам, где в этом году есть торговля. Для нескольких блоков среднее между ними.', min: 1, max: 9, run: pooled('СРЕДНЕЕ', mean) },
   { name: 'МЕДИАНА', alias: ['MEDIAN'], group: 'rows', sign: 'МЕДИАНА(A)', what: 'Середина ряда: половина строк больше, половина меньше. Строки без торговли в этом году не считаются.', min: 1, max: 9, run: pooled('МЕДИАНА', median) },
@@ -322,8 +326,8 @@ export const FUNCTIONS: Fn[] = [
       const q = present(i < 0 ? Y.rest : Y.y.subarray(i * w, (i + 1) * w));
       if (p.length < 3) return NaN;
       if (flat(p) || flat(q)) return NaN;
-      const [mp, mq] = [mean(p), mean(q)];
-      return sum(p.map((v, n) => (v - mp) * (q[n] - mq))) / Math.sqrt(sum(p.map((v) => (v - mp) ** 2)) * sum(q.map((v) => (v - mq) ** 2)));
+      const [dp, dq] = [centred(p), centred(q)];
+      return sum(dp.map((v, n) => v * dq[n])) / Math.sqrt(sum(dp.map((v) => v ** 2)) * sum(dq.map((v) => v ** 2)));
     }, NUM);
   } },
   { name: 'ПОГОДАМ', alias: ['TO_YEARS'], group: 'time', sign: 'ПОГОДАМ(A; "сумма")', what: 'Сворачивает месяцы в годы: "сумма" для торговли, "среднее" для курса. Неполные годы остаются пустыми.', min: 1, max: 2, run: (a) => {

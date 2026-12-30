@@ -5,6 +5,7 @@ import { macroNames } from '@/engine/data/macro';
 import { SERIES_BY_ID } from '@/engine/data/series';
 import { settle, withYears } from '@/engine/long';
 import { describeBlock } from '@/engine/say';
+import { BLOCKS_MAX } from '@/engine/share';
 import { planSheet, usesThis } from '@/engine/sheet';
 import type { Unit } from '@/engine/unit';
 import { EXAMPLES } from '@/presets/formulas';
@@ -81,7 +82,7 @@ export function FormulaSteps({ recipe, change, live, onView }: { recipe: Formula
 
   const add = (kind: Block['kind']) => {
     const taken = new Set(sheet.blocks.map((b) => normalizeId(b.id)));
-    const id = LETTERS.find((l) => !taken.has(l)) ?? `X${sheet.blocks.length}`;
+    const id = LETTERS.find((l) => !taken.has(l)) ?? Array.from({ length: BLOCKS_MAX + 1 }, (_, k) => `X${k + 1}`).find((x) => !taken.has(x))!;
     const data = sheet.blocks.find((b) => b.kind !== 'calc');
     setBlocks([...sheet.blocks, fresh(kind, id, data?.id)]);
     setOpen(id);
@@ -123,7 +124,7 @@ export function FormulaSteps({ recipe, change, live, onView }: { recipe: Formula
             others={words.filter((w) => w.id !== b.id)}
           />
         ))}
-        <AddBlock onAdd={add} />
+        {sheet.blocks.length < BLOCKS_MAX ? <AddBlock onAdd={add} /> : <p className="muted">В одной формуле не больше {BLOCKS_MAX} блоков.</p>}
       </Step>
       <Step name="Отбор">
         {perCountry && (
