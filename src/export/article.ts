@@ -4,7 +4,7 @@ import type { ColumnsResult, FitColumn, Outcome, TableResult, TestResult } from 
 import type { View } from '@/engine/recipe';
 import { digitsOf, scaleOf, TINY, type Unit } from '@/engine/unit';
 import { choose } from '@/ui/view';
-import { gost, sorted } from './bib';
+import { checked, gost, sorted } from './bib';
 import { DIM, unitText } from './describe';
 import { gapText, LEVEL_SAY, type Paper } from './paper';
 import { critText, DIGITS_MAX, regTable } from './regtable';
@@ -78,6 +78,16 @@ export function article(o: Outcome, p: Paper, view: View, meta: ExportMeta): Par
     ...section('Предупреждения и ограничения', notes.length + o.method.limits.length > 0 && { k: 'list', items: [...notes.map(say), ...o.method.limits.map((t) => [t])] }),
     ...section('Результаты', ...results(o, view).map((g): Part => ({ k: 'grid', g }))),
     ...section('Как сослаться', { k: 'text', s: [citeModel(o.title, meta)] }),
+    ...section(
+      'Как сверены формулы',
+      p.refs.length > 0 && {
+        k: 'list',
+        items: sorted(p.refs).map((r): Span[] => {
+          const c = checked(r);
+          return [`${r.authors}${r.authors.endsWith('.') ? '' : '.'} ${r.year}. `, ...(c.link ? [{ t: c.t, link: c.link }] : [c.t])];
+        }),
+      },
+    ),
     ...section('Список источников', p.refs.length + p.sources.length > 0 && { k: 'list', ordered: true, items: [...sorted(p.refs).map((r) => gost(r, meta.date)), ...p.sources.map((s) => citeSource(s, meta.date))].map((t) => [t]) }),
   ];
 }

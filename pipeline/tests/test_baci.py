@@ -215,7 +215,8 @@ class Newer(unittest.TestCase):
                 mock.patch.dict("os.environ", env or {}):
             changed = baci.update()
         self.assertEqual(changed, m["build"].called)
-        fields = {"version": m["build"].call_args.args[0], "released": file_date, "period": ["2012", "2025"], "records": 5} if changed else {}
+        dates = {hs: file_date for hs in ("HS12", "HS17", "HS92")}
+        fields = {"version": m["build"].call_args.args[0], "released": file_date, "period": ["2012", "2025"], "records": 5, "archives": dates} if changed else {"archives": dates}
         m["update_passport"].assert_called_once_with("baci", **fields)
         return m["build"].call_args.args[:2] if changed else None
 
@@ -227,6 +228,18 @@ class Newer(unittest.TestCase):
 
     def test_same_number_new_file(self):
         self.assertEqual(self.run_update("202601", "2026-02-10")[0], "202601")
+
+    def test_one_archive_replaced(self):
+        """CEPII перевыложил только один из трёх архивов: собираем один раз, а не каждую проверку."""
+        for only in ("HS12", "HS17", "HS92"):
+            passport = {"released": "2027-01-22", "archives": {hs: "2027-01-22" for hs in ("HS12", "HS17", "HS92")}}
+            files = {baci.POINTER: {"version": "202701"}, baci.DATA / "sources.json": {"sources": {"baci": passport}},
+                     baci.BUILD / "baci" / "meta.json": {"released": "2027-01-23" if only == "HS12" else "2027-01-22", "years": [2012, 2025], "rows": 5}}
+            with self.subTest(only), mock.patch.multiple(baci, latest_version=lambda: "202701", uploaded_version=lambda: "", published=lambda url: "2027-01-23" if f"_{only}_" in url else "2027-01-22",
+                                                         last_build=lambda p: None, build=mock.DEFAULT, update_passport=lambda name, **f: passport.update(f)) as m, \
+                    mock.patch.object(baci, "read_json", lambda path, default=None: files[path]), mock.patch.dict("os.environ", {}):
+                self.assertEqual([baci.update(), baci.update(), baci.update()], [True, False, False])
+                self.assertEqual(m["build"].call_count, 1)
 
     def test_letter(self):
         """202401b новее, чем 202401: так CEPII уже исправлял ошибку."""

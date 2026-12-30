@@ -36,6 +36,8 @@ RU_MONTHS = {m: i + 1 for i, m in enumerate(
     "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split())}
 # Дольше всего новых значений не бывает в январские праздники: 13 дней
 PAUSE = 16
+# В конце месяца перерыв короче: выходные и майские или ноябрьские праздники. Дольше значит, что ряд обрезан
+TAIL = 5
 # До 2010 года большинство курсов СНГ, а до мая 2006 года и юань, Банк России устанавливал раз в месяц
 MONTHLY_UNTIL, MONTHLY_PAUSE = "2010-01-01", 33
 # Месяцы с 1997 года: раньше этого торговля у Банка России идёт только по кварталам
@@ -142,6 +144,8 @@ def fx_doc(points: dict[str, Points], last: str, old: dict | None) -> dict:
         pts = points[code]
         ensure(len(pts) > 500, f"курс {code}: пришло только {len(pts)} значений")
         solid(f"курс {code}", pts, end)
+        late = (end - dt.date.fromisoformat(pts[-1][0])).days
+        ensure(late <= TAIL or end < dt.date.fromisoformat(MONTHLY_UNTIL), f"курс {code}: ряд обрезан, последнее значение за {pts[-1][0]}, а месяц кончается {end}")
         ensure(all(v > 0 for _, v in pts), f"курс {code}: есть нулевые или отрицательные значения")
         by_month = monthly(pts, months, 7)
         years = {str(y): sig(average(pts, dt.date(y, 1, 1), dt.date(y, 12, 31))) for y in range(int(FIRST[:4]), end.year + (end.month == 12))}
@@ -149,6 +153,10 @@ def fx_doc(points: dict[str, Points], last: str, old: dict | None) -> dict:
         ensure(by_month[-1] is not None, f"курс {code}: нет данных за последний полный месяц")
         if old and code in old["cur"]:
             bad = moved(dict(zip(month_range(old["from"], old["to"]), old["cur"][code]["m"])), dict(zip(months, by_month)), 0.001)
+            # Последний месяц прошлого выпуска мог быть посчитан по обрезанному ряду. Полный ряд его исправляет, запрещать это нельзя
+            if old["to"] in bad:
+                print(f"Внимание: курс {code} за {old['to']} исправлен, раньше последний месяц был посчитан иначе")
+                bad.remove(old["to"])
             ensure(not bad, f"курс {code} пересмотрен задним числом: {', '.join(bad[:5])}")
     if old:
         ensure(set(old["cur"]) <= set(cur) and last >= old["to"], "курсы: пропали валюты или месяцы")
@@ -229,6 +237,8 @@ def settlement_doc(raw: bytes, old: dict | None) -> tuple[dict, str]:
             for ym, *parts in zip(months, v["rub"], v["unf"], v["oth"]):
                 known = [p for p in parts if p is not None]
                 ensure(name != "Всего" or len(known) == 3, f"валютная структура: за {ym} есть не все доли")
+                # В Океании «прочих» валют за часть месяцев и правда нет, а рубли и недружественные валюты есть всегда
+                ensure(v["rub"][months.index(ym)] is not None and v["unf"][months.index(ym)] is not None, f"валютная структура: {name}, {ym}: нет долей")
                 ensure(not known or (min(known) >= 0 and abs(sum(known) - 100) < 0.2), f"валютная структура: {name}, {ym}: доли дают {sum(known):.1f}%")
         doc[flow] = {"from": months[0], "to": months[-1], "regions": data}
     ensure(set(doc) == {"x", "m"} and doc["x"]["to"] == doc["m"]["to"], "валютная структура: не нашёл листы с месяцами или они за разные периоды")
@@ -239,9 +249,14 @@ def settlement_doc(raw: bytes, old: dict | None) -> tuple[dict, str]:
             ensure(set(was["regions"]) <= set(now["regions"]), f"валютная структура: пропали регионы {sorted(set(was['regions']) - set(now['regions']))}")
             # ЦБ уточняет последние месяцы, а доля за старый месяц на пять пунктов сама не меняется
             axis, before = month_range(now["from"], now["to"]), month_range(was["from"], was["to"])
-            for kind in ("rub", "unf", "oth"):
-                bad = moved(dict(list(zip(before, was["regions"]["Всего"][kind]))[:-6]), dict(zip(axis, now["regions"]["Всего"][kind])), 0, 5)
-                ensure(not bad, f"валютная структура: доли за старые месяцы сильно изменились: {', '.join(bad[:5])}")
+            for name, parts in was["regions"].items():
+                for kind in ("rub", "unf", "oth"):
+                    past = {ym: v for ym, v in list(zip(before, parts[kind]))[:-6] if v is not None}
+                    fresh = {ym: v for ym, v in zip(axis, now["regions"][name][kind]) if v is not None}
+                    gone = sorted(set(past) - set(fresh))
+                    ensure(not gone, f"валютная структура: {name}: пропали доли за {', '.join(gone[:5])}")
+                    bad = moved(past, fresh, 0, 5)
+                    ensure(not bad, f"валютная структура: {'' if name == 'Всего' else f'{name}: '}доли за старые месяцы сильно изменились: {', '.join(bad[:5])}")
     return doc, released
 
 
@@ -268,6 +283,7 @@ def trade_doc(book, old: dict | None) -> tuple[dict, str]:
         if isinstance(row[0], float) and str(row[1]).strip()[:3].lower() in MONTHS:
             label = f"{int(row[0])}-{MONTHS[str(row[1]).strip()[:3].lower()]:02d}"
             if label >= FIRST:
+                ensure(label not in x or (x[label], m[label]) == (row[2], row[8]), f"trade.xls: за {label} две разные строки")
                 x[label], m[label] = row[2], row[8]
                 # Сальдо Банк России считает сам: по нему видно, что столбцы не поменялись местами
                 known = all(isinstance(row[c], float) for c in (2, 8, 14))

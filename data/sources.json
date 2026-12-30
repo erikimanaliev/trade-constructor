@@ -14,13 +14,13 @@
   },
   "wb": {
    "released": "2026-12-16",
-   "checked": "2026-12-25",
+   "checked": "2026-12-30",
    "next": "2027-01-29",
    "period": [
     "1990",
     "2025"
    ],
-   "records": 273180,
+   "records": 273018,
    "enabled": true
   },
   "comtrade": {

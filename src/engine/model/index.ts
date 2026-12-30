@@ -1,5 +1,6 @@
 import { and, capital, count, fmt, monthGen, period, plural } from '../format';
 import { NotAvailable, type Store } from '../data/store';
+import { caveats, type Use } from '../data/caveats';
 import { monthLabel } from '../data/series';
 import type { FitColumn, ModelResult, Note, Outcome, StepInfo, TestResult } from '../outcome';
 import type { ModelColumn, ModelSpec, Term } from '../recipe';
@@ -26,7 +27,9 @@ import { breuschGodfrey } from '../stats/series';
 import { checkOf, lines, runCheck, spurious, wholeShares, type Check } from './tasks';
 import { low, parts, reach, sameTerm, termLabel } from './terms';
 
-export { VARS, variable } from './vars';
+import { VARS, variable } from './vars';
+
+export { VARS, variable };
 export { termCode, termLabel } from './terms';
 
 type Progress = (text: string) => void;
@@ -70,9 +73,25 @@ export function checkSpec(spec: ModelSpec): void {
   }
 }
 
+/** Какие числа Всемирного банка вошли в выборку панели: по ним видно, о чём предупредить. */
+function usesOf(f: Frame, spec: ModelSpec): Use[] {
+  const terms = spec.task === 'synth' ? [spec.cols[0].y] : spec.cols.flatMap(every);
+  return [...new Set(terms.flatMap(parts))].flatMap((v) => {
+    if (!VARS.panel.some((q) => q.id === v && q.source === 'wb')) return [];
+    const by = new Map<string, number[]>();
+    for (let r = 0; r < f.n; r++) {
+      if (!f.inside[r]) continue;
+      const iso = String(f.keys[0].at(r));
+      by.set(iso, [...(by.get(iso) ?? []), f.time[r]]);
+    }
+    return [...by].map(([iso, years]) => ({ code: v, iso, years }));
+  });
+}
+
 /** Считает модель целиком: таблицу, проверки, слова, предупреждения, код и данные. */
 export async function runModel(store: Store, spec: ModelSpec, progress?: Progress): Promise<Outcome> {
   const f = await loadFrame(store, spec, progress);
+  if (f.kind === 'panel') f.late = [...(f.late ?? []), ...(await caveats(store, usesOf(f, spec)))];
   const names: Record<string, string> = spec.event ? { event: spec.event.label } : {};
   const check = f.kind === 'series' ? checkOf(spec.task) : null;
   if (check) return checked(f, spec, check, progress);
@@ -226,7 +245,7 @@ function twin(f: Frame, spec: ModelSpec, progress?: Progress): Outcome {
   return {
     title: c.title,
     say: c.say,
-    notes: c.notes,
+    notes: [...c.notes, ...(f.late ?? [])],
     steps: {
       data: { text: `${c.span[0]}–${c.span[1]}: ${count(c.rows.length / years, 'страна', 'страны', 'стран')} по годам` },
       filter: { text: c.lost ? `Не вошло из-за пропусков: ${count(c.lost, 'страна', 'страны', 'стран')}` : 'Все страны вошли в расчёт' },

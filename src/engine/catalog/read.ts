@@ -17,6 +17,7 @@ const YOTOV = 'https://www.wto.org/english/res_e/booksp_e/advancedwtounctad2016_
 const ROODMAN = 'https://www.cgdev.org/sites/default/files/11619_file_HowtoDoxtabond8_with_foreword_0.pdf';
 const LAURSEN = 'https://scispace.com/pdf/revealed-comparative-advantage-and-the-alternatives-as-3h64jbw8u5.pdf';
 const CADOT = 'http://www.wti.org/media/filer_public/fe/de/fede9c81-1e7f-451f-aacb-7089853772b6/rest_a_00078.pdf';
+// Файл назван по изданию 2007 года, а внутри исправленное издание 2009 года, ST/ESCAP/2559
 const ESCAP = 'https://digitallibrary.un.org/record/630132/files/ST_ESCAP_2491-EN.pdf';
 const FF97 = 'https://www.cepii.fr/PDF_PUB/wp/1997/wp1997-01.pdf';
 const NETWORK = 'https://www.cepii.fr/PDF_PUB/wp/2013/wp2013-24.pdf';
@@ -164,5 +165,6 @@ export const READ: Record<RefId, Read> = {
   marini2018: text('https://www.imf.org/-/media/files/publications/wp/2018/wp1816.pdf.md'),
   unsd2019: text('https://comtradeapi.un.org/files/v1/app/wiki/Guidelines_on_Analyzing_and_Reducing_Bilateral_Asymmetry-23_Apr_2019.pdf'),
   imts2010: text('https://unstats.un.org/unsd/trade/eg-imts/IMTS%202010%20(English).pdf'),
-  cbrsettle: text('https://www.cbr.ru/statistics/macro_itm/external_sector/etg/comment_20210111/'),
+  // Три группы валют названы в самой таблице Банка России, по ним её и разбирает загрузчик
+  cbrsettle: text('https://www.cbr.ru/vfs/statistics/credit_statistics/cur_str_new.xlsx'),
 };

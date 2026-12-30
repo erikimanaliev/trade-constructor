@@ -99,7 +99,8 @@ def fetch_json(url: str, **kw):
 def write_json(path: Path, obj, *, compact: bool = True) -> bool:
     """Пишет JSON, только если содержимое изменилось. Возвращает True, если файл обновлён."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(obj, ensure_ascii=False, separators=(",", ":") if compact else (",", ": "), indent=None if compact else 1)
+    # NaN и Infinity в JSON не бывает: браузер такой файл не прочтёт
+    text = json.dumps(obj, ensure_ascii=False, allow_nan=False, separators=(",", ":") if compact else (",", ": "), indent=None if compact else 1)
     if path.exists() and path.read_text(encoding="utf-8") == text + "\n":
         return False
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -118,7 +119,7 @@ def today() -> str:
     return dt.datetime.now(dt.timezone.utc).date().isoformat()
 
 
-PASSPORT = ("version", "released", "checked", "next", "period", "records", "enabled")
+PASSPORT = ("version", "released", "archives", "checked", "next", "period", "records", "enabled")
 
 
 def update_passport(source: str, **fields) -> None:

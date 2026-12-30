@@ -210,7 +210,7 @@ def annual(known: dict[str, str]) -> tuple[list[Table], str]:
         if known.get(y) == stamp:
             continue
         here = [i for i in ALL if y in reports[i]]
-        gone = [i for i, d in (part.split(":") for part in known.get(y, "").split("|") if part) if d and i not in here]
+        gone = [i for i, d in (part.split(":", 1) for part in known.get(y, "").split("|") if part) if d and i not in here]
         if gone:
             raise SourceError(f"Comtrade: в списке отчётов за {y} год нет стран, которые уже были: {', '.join(gone)}")
         rows = []

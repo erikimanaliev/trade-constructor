@@ -79,7 +79,7 @@ const LIST: Ref[] = [
   article('drysdale1982', ['Drysdale P.', 'Garnaut R.'], 1982, 'Trade Intensities and the Analysis of Bilateral Trade Flows in a Many-Country World: A Survey', 'Hitotsubashi Journal of Economics', '22', '2', '62–84', { url: 'https://ideas.repec.org/r/hit/hitjec/v22y1982i2p62-84.html' }),
   article('yeats1998', ['Yeats A.J.'], 1998, 'Does Mercosur’s Trade Performance Raise Concerns about the Effects of Regional Trade Arrangements?', 'The World Bank Economic Review', '12', '1', '1–28', { url: 'https://ideas.repec.org/a/oup/wbecrv/v12y1998i1p1-28.html' }),
   paper('iapadre2009', ['Iapadre L.', 'Tironi F.'], 2009, 'Measuring Trade Regionalisation: The Case of Asia', 'UNU-CRIS', 'Working Paper W-2009/9'),
-  book('mikic2007', ['Mikic M.', 'Gilbert J.'], 2007, 'Trade Statistics in Policymaking: A Handbook of Commonly Used Trade Indices and Indicators', 'Bangkok', 'United Nations ESCAP, ST/ESCAP/2491', { url: 'https://digitallibrary.un.org/record/630132/files/ST_ESCAP_2491-EN.pdf' }),
+  book('mikic2007', ['Mikic M.', 'Gilbert J.'], 2009, 'Trade Statistics in Policymaking: A Handbook of Commonly Used Trade Indices and Indicators. Revised Edition', 'Bangkok', 'United Nations ESCAP, ST/ESCAP/2559', { url: 'https://digitallibrary.un.org/record/630132/files/ST_ESCAP_2491-EN.pdf' }),
   document('wits', 'World Bank', 2024, 'Trade Indicators', 'World Integrated Trade Solution (WITS), Online Help', { url: 'https://wits.worldbank.org/wits/wits/witshelp/Content/Utilities/e1.trade_indicators.htm' }),
   document('practical2012', 'WTO and UNCTAD', 2012, 'A Practical Guide to Trade Policy Analysis', 'Geneva: World Trade Organization, Chapter 1', { url: 'https://unctad.org/system/files/official-document/gds2012d2_ch1_en.pdf' }),
 
@@ -203,7 +203,7 @@ const LIST: Ref[] = [
   paper('marini2018', ['Marini M.', 'Dippelsman R.', 'Stanger M.'], 2018, 'New Estimates for Direction of Trade Statistics', 'International Monetary Fund', 'Working Paper WP/18/16', { url: 'https://www.imf.org/en/publications/wp/issues/2018/01/24/new-estimates-for-direction-of-trade-statistics-45582' }),
   document('unsd2019', 'United Nations Statistics Division', 2019, 'Guidelines on Analyzing and Reducing Bilateral Asymmetry', 'New York, 23 April 2019', { url: 'https://comtradeapi.un.org/files/v1/app/wiki/Guidelines_on_Analyzing_and_Reducing_Bilateral_Asymmetry-23_Apr_2019.pdf' }),
   document('imts2010', 'United Nations', 2011, 'International Merchandise Trade Statistics: Concepts and Definitions 2010', 'New York: United Nations, ST/ESA/STAT/SER.M/52/Rev.3', { url: 'https://unstats.un.org/unsd/trade/eg-imts/IMTS%202010%20(English).pdf' }),
-  document('cbrsettle', 'Банк России', 2024, 'Комментарий к данным о валютной структуре расчётов за поставки товаров и услуг по внешнеторговым договорам', 'cbr.ru', { url: 'https://www.cbr.ru/statistics/macro_itm/external_sector/etg/comment_20210111/' }),
+  document('cbrsettle', 'Банк России', 2026, 'Данные о валютной структуре расчётов за поставки товаров и услуг по внешнеторговым договорам', 'cbr.ru', { url: 'https://www.cbr.ru/statistics/macro_itm/external_sector/etg/' }),
 ];
 
 export const REFS: Record<RefId, Ref> = Object.fromEntries(LIST.map((r) => [r.id, r]));

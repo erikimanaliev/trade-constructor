@@ -1,3 +1,4 @@
+import { newMoney } from './data/caveats';
 import { width, type Grid, type Val } from './data/grid';
 import { NotAvailable, type Store } from './data/store';
 import { loadGrid, OTHER, readMeta, readReporting, type OneFlow, type Pair } from './data/trade';
@@ -234,9 +235,17 @@ export async function damageOf(store: Store, run: SheetRun, years: [number, numb
   for (const n of [run.root, ...Object.values(run.calc)]) each(n, (k) => nodes.push(k));
   const calls = nodes.filter((n) => n.t === 'call');
   const used = run.blocks.flatMap((b) => (b.kind === 'trade' && run.runs[0].env[b.id.toUpperCase()] ? [b] : []));
+  const one = run.runs.length === 1;
+  // Курс до и после смены денег это разные величины: рост между ними не считаем
+  for (const b of run.blocks)
+    if (b.kind === 'macro' && run.runs[0].env[b.id.toUpperCase()])
+      for (const r of run.runs) {
+        const iso = b.who === 'this' ? r.id : b.who;
+        const cut = newMoney(b.code, iso, r.env[b.id.toUpperCase()].axis.labels.map(Number));
+        if (cut) out.broken.set(one ? '' : r.id, cut);
+      }
   if (!used.length) return out;
   const { table } = run;
-  const one = run.runs.length === 1;
   const span = table.axis.kind === 'none' ? yearsIn(run.runs[0], calls, years) : table.axis.labels.map((l) => Number(l.slice(0, 4)));
   // Строка партнёра от чужих пропусков не меняется, пока строки не складывают и не делят на общий итог
   const plain = table.dim === 'partner' && used.every((b) => b.by === 'partner') && calls.every((c) => ['time', 'math'].includes(GROUP.get(c.f)?.group ?? ''));

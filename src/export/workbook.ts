@@ -11,7 +11,7 @@ import type { CountryRun, SheetRun } from '@/engine/sheetrun';
 import { scaleOf, type Unit } from '@/engine/unit';
 import { wishOf } from '@/pages/build/wish';
 import { barsOf, choose, kindOf, restOf } from '@/ui/view';
-import { gost } from './bib';
+import { checked, gost } from './bib';
 import { CODE, EMPTY, HEAD, HEAD_R, HEAD_W, LEVEL, LINK, look, MONO, numberFormat, Pen, SUB, TEXT, TITLE, type Look } from './cells';
 import { DIM, unitText } from './describe';
 import { gapText, LEVEL_SAY, paperOf, type Paper } from './paper';
@@ -494,6 +494,10 @@ export function aboutSheet(s: Sheet, o: Outcome, p: Paper, meta: ExportMeta, she
   part('Литература', p.refs.map((r): [string, Cell?] => {
     const link = refLink(r);
     return [gost(r, meta.date), link ? { v: 'Открыть', link } : undefined];
+  }));
+  part('Как сверены формулы', p.refs.map((r): [string, Cell?] => {
+    const c = checked(r);
+    return [`${r.authors}${r.authors.endsWith('.') ? '' : '.'} ${r.year}. ${c.t}`, c.link ? { v: 'Открыть', link: c.link } : undefined];
   }));
   part('Как сослаться', [[citeModel(o.title, meta), { v: 'Открыть расчёт', link: meta.link }]]);
   part('Листы книги', sheets.map((x): [Cell] => [{ v: x.name, link: to(x.name), s: LINK }]));

@@ -1,9 +1,10 @@
 """Ворота Всемирного банка: сломанный ответ не проходит, обычный пересмотр проходит."""
 import copy
+import json
 import unittest
 
-from common import CheckError
-from worldbank import INDICATORS, check, drop_broken, lost_preferences, parse, same_base
+from common import DATA, CheckError
+from worldbank import INDICATORS, check, drop_broken, fault, lost_preferences, parse, same_base
 
 FOCUS = ["KAZ", "RUS"]
 YEARS = range(2010, 2025)
@@ -125,6 +126,49 @@ class Parse(unittest.TestCase):
         applied = {"KAZ": {2014: 3.46, 2015: 4.85, 2016: 2.55}, "CHN": {2014: 4.5, 2015: 5, 2016: 4.4}, "CHL": {2005: 1, 2010: 6, 2015: 1}}
         self.assertEqual(lost_preferences({"KGZ": {2003: 4.31, 2006: 3.91}, "USA": {2003: 2}}, {"KGZ": {2003: 4.31, 2006: 1.18}, "USA": {2003: 2}}), {("KGZ", 2003)})
         self.assertEqual(lost_preferences(mfn, applied), {("KAZ", 2015)})  # у Китая льготы малы, у Чили соседние годы далеко
+
+
+class Broken(unittest.TestCase):
+    """Ответ с двумя числами на один год, бесконечность и числа, которых не бывает."""
+
+    @staticmethod
+    def row(iso, year, value):
+        return {"countryiso3code": iso, "country": {"value": iso}, "date": str(year), "value": value}
+
+    def test_two_values(self):
+        same = [self.row("KAZ", 2024, 291_480_274_648.826), self.row("KAZ", 2024, 291_480_274_648.826)]
+        self.assertEqual(parse(same, {"KAZ"}, {}), {"KAZ": {2024: 291_480_300_000}})
+        for rows in ([self.row("KAZ", 2024, 291.0), self.row("KAZ", 2024, 582.0)], [self.row("KAZ", 2024, 582.0), self.row("KAZ", 2024, 291.0)]):
+            with self.assertRaisesRegex(CheckError, "KAZ, 2024 год: в ответе два разных числа"):
+                parse(rows, {"KAZ"}, {})
+
+    def test_not_a_number(self):
+        for bad in (float("inf"), float("-inf"), float("nan"), "94,7"):
+            with self.assertRaisesRegex(CheckError, "USA, 2024 год: вместо числа"):
+                parse([self.row("USA", 2024, bad)], {"USA"}, {})
+
+    def test_impossible(self):
+        rnd = {"VEN": {2004: 0.18, 2006: 31_741_590_000}, "ISR": {2022: 5.6}}
+        self.assertEqual(drop_broken("GB.XPD.RSDV.GD.ZS", rnd), {"VEN": {2004: 0.18}, "ISR": {2022: 5.6}})
+        self.assertEqual(fault("GB.XPD.RSDV.GD.ZS", "VEN", 2006, rnd["VEN"]), "scale")
+
+    def test_zero_is_a_gap(self):
+        row = {"VEN": {1990: 57.7, 1991: 0, 2011: 0, 2012: 50.8}}
+        self.assertEqual(drop_broken("NE.TRD.GNFS.ZS", row), {"VEN": {1990: 57.7, 2012: 50.8}})
+        # Природной ренты у стран без ископаемых правда нет
+        self.assertEqual(drop_broken("NY.GDP.TOTL.RT.ZS", {"MLT": {2000: 0}}), {"MLT": {2000: 0}})
+
+    def test_published(self):
+        """В файлах сайта нет ни одного убранного числа, а причина каждого записана."""
+        gone = json.loads((DATA / "wb" / "dropped.json").read_text(encoding="utf-8"))
+        for ind, countries in gone.items():
+            doc = json.loads((DATA / "wb" / f"{ind}.json").read_text(encoding="utf-8"))
+            for iso, years in countries.items():
+                for y, (_, why) in years.items():
+                    self.assertIn(why, {"year", "lost", "wits", "scale", "zero"})
+                    n = int(y) - doc["from"]
+                    row = doc["v"].get(iso, [])
+                    self.assertTrue(not 0 <= n < len(row) or row[n] is None, f"{ind} {iso} {y}")
 
 
 if __name__ == "__main__":

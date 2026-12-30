@@ -1,4 +1,5 @@
-import type { Ref } from '@/engine/catalog/refs';
+import { READ } from '@/engine/catalog/read';
+import { refLink, type Ref } from '@/engine/catalog/refs';
 import type { Outcome } from '@/engine/outcome';
 import type { Paper } from './paper';
 import { text } from './latex';
@@ -78,4 +79,12 @@ export function bibFile(o: Outcome, p: Paper, meta: ExportMeta): string {
   });
   const own = entry('misc', 'calculation', { title: `{${tex(o.title)}}`, howpublished: 'Конструктор внешней торговли', year: meta.date.slice(0, 4), url: meta.link, urldate: meta.date });
   return `% Расчёт «${o.title}», ${ru(meta.date)}\n% Кириллица: нужен biblatex с biber или bibtex8\n\n${[own, ...data, ...sorted(p.refs).map((r) => r.bibtex)].join('\n\n')}\n`;
+}
+
+/** По какому тексту сверена формула, теми же словами, что на странице. В списке литературы стоит сам источник, а прочитан бывает не он. */
+export function checked(r: Ref): { t: string; link?: string } {
+  const by = READ[r.id];
+  if (!by) return { t: 'Полный текст открыть не удалось, формула по нему не сверена.' };
+  if (by.how === 'text') return by.url === refLink(r) ? { t: 'Источник открыт, сверено по нему.' } : { t: 'Сверено по открытому тексту.', link: by.url };
+  return { t: by.how === 'code' ? `Сам источник не прочитан, сверено по программе ${by.by}.` : `Сам источник не прочитан, сверено по работе, где метод описан: ${by.by}.`, link: by.url };
 }

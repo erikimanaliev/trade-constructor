@@ -127,6 +127,36 @@ class Monthly(unittest.TestCase):
             comtrade.monthly({"KAZ": {"2024-01": "2024-03-01", "2024-02": "2024-04-01"}}, "2024-01")
 
 
+class Annual(unittest.TestCase):
+    """Метка годового отчёта теперь со временем, и двоеточие в ней не одно."""
+
+    def run_annual(self, known, dates):
+        asked = []
+
+        def query(freq, reporters, period, cmd, flows, partners):
+            asked.append(period)
+            return [{"reporterCode": r, "partnerCode": 0, "flowCode": f, "cmdCode": "TOTAL", "primaryValue": 1_000_000} for r in reporters for f in flows.split(",")] if cmd == "TOTAL" else []
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(comtrade, ALL={"KAZ": 398, "ARM": 51}, DIR=Path(tmp), FIRST_YEAR=2024, SIDES_FROM=2030, query=query,
+                                                                       availability=lambda freq, code: dates.get(code, {})):
+            comtrade.annual(known)
+        return asked
+
+    def test_second_release(self):
+        first = {398: {"2024": "2025-10-09T00:13:57"}, 51: {"2024": "2025-06-01T10:00:00"}}
+        known = {"2024": "KAZ:2025-10-09|ARM:2025-06-01"}
+        self.assertEqual(set(self.run_annual(known, first)), {"2024"})
+        self.assertEqual(self.run_annual(known, first), [])
+        again = {**first, 398: {"2024": "2025-10-09T00:13:59"}}
+        self.assertEqual(set(self.run_annual(known, again)), {"2024"})
+        self.assertIn("KAZ:2025-10-09T00:13:59", known["2024"])
+
+    def test_report_gone(self):
+        known = {"2024": "KAZ:2025-10-09T00:13:57|ARM:2025-06-01T10:00:00"}
+        with self.assertRaisesRegex(SourceError, "которые уже были: ARM"):
+            self.run_annual(known, {398: {"2024": "2025-10-09T00:13:59"}})
+
+
 class Reporting(unittest.TestCase):
     """Кто отчитался и чьих отчётов нет в BACI с кодами 2012 года."""
 

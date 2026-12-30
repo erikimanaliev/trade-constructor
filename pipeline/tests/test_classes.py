@@ -1,9 +1,11 @@
 """Группировки товаров: каждый код в одном классе, сжатая запись разворачивается обратно без потерь."""
+import io
 import json
 import unittest
+import zipfile
 
-from classes import BEC, LALL, ORDER, group, squeeze, unctad
-from common import DATA
+from classes import BEC, LALL, ORDER, goods, group, parse, squeeze, unctad, whole
+from common import DATA, CheckError
 
 
 class Classes(unittest.TestCase):
@@ -24,6 +26,32 @@ class Classes(unittest.TestCase):
     def test_squeeze(self):
         of = {"010121": "a", "010129": "a", "010210": "b", "020110": "b", "020230": "b"}
         self.assertEqual(squeeze(of, ["a", "b", "c"]), {"a": "0101", "b": "0102 02", "c": ""})
+
+    def test_lost_code(self):
+        """Из ключа выпала одна строка, телефоны 8517.12: раньше они молча уходили в прочее."""
+        need = goods("2012")
+        self.assertIn("851712", need)
+        full = {k: "41" for k in need}
+        whole("2012", group({k: "76411" for k in need}, full), need)
+        del full["851712"]
+        with self.assertRaisesRegex(CheckError, "bec: в ключе WITS нет кодов 851712, всего 1"):
+            whole("2012", group({k: "76411" for k in need}, full), need)
+
+    def test_two_answers(self):
+        def archive(*rows):
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, "w") as z:
+                z.writestr("key.csv", "\n".join(["HS,Name,BEC", *rows]))
+            return out.getvalue()
+
+        self.assertEqual(parse(archive("851712,Phones,41", "851712,Phones,41")), {"851712": "41"})
+        with self.assertRaisesRegex(CheckError, "у кода 851712 два разных соответствия"):
+            parse(archive("851712,Phones,41", "851712,Phones,62"))
+
+    def test_published_file_is_whole(self):
+        got = json.loads((DATA / "refs" / "classes.json").read_text(encoding="utf-8"))
+        for year, schemes in got.items():
+            whole(year, {name: {k: "" for k in goods(year) if any(k[:n] in heads for n in (2, 4, 6))} for name, v in schemes.items() for heads in [{h for x in v.values() for h in x.split()}]}, goods(year))
 
     def test_file(self):
         """Один код не попадает в два класса: ни сам, ни вместе со своей группой."""
